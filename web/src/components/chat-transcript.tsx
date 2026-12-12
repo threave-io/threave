@@ -61,7 +61,7 @@ const AUTO_SCROLL_REATTACH_THRESHOLD_PX = 16
 const PHYSICAL_TAIL_THRESHOLD_PX = 2
 const HISTORY_LOAD_EDGE_ROWS = 3
 
-type ChatActivityStatus = { kind: 'thinking' } | { kind: 'working'; since: string }
+type ChatActivityStatus = { kind: 'thinking' } | { kind: 'working' | 'compacting'; since: string }
 
 type Props = {
   events: AgentEvent[]
@@ -267,8 +267,8 @@ export function ChatTranscript({
   const getItemKey = useCallback((index: number) => virtualItems[index]?.id ?? index, [virtualItems])
   const estimateSize = useCallback((index: number) => estimateVirtualTimelineItem(virtualItems[index]), [virtualItems])
   const latestEventSeq = events.at(-1)?.seq ?? 0
-  const activityRevision = activityStatus?.kind === 'working'
-    ? `working:${activityStatus.since}`
+  const activityRevision = activityStatus && activityStatus.kind !== 'thinking'
+    ? `${activityStatus.kind}:${activityStatus.since}`
     : (activityStatus?.kind ?? '')
   const liveTailRevision = `${events.length}:${latestEventSeq}:${activityRevision}:${error}:${showDebugEvents}`
   const timelineStructureRevision = timeline.map((item) => `${item.kind}:${item.id}`).join('|')
@@ -869,7 +869,7 @@ function ActivityIndicatorRow({ status }: { status: ChatActivityStatus }) {
   if (status.kind === 'thinking') {
     return <ThinkingIndicatorRow />
   }
-  return <WorkingIndicatorRow since={status.since} />
+  return <WorkingIndicatorRow since={status.since} action={status.kind === 'compacting' ? 'Compacting' : 'Working'} />
 }
 
 function ThinkingIndicatorRow() {
@@ -906,8 +906,8 @@ function ThinkingIndicatorRow() {
   )
 }
 
-function WorkingIndicatorRow({ since }: { since: string }) {
-  const label = useWorkingLabel(since)
+function WorkingIndicatorRow({ since, action }: { since: string; action: string }) {
+  const label = useWorkingLabel(since, action)
 
   return (
     <article className="flex justify-start">
@@ -924,7 +924,7 @@ function WorkingIndicatorRow({ since }: { since: string }) {
   )
 }
 
-function useWorkingLabel(since: string) {
+function useWorkingLabel(since: string, action: string) {
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -935,14 +935,14 @@ function useWorkingLabel(since: string) {
 
   const startedAt = Date.parse(since)
   if (!Number.isFinite(startedAt)) {
-    return 'Working'
+    return action
   }
 
   const elapsedSeconds = Math.max(0, Math.floor((now - startedAt) / 1000))
   if (elapsedSeconds < 1) {
-    return 'Working'
+    return action
   }
-  return `Working for ${elapsedSeconds} ${elapsedSeconds === 1 ? 'second' : 'seconds'}`
+  return `${action} for ${elapsedSeconds} ${elapsedSeconds === 1 ? 'second' : 'seconds'}`
 }
 
 function timelineRowSpacing(item: ChatTimelineItem, previous: ChatTimelineItem | undefined, hasPriorRow: boolean) {

@@ -365,8 +365,8 @@ func TestUnknownFixtureNormalizesProviderEvent(t *testing.T) {
 	assertAgentEventTypes(t, events, []string{"provider.codex.event"})
 
 	payload := events[0].Payload.(map[string]any)
-	if payload["provider_event_type"] != "thread/compacted" {
-		t.Fatalf("expected provider event type thread/compacted, got %#v", payload["provider_event_type"])
+	if payload["provider_event_type"] != "thread/unknown" {
+		t.Fatalf("expected provider event type thread/unknown, got %#v", payload["provider_event_type"])
 	}
 	if payload["raw"] == nil {
 		t.Fatal("expected raw payload")
@@ -575,7 +575,7 @@ func TestAgentCompactsExistingProviderSession(t *testing.T) {
 	assertAgentEventTypes(t, events, []string{
 		"agent.run.started",
 		"agent.status.started",
-		"provider.codex.event",
+		"agent.compaction.completed",
 		"agent.run.completed",
 	})
 	payload, ok := events[2].Payload.(map[string]any)
@@ -1757,5 +1757,15 @@ func TestCodexPermissionGrantReturnsRequestedProfileAtSelectedScope(t *testing.T
 	response := codexPermissionResponse("item/permissions/requestApproval", map[string]any{"permissions": permissions}, "grant-session")
 	if !reflect.DeepEqual(response, map[string]any{"permissions": permissions, "scope": "session"}) {
 		t.Fatalf("unexpected response %#v", response)
+	}
+}
+
+func TestContextCompactionLifecycle(t *testing.T) {
+	n := newNormalizer()
+	for _, phase := range []string{"started", "completed"} {
+		events := n.normalize("item/"+phase, json.RawMessage(`{"item":{"type":"contextCompaction","id":"c"}}`))
+		if len(events) != 1 || events[0].Event.Type != "agent.compaction."+phase || events[0].Terminal != terminalNone {
+			t.Fatalf("%s: %#v", phase, events)
+		}
 	}
 }

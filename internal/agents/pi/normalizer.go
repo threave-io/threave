@@ -23,10 +23,11 @@ type normalizedEvent struct {
 }
 
 type normalizer struct {
-	terminal      bool
-	terminalKind  terminalKind
-	terminalError string
-	thinkingText  map[string]string
+	terminal       bool
+	waitForSettled bool
+	terminalKind   terminalKind
+	terminalError  string
+	thinkingText   map[string]string
 }
 
 func newNormalizer() *normalizer {
@@ -66,10 +67,27 @@ func (n *normalizer) normalize(message *rpcMessage) []normalizedEvent {
 			}
 		}
 		return []normalizedEvent{{Event: event("tool.call.completed", "assistant", toolStatus(message.Raw), payload)}}
-	case "agent_end":
+	case "compaction_start", "auto_compaction_start":
+		return []normalizedEvent{{Event: agents.CompactionEvent("started", payload)}}
+	case "compaction_end", "auto_compaction_end":
+		status := "completed"
+		if boolAt(message.Raw, "aborted") {
+			status = "cancelled"
+		} else if stringFromRaw(message.Raw, "errorMessage") != "" {
+			status = "failed"
+		}
+		return []normalizedEvent{{Event: agents.CompactionEvent(status, payload)}}
+	case "agent_end", "agent_settled":
+		// Automatic compaction can follow the low-level agent_end.
+		if eventType == "agent_end" && n.waitForSettled {
+			return nil
+		}
+		if boolAt(message.Raw, "aborted") {
+			return []normalizedEvent{n.cancelled(message.Raw)}
+		}
 		n.markTerminal(terminalCompleted, "")
 		return []normalizedEvent{{Event: event("agent.run.completed", "assistant", "completed", payload), Terminal: terminalCompleted}}
-	case "agent_start", "turn_start", "turn_end", "message_start", "queue_update", "compaction_start", "compaction_end", "auto_retry_start", "auto_retry_end", "extension_error", "extension_ui_request":
+	case "agent_start", "turn_start", "turn_end", "message_start", "queue_update", "auto_retry_start", "auto_retry_end", "extension_error", "extension_ui_request":
 		return []normalizedEvent{{Event: event("provider.pi.event", "system", "completed", payload)}}
 	default:
 		return []normalizedEvent{unknown(eventType, message.Raw)}

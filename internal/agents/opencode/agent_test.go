@@ -475,3 +475,18 @@ func TestPermissionOptionsPreserveACPIDsAndScopes(t *testing.T) {
 		t.Fatalf("unexpected options %#v", options)
 	}
 }
+
+func TestCompactionUpdates(t *testing.T) {
+	n := newNormalizer()
+	for raw, want := range map[string]string{
+		`{"update":{"sessionUpdate":"session_info_update","_meta":{"opencode/compaction":{"status":"started"}}}}`:   "started",
+		`{"update":{"sessionUpdate":"session_info_update","_meta":{"opencode/compaction":{"status":"completed"}}}}`: "completed",
+		`{"update":{"sessionUpdate":"compaction_update","status":"in_progress"}}`:                                   "started",
+		`{"update":{"sessionUpdate":"compaction_update","status":"failed"}}`:                                        "failed",
+	} {
+		events := n.normalize("session/update", json.RawMessage(raw))
+		if len(events) != 1 || !strings.HasPrefix(events[0].Event.Type, "agent.compaction.") || events[0].Event.Status != want || events[0].Terminal != terminalNone {
+			t.Fatalf("%s: %#v", raw, events)
+		}
+	}
+}

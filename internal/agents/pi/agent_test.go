@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/threave-io/threave/internal/agents"
 )
@@ -293,6 +294,27 @@ func runFakePi() {
 		if err := json.Unmarshal(scanner.Bytes(), &request); err != nil {
 			continue
 		}
+		if os.Getenv("GORCHESTRA_FAKE_PI_RPC") == "settled" {
+			response := map[string]any{"type": "response", "id": request["id"], "success": true}
+			switch request["type"] {
+			case "get_state":
+				response["data"] = map[string]any{"sessionId": "pi_fake"}
+			case "set_auto_retry":
+			case "prompt":
+				if request["message"] != "hello" {
+					os.Exit(11)
+				}
+			default:
+				os.Exit(12)
+			}
+			_ = encoder.Encode(response)
+			if request["type"] == "prompt" {
+				for _, kind := range []string{"agent_end", "compaction_start", "compaction_end", "agent_settled"} {
+					_ = encoder.Encode(map[string]any{"type": kind})
+				}
+			}
+			continue
+		}
 		commandID := request["commandId"]
 		switch request["command"] {
 		case "get_state":
@@ -348,4 +370,31 @@ func runFakePi() {
 			_ = encoder.Encode(map[string]any{"commandId": commandID, "data": map[string]any{}})
 		}
 	}
+}
+
+func TestCompactionUpdates(t *testing.T) {
+	n := newNormalizer()
+	for raw, want := range map[string]string{
+		`{"type":"compaction_start","reason":"threshold"}`: "started",
+		`{"type":"compaction_end","aborted":true}`:         "cancelled",
+		`{"type":"auto_compaction_end"}`:                   "completed",
+	} {
+		events := n.normalize(&rpcMessage{Raw: json.RawMessage(raw)})
+		if len(events) != 1 || !strings.HasPrefix(events[0].Event.Type, "agent.compaction.") || events[0].Event.Status != want || events[0].Terminal != terminalNone {
+			t.Fatalf("%s: %#v", raw, events)
+		}
+	}
+}
+
+func TestCompactionAfterAgentEnd(t *testing.T) {
+	t.Setenv("GORCHESTRA_FAKE_PI_RPC", "settled")
+	agent := fakePiAgent(t)
+	agent.versionChecker = func(context.Context, string) (string, error) { return "1.5.2", nil }
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	recorder := newEventRecorder()
+	if err := agent.Run(ctx, agents.AgentInput{Message: "hello", Workdir: t.TempDir()}, recorder.emit); err != nil {
+		t.Fatal(err)
+	}
+	assertAgentEventTypes(t, recorder.snapshot(), []string{"agent.run.started", "agent.compaction.started", "agent.compaction.completed", "agent.run.completed"})
 }

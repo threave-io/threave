@@ -2417,3 +2417,14 @@ test('keeps file citation examples in user messages literal', () => {
   expect(screen.queryByRole('link', { name: 'example.txt' })).not.toBeInTheDocument()
   expect(screen.getByRole('log')).toHaveTextContent(citation)
 })
+
+test('shows elapsed compaction time in the live activity row', () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(new Date('2026-06-12T16:01:30Z'))
+    render(<ChatTranscript activityStatus={{ kind: 'compacting', since: '2026-06-12T16:00:00Z' }} events={[]} />)
+    expect(screen.getByRole('status', { name: 'Compacting for 90 seconds' })).toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
+})

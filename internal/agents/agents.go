@@ -206,6 +206,16 @@ type AgentEvent struct {
 	Payload any
 }
 
+// CompactionEvent reports a context change within a run. An unsuccessful
+// compaction ends the indicator without terminating the enclosing run.
+func CompactionEvent(status string, payload map[string]any) AgentEvent {
+	kind := "agent.compaction.completed"
+	if status == "started" {
+		kind = "agent.compaction.started"
+	}
+	return AgentEvent{Type: kind, Role: "system", Status: status, Payload: payload}
+}
+
 type UserInputBroker interface {
 	OpenUserInput(ctx context.Context, request UserInputRequest) (UserInputWaiter, error)
 }

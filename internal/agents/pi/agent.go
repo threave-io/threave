@@ -155,7 +155,7 @@ func (a *Agent) Options(ctx context.Context) (agents.Options, error) {
 		return agents.Options{}, fmt.Errorf("start pi rpc: %w", err)
 	}
 	process := waitProcess(cmd)
-	rpc := newRPCClient(stdin)
+	rpc := a.newRPCClient(stdin)
 	incoming := readRPC(stdout, stderr)
 	defer func() {
 		_ = rpc.Close()
@@ -304,7 +304,7 @@ func (a *Agent) Run(ctx context.Context, input agents.AgentInput, emit agents.Em
 
 	run := &rpcRun{
 		agent:             a,
-		rpc:               newRPCClient(stdin),
+		rpc:               a.newRPCClient(stdin),
 		incoming:          readRPC(stdout, stderr),
 		process:           waitProcess(cmd),
 		emit:              emit,
@@ -314,6 +314,7 @@ func (a *Agent) Run(ctx context.Context, input agents.AgentInput, emit agents.Em
 		attachments:       input.Attachments,
 		options:           runOptionsFromMetadata(input.Metadata),
 	}
+	run.normalizer.waitForSettled = run.rpc.waitForSettled
 	return run.execute(ctx, input.ProviderMessage())
 }
 
@@ -454,7 +455,7 @@ func (r *rpcRun) configure(ctx context.Context) error {
 	return nil
 }
 
-func (r *rpcRun) sendSimpleCommand(ctx context.Context, command string, data any) error {
+func (r *rpcRun) sendSimpleCommand(ctx context.Context, command string, data map[string]any) error {
 	id, err := r.rpc.sendCommand(command, data)
 	if err != nil {
 		return err
@@ -488,6 +489,11 @@ func (r *rpcRun) prompt(ctx context.Context, message string) error {
 			return emitErr
 		}
 		return errors.New(response.Error)
+	}
+	if stringAt(response.Data, "disposition") == "handled" && !r.normalizer.terminal {
+		// An extension handled the prompt without starting a run.
+		r.normalizer.markTerminal(terminalCompleted, "")
+		return r.emit(ctx, event("agent.run.completed", "assistant", "completed", basePayload("prompt", response.Raw)))
 	}
 	return nil
 }
@@ -776,20 +782,37 @@ func scanStderr(reader io.Reader, incoming chan<- incomingMessage) {
 }
 
 type rpcClient struct {
-	mu     sync.Mutex
-	writer io.WriteCloser
-	nextID int64
+	mu             sync.Mutex
+	writer         io.WriteCloser
+	nextID         int64
+	waitForSettled bool
 }
 
-func newRPCClient(writer io.WriteCloser) *rpcClient {
-	return &rpcClient{writer: writer}
+func (a *Agent) newRPCClient(writer io.WriteCloser) *rpcClient {
+	a.availabilityMu.Lock()
+	defer a.availabilityMu.Unlock()
+	// Pi added agent_settled in 0.80.4. Older clients terminate at agent_end.
+	var major, minor, patch int
+	fmt.Sscanf(strings.TrimPrefix(a.version, "v"), "%d.%d.%d", &major, &minor, &patch)
+	return &rpcClient{writer: writer, waitForSettled: major > 0 || minor > 80 || (minor == 80 && patch >= 4)}
 }
 
-func (c *rpcClient) sendCommand(command string, data any) (string, error) {
+func (c *rpcClient) sendCommand(command string, data map[string]any) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.nextID++
 	id := fmt.Sprintf("%d", c.nextID)
+	if c.waitForSettled {
+		// Current Pi RPC uses top-level parameters and correlates responses by id.
+		message := map[string]any{"id": id, "type": command}
+		for key, value := range data {
+			if key == "prompt" {
+				key = "message"
+			}
+			message[key] = value
+		}
+		return id, c.writeLocked(message)
+	}
 	message := map[string]any{
 		"commandId": id,
 		"command":   command,
@@ -817,6 +840,8 @@ func (c *rpcClient) Close() error {
 }
 
 type rpcMessage struct {
+	Type      string          `json:"type,omitempty"`
+	ID        string          `json:"id,omitempty"`
 	CommandID string          `json:"commandId,omitempty"`
 	Data      json.RawMessage `json:"data,omitempty"`
 	Error     string          `json:"error,omitempty"`
@@ -827,6 +852,9 @@ func parseRPCMessage(raw []byte) (*rpcMessage, error) {
 	var message rpcMessage
 	if err := json.Unmarshal(raw, &message); err != nil {
 		return nil, err
+	}
+	if message.CommandID == "" && message.Type == "response" {
+		message.CommandID = message.ID
 	}
 	message.Raw = append([]byte(nil), raw...)
 	return &message, nil

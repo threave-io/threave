@@ -181,11 +181,13 @@ export function SessionDetail({
     () => session?.status === 'running' && !blockingUserInput && activeToolActivity(statusEvents),
     [session?.status, statusEvents, blockingUserInput],
   )
-  const activityStatus = thinking
-    ? ({ kind: 'thinking' } as const)
-    : runActivity && !streamingResponse && !activeTool
-      ? ({ kind: 'working', since: runActivity.lastVisibleActivityAt } as const)
-      : null
+  const activityStatus = runActivity?.compactingSince
+    ? ({ kind: 'compacting', since: runActivity.compactingSince } as const)
+    : thinking
+      ? ({ kind: 'thinking' } as const)
+      : runActivity && !streamingResponse && !activeTool
+        ? ({ kind: 'working', since: runActivity.lastVisibleActivityAt } as const)
+        : null
   const latestTerminal = useMemo(() => latestTerminalEvent(statusEvents), [statusEvents])
   const queueEvents = useMemo(() => queuedMessageEvents(statusEvents), [statusEvents])
   const steeringRunID = useMemo(() => activeRunID(statusEvents), [statusEvents])

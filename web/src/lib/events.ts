@@ -15,6 +15,8 @@ export const knownEventTypes = [
   'session.status.updated',
   'agent.run.started',
   'agent.status.started',
+  'agent.compaction.started',
+  'agent.compaction.completed',
   'agent.message.delta',
   'agent.message.completed',
   'agent.plan.delta',
@@ -184,6 +186,7 @@ export type ChatDebugEvent = {
 
 export type ActiveRunActivity = {
   runStartedAt: string
+  compactingSince?: string
   lastVisibleActivityAt: string
   lastVisibleActivitySeq: number
 }
@@ -777,15 +780,23 @@ export function activeThinking(events: AgentEvent[]) {
 
 export function activeRunActivity(events: AgentEvent[]): ActiveRunActivity | null {
   let activity: ActiveRunActivity | null = null
+  let pendingManualStart: string | undefined
 
   for (const event of sortedUniqueEvents(events)) {
-    if (event.type === 'agent.run.started') {
+    // A manual compact run is visible before the adapter finishes starting.
+    const manualCompact =
+      event.type === 'session.status.updated' &&
+      statusFromEvent(event) === 'running' &&
+      payloadString(event.payload, ['run_kind']) === 'compact'
+    if (manualCompact) pendingManualStart = event.created_at
+    if (manualCompact || event.type === 'agent.run.started' || (!activity && event.type === 'agent.compaction.started')) {
       activity = {
         runStartedAt: event.created_at,
         lastVisibleActivityAt: event.created_at,
         lastVisibleActivitySeq: event.seq,
       }
-      continue
+      if (pendingManualStart) activity.compactingSince = pendingManualStart
+      if (event.type === 'agent.run.started') pendingManualStart = undefined
     }
 
     if (!activity) {
@@ -794,7 +805,15 @@ export function activeRunActivity(events: AgentEvent[]): ActiveRunActivity | nul
 
     if (isTerminalEvent(event.type)) {
       activity = null
+      pendingManualStart = undefined
       continue
+    }
+
+    if (event.type === 'agent.compaction.started') {
+      activity.compactingSince ??= event.created_at
+    } else if (event.type === 'agent.compaction.completed') {
+      pendingManualStart = undefined
+      delete activity.compactingSince
     }
 
     if (isVisibleRunActivity(event)) {
@@ -1479,6 +1498,7 @@ function activeToolActivityID(event: AgentEvent) {
 
 function clearsActiveThinking(event: AgentEvent) {
   return (
+    event.type.startsWith('agent.compaction.') ||
     event.type.startsWith('agent.message') ||
     event.type.startsWith('agent.plan') ||
     isLegacyProviderPlanEvent(event) ||
@@ -1491,6 +1511,7 @@ function clearsActiveThinking(event: AgentEvent) {
 
 function isVisibleRunActivity(event: AgentEvent) {
   return (
+    event.type.startsWith('agent.compaction.') ||
     event.type === 'agent.status.started' ||
     event.type.startsWith('agent.message') ||
     event.type.startsWith('agent.plan') ||

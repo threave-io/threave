@@ -1,1 +1,1 @@
-{"jsonrpc":"2.0","method":"thread/compacted","params":{"threadId":"thread_1","summary":"short"}}
+{"jsonrpc":"2.0","method":"thread/unknown","params":{"threadId":"thread_1","summary":"short"}}

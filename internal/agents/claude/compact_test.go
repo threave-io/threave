@@ -36,7 +36,7 @@ func TestCompactResumesSessionWithBareCommand(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				assertAgentEventTypes(t, recorder.snapshot(), []string{"agent.run.started", "provider.claude.event", "agent.run.completed"})
+				assertAgentEventTypes(t, recorder.snapshot(), []string{"agent.run.started", "agent.compaction.completed", "agent.run.completed"})
 			}
 			data, err := os.ReadFile(capture)
 			if err != nil {
@@ -54,5 +54,19 @@ func TestCompactRequiresProviderSession(t *testing.T) {
 	err := fakeClaudeAgent(t).Run(context.Background(), agents.AgentInput{Action: agents.AgentActionCompact}, newEventRecorder().emit)
 	if err == nil || !strings.Contains(err.Error(), "requires an existing provider session") {
 		t.Fatalf("expected missing session error, got %v", err)
+	}
+}
+
+func TestCompactionStatus(t *testing.T) {
+	n := newNormalizer()
+	for _, status := range []string{"compacting", ""} {
+		want := "agent.compaction.completed"
+		if status != "" {
+			want = "agent.compaction.started"
+		}
+		events := n.normalize(&streamEvent{Type: "system", Subtype: "status", Status: status})
+		if len(events) != 1 || events[0].Event.Type != want {
+			t.Fatalf("%s: %#v", status, events)
+		}
 	}
 }

@@ -28,6 +28,7 @@ type normalizer struct {
 	currentMessageID string
 	messageText      string
 	turnActivity     bool
+	compacting       bool
 	terminal         bool
 	terminalKind     terminalKind
 	terminalError    string
@@ -101,9 +102,21 @@ func (n *normalizer) normalizeSystem(input *streamEvent) []normalizedEvent {
 	if input.Subtype == "init" {
 		return compact(n.syntheticRunStarted(input, payload))
 	}
+	if input.Subtype == "status" && input.ParentToolUseID == "" {
+		if input.Status == "compacting" {
+			n.compacting = true
+			return []normalizedEvent{{Event: agents.CompactionEvent("started", payload)}}
+		}
+		if n.compacting {
+			n.compacting = false
+			return []normalizedEvent{{Event: agents.CompactionEvent("completed", payload)}}
+		}
+	}
 	if input.Subtype == "compact_boundary" && input.ParentToolUseID == "" {
 		// A local /compact may finish without an assistant message or result text.
 		n.turnActivity = true
+		n.compacting = false
+		return []normalizedEvent{{Event: agents.CompactionEvent("completed", payload)}}
 	}
 	return []normalizedEvent{{Event: agentEvent("provider.claude.event", "system", "completed", payload)}}
 }

@@ -57,6 +57,21 @@ func (n *normalizer) normalize(method string, params json.RawMessage) []normaliz
 	payload := basePayload(updateType, params)
 	payload["raw_update"] = rawOrNil(mustMarshal(update))
 
+	// ACP clients without the compaction capability receive OpenCode metadata.
+	var status string
+	switch updateType {
+	case "compaction_update":
+		status = stringFromMap(update, "status")
+	case "session_info_update":
+		status = stringFromMap(mapAt(params, "update", "_meta", "opencode/compaction"), "status")
+	}
+	switch status {
+	case "started", "in_progress":
+		return []normalizedEvent{{Event: agents.CompactionEvent("started", payload)}}
+	case "completed", "failed", "cancelled":
+		return []normalizedEvent{{Event: agents.CompactionEvent(status, payload)}}
+	}
+
 	switch updateType {
 	case "agent_message_chunk":
 		text := contentText(update["content"])

@@ -1465,3 +1465,22 @@ test('Claude matches canonical model IDs and invalidates limits on model changes
   history.push(event(2, 'agent.run.started', { provider: 'claude', provider_event_type: 'system/init', model: 'claude-haiku-4-5' }))
   expect(latestTokenUsage(history)).toMatchObject({ modelContextWindow: null, last: null })
 })
+
+test('manual compaction starts before provider startup and keeps its original timer', () => {
+  const start = timedEvent(1, 'session.status.updated', '2026-06-12T16:00:00Z', { status: 'running', run_kind: 'compact' })
+  expect(activeRunActivity([start])?.compactingSince).toBe(start.created_at)
+  const events = [start, event(2, 'agent.run.started'), event(3, 'agent.status.started'), event(4, 'agent.compaction.started')]
+  expect(activeRunActivity(events)?.compactingSince).toBe(start.created_at)
+  expect(activeRunActivity([...events, event(5, 'agent.run.cancelled')])).toBeNull()
+})
+
+test('automatic compaction survives partial replay and clears when work resumes', () => {
+  const start = timedEvent(2, 'agent.compaction.started', '2026-06-12T16:00:00Z')
+  const events = [start, event(3, 'provider.codex.event')]
+  expect(activeRunActivity(events)?.compactingSince).toBe(start.created_at)
+  const end = timedEvent(4, 'agent.compaction.completed', '2026-06-12T16:01:30Z')
+  const resumed = activeRunActivity([...events, end])
+  expect(resumed?.compactingSince).toBeUndefined()
+  expect(resumed?.lastVisibleActivityAt).toBe(end.created_at)
+  expect(activeThinking([event(1, 'agent.status.started'), start, end])).toBe(false)
+})

@@ -21,7 +21,7 @@ import type { AgentEvent, Session, WorkspaceFileContent } from '@/lib/api'
 import type { StreamState } from '@/hooks/use-session-events'
 import type { RailContentMode } from '@/hooks/use-rail-content'
 import type { TokenUsageSummary, TranscriptSequenceRange } from '@/lib/events'
-import { activeThinking, eventLabel, groupEvents, latestTokenUsage } from '@/lib/events'
+import { activeRunActivity, activeThinking, eventLabel, groupEvents, latestTokenUsage } from '@/lib/events'
 import { BlocksGame } from '@/components/blocks-game'
 import { Button } from '@/components/ui/button'
 import { ConversationMap } from '@/components/conversation-map'
@@ -126,7 +126,8 @@ export function RunHealthRail({
   const compactDisabled = contextActionDisabled || !supportsCompact || !session?.provider_session_id
   const contextProviderLabel = session?.agent_type === 'opencode' ? 'OpenCode' : session?.agent_type === 'claude' ? 'Claude' : 'Codex'
   const showTokenPanel = Boolean(tokenUsage) || cumulativeTokenCount > 0 || supportsClear
-  const thinkingActive = session?.status === 'running' && activeThinking(activityEvents)
+  const compacting = session?.status === 'running' && Boolean(activeRunActivity(activityEvents)?.compactingSince)
+  const thinkingActive = session?.status === 'running' && !compacting && activeThinking(activityEvents)
 
   return (
     <aside className="command-rail flex h-full w-full shrink-0 flex-col px-3 py-4">
@@ -227,7 +228,7 @@ export function RunHealthRail({
                 providerLabel={contextProviderLabel}
                 showCompact={supportsCompact}
                 clearPending={clearPending}
-                compactPending={compactPending}
+                compactPending={compactPending || compacting}
                 clearDisabled={clearDisabled}
                 compactDisabled={compactDisabled}
                 onClear={onClear}

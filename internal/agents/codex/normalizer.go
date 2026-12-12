@@ -77,6 +77,8 @@ func (n *normalizer) normalize(method string, params json.RawMessage) []normaliz
 		return n.normalizeItemLifecycle(method, params, false)
 	case "turn/completed":
 		return compact(n.normalizeTurnCompleted(method, params))
+	case "thread/compacted":
+		return []normalizedEvent{{Event: agents.CompactionEvent("completed", basePayload(method, params))}}
 	case "thread/tokenUsage/updated":
 		return []normalizedEvent{n.normalizeTokenUsage(method, params)}
 	case "error":
@@ -134,6 +136,13 @@ func (n *normalizer) normalizeItemLifecycle(method string, params json.RawMessag
 		payload["item_id"] = itemID
 	}
 
+	if itemType == "contextCompaction" {
+		status := "completed"
+		if started {
+			status = "started"
+		}
+		return []normalizedEvent{{Event: agents.CompactionEvent(status, payload)}}
+	}
 	if started {
 		switch itemType {
 		case "reasoning":
