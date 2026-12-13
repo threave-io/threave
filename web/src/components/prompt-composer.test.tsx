@@ -162,6 +162,16 @@ test('queue button enqueues up to five server drafts and allows removal', async 
   )
 })
 
+test('Direct sends text without offering image attachments', async () => {
+  const user = userEvent.setup()
+  const onSubmit = vi.fn(async (_content: string) => undefined)
+  render(<PromptComposer agentType="direct" disabled={false} disabledReason="" onSubmit={onSubmit} />)
+  expect(screen.queryByRole('button', { name: 'Attach images' })).not.toBeInTheDocument()
+  await user.type(screen.getByPlaceholderText('Ask for code or text...'), 'Write a sorting function')
+  await user.click(screen.getByRole('button', { name: 'Submit prompt' }))
+  expect(onSubmit.mock.calls[0]?.[0]).toBe('Write a sorting function')
+})
+
 test('attaches image files with previews, removal, and submit payloads', async () => {
   const user = userEvent.setup()
   const onSubmit = vi.fn(async () => undefined)

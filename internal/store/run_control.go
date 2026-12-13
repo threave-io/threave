@@ -65,20 +65,13 @@ func (s *Store) CreateRunSubmission(ctx context.Context, params CreateRunSubmiss
 		return RunSubmission{}, Session{}, false, existingErr
 	}
 	if params.ParentSessionID != "" {
-		var parentDepth int
-		var archivedAt sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT lineage_depth, archived_at FROM sessions WHERE id = ?`, params.ParentSessionID).Scan(&parentDepth, &archivedAt); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return RunSubmission{}, Session{}, false, fmt.Errorf("%w: parent session", ErrNotFound)
-			}
-			return RunSubmission{}, Session{}, false, fmt.Errorf("load parent session: %w", err)
-		}
-		if archivedAt.Valid {
-			return RunSubmission{}, Session{}, false, fmt.Errorf("%w: parent session is archived", ErrInvalidArgument)
+		depth, err := checkChildCreation(ctx, tx, params.ParentSessionID, params.MaxActiveChildren)
+		if err != nil {
+			return RunSubmission{}, Session{}, false, err
 		}
 		session.ParentSessionID = params.ParentSessionID
 		session.SpawnedByRunID = params.SpawnedByRunID
-		session.LineageDepth = parentDepth + 1
+		session.LineageDepth = depth
 		if params.MaxLineageDepth > 0 && session.LineageDepth > params.MaxLineageDepth {
 			return RunSubmission{}, Session{}, false, fmt.Errorf("%w: maximum child depth %d exceeded", ErrInvalidArgument, params.MaxLineageDepth)
 		}
@@ -88,19 +81,7 @@ func (s *Store) CreateRunSubmission(ctx context.Context, params CreateRunSubmiss
 				return RunSubmission{}, Session{}, false, fmt.Errorf("%w: spawning run is not active in the parent session", ErrInvalidArgument)
 			}
 		}
-		if params.MaxActiveChildren > 0 {
-			var active int
-			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM run_submissions submissions
-				JOIN sessions children ON children.id = submissions.session_id
-				LEFT JOIN dashboard_runs runs ON runs.id = submissions.run_id
-				WHERE children.parent_session_id = ?
-				AND ((runs.id IS NULL AND submissions.state = 'accepted') OR runs.status = 'running')`, params.ParentSessionID).Scan(&active); err != nil {
-				return RunSubmission{}, Session{}, false, fmt.Errorf("count active children: %w", err)
-			}
-			if active >= params.MaxActiveChildren {
-				return RunSubmission{}, Session{}, false, fmt.Errorf("%w: parent already has %d active children", ErrInvalidArgument, active)
-			}
-		}
+
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO sessions (id, title, agent_type, status, workspace_path, agent_options_json, created_at, updated_at,

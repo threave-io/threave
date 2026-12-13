@@ -24,6 +24,7 @@ import (
 	"github.com/threave-io/threave/internal/agents"
 	"github.com/threave-io/threave/internal/agents/claude"
 	"github.com/threave-io/threave/internal/agents/codex"
+	"github.com/threave-io/threave/internal/agents/direct"
 	"github.com/threave-io/threave/internal/agents/fake"
 	"github.com/threave-io/threave/internal/agents/opencode"
 	"github.com/threave-io/threave/internal/agents/pi"
@@ -46,6 +47,7 @@ var version = "dev"
 
 type config struct {
 	configPath         string
+	directEnv          func(string) string
 	host               string
 	port               string
 	dataDir            string
@@ -197,7 +199,7 @@ func main() {
 		log.Printf("pi available: %s", version)
 	}
 
-	agentRegistry, err := agents.NewRegistry(fake.New(), codexAgent, claudeAgent, opencodeAgent, piAgent)
+	agentRegistry, err := agents.NewRegistry(fake.New(), codexAgent, claudeAgent, opencodeAgent, piAgent, direct.NewWithEnv(cfg.directEnv))
 	if err != nil {
 		log.Fatalf("agent registry startup failed: %v", err)
 	}
@@ -340,6 +342,7 @@ func parseConfigArgs(args []string, getenv func(string) string) (config, error) 
 		return config{}, err
 	}
 	configGetenv := mergedGetenv(getenv, configEnv)
+	cfg.directEnv = directEnvironment(configGetenv, cfg.configPath)
 
 	if !hostFlag {
 		cfg.host = envOr(configGetenv, "GORCHESTRA_HOST", "127.0.0.1")
@@ -865,4 +868,22 @@ func recoverInterruptedRuns(ctx context.Context, dbStore *store.Store, eventServ
 	}
 
 	return nil
+}
+
+// Keep endpoint and credentials together. Never send a local file's key to
+// another endpoint selected through an environment variable or --config.
+func directEnvironment(getenv func(string) string, configPath string) func(string) string {
+	if configPath != "" {
+		return getenv
+	}
+	for _, name := range []string{"BASE_URL", "API_KEY", "API_KEY_FILE", "MODEL"} {
+		if getenv("THREAVE_DIRECT_"+name) != "" {
+			return getenv
+		}
+	}
+	values, err := loadConfigEnvFile("~/.config/threave/direct.env")
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Printf("Direct configuration unavailable: %v", err)
+	}
+	return func(key string) string { return values[key] }
 }

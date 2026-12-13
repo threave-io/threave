@@ -368,3 +368,26 @@ func TestWatchUntilAttentionReturnsRequestAndExitCode(t *testing.T) {
 		t.Fatalf("missing attention request: %s", stdout.String())
 	}
 }
+
+func TestRunPreferredDirectWorker(t *testing.T) {
+	var body map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			_, _ = w.Write([]byte(`{"agent_type":"codex","agent_options":{"delegation":{"agent":"direct"}}}`))
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		_, _ = w.Write([]byte(`{"session_id":"child","run_id":"run","status":"running"}`))
+	}))
+	defer server.Close()
+	cli := CLI{Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}}
+	if err := cli.Run(context.Background(), []string{"run", "--server", server.URL, "--parent", "parent", "--model", "worker", "--prompt", "code", "--detach", "--json"}); err != nil {
+		t.Fatal(err)
+	}
+	options, _ := json.Marshal(body["agent_options"])
+	if body["agent_type"] != "direct" || string(options) != `{"direct":{"model":"worker"}}` {
+		t.Fatal(body)
+	}
+}

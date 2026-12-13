@@ -1,3 +1,4 @@
+import { claudeModelOptions, claudeEffortOptions } from '@/lib/agent-presets'
 import {
   BookOpen,
   ChevronDown,
@@ -67,12 +68,6 @@ const maxQueuedMessages = 5
 const queueShortcutLabel = 'Cmd/Ctrl+Shift+Enter'
 const composerAutoFocusMediaQuery = '(hover: hover) and (pointer: fine)'
 const noQueueEvents: AgentEvent[] = []
-const claudeModelOptions = [
-  { value: '', label: 'Default' },
-  { value: 'opus', label: 'Opus' },
-  { value: 'sonnet', label: 'Sonnet' },
-]
-const claudeEffortOptions = ['low', 'medium', 'high', 'xhigh', 'max'].map((value) => ({ value, label: value }))
 
 export type PromptInsertion = {
   sessionID: string
@@ -288,6 +283,7 @@ export function PromptComposer({
     queuedMessages.length < maxQueuedMessages
   const canCancel = !offline && disabled && Boolean(onCancel)
   const inputDisabled = submitting
+  const attachmentsSupported = agentType !== 'direct'
   const promptPlaceholder =
     offline
       ? 'Offline — draft locally; sending resumes when connected.'
@@ -295,7 +291,9 @@ export function PromptComposer({
       ? 'Prepare your next message...'
       : disabled
         ? disabledReason
-        : 'Ask the agent to work on this repository...'
+        : agentType === 'direct'
+          ? 'Ask for code or text...'
+          : 'Ask the agent to work on this repository...'
   const codexToolbarVisible = agentType === 'codex'
   const claudeToolbarVisible = agentType === 'claude'
   const skillsSupported = agentType === 'codex' || agentType === 'claude'
@@ -1217,7 +1215,7 @@ export function PromptComposer({
       return
     }
     event.preventDefault()
-    setDragActive(true)
+    if (attachmentsSupported) setDragActive(true)
   }
 
   function handleDragLeave(event: DragEvent<HTMLDivElement>) {
@@ -1232,11 +1230,11 @@ export function PromptComposer({
     }
     event.preventDefault()
     setDragActive(false)
-    void handleFiles(event.dataTransfer.files)
+    if (attachmentsSupported) void handleFiles(event.dataTransfer.files)
   }
 
   function handlePaste(event: ClipboardEvent<HTMLDivElement>) {
-    if (inputDisabled) {
+    if (inputDisabled || !attachmentsSupported) {
       return
     }
     const imageFiles = clipboardImageFiles(event.clipboardData)
@@ -1481,26 +1479,30 @@ export function PromptComposer({
             </>
           ) : null}
           <div className="ml-auto flex items-center gap-1.5">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              multiple
-              className="sr-only"
-              aria-label="Image attachments"
-              onChange={handleFileInputChange}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              disabled={inputDisabled}
-              onClick={() => fileInputRef.current?.click()}
-              aria-label="Attach images"
-              className="h-8 w-8 text-muted-foreground hover:text-foreground"
-            >
-              <Paperclip />
-            </Button>
+            {attachmentsSupported ? (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="sr-only"
+                  aria-label="Image attachments"
+                  onChange={handleFileInputChange}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  disabled={inputDisabled}
+                  onClick={() => fileInputRef.current?.click()}
+                  aria-label="Attach images"
+                  className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                >
+                  <Paperclip />
+                </Button>
+              </>
+            ) : null}
             <Button
               type="button"
               variant="outline"

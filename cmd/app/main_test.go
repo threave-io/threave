@@ -561,3 +561,29 @@ func writeConfigFile(t *testing.T, content string) string {
 	}
 	return path
 }
+
+func TestDirectEnvironmentKeepsCredentialsWithEndpoint(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := filepath.Join(home, ".config", "threave")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "direct.env"), []byte("THREAVE_DIRECT_API_KEY_FILE=local.key\nTHREAVE_DIRECT_BASE_URL=http://localhost/v1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	empty := func(string) string { return "" }
+	if directEnvironment(empty, "")("THREAVE_DIRECT_API_KEY_FILE") != "local.key" {
+		t.Fatal("missing local config")
+	}
+	other := func(k string) string {
+		if k == "THREAVE_DIRECT_BASE_URL" {
+			return "https://example.org/v1"
+		}
+		return ""
+	}
+	if directEnvironment(other, "")("THREAVE_DIRECT_API_KEY_FILE") != "" || directEnvironment(empty, "explicit.env")("THREAVE_DIRECT_API_KEY_FILE") != "" {
+		t.Fatal("mixed config sources")
+	}
+}

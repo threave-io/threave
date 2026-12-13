@@ -122,19 +122,12 @@ func (s *Store) CreateSession(ctx context.Context, params CreateSessionParams) (
 	defer rollback(tx)
 
 	if params.ParentSessionID != "" {
-		var parentDepth int
-		var archivedAt sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT lineage_depth, archived_at FROM sessions WHERE id = ?`, params.ParentSessionID).Scan(&parentDepth, &archivedAt); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return Session{}, fmt.Errorf("%w: parent session", ErrNotFound)
-			}
-			return Session{}, fmt.Errorf("load parent session: %w", err)
-		}
-		if archivedAt.Valid {
-			return Session{}, fmt.Errorf("%w: parent session is archived", ErrInvalidArgument)
+		depth, err := checkChildCreation(ctx, tx, params.ParentSessionID, 0)
+		if err != nil {
+			return Session{}, err
 		}
 		session.ParentSessionID = params.ParentSessionID
-		session.LineageDepth = parentDepth + 1
+		session.LineageDepth = depth
 		if params.MaxLineageDepth > 0 && session.LineageDepth > params.MaxLineageDepth {
 			return Session{}, fmt.Errorf("%w: maximum child depth %d exceeded", ErrInvalidArgument, params.MaxLineageDepth)
 		}

@@ -381,7 +381,7 @@ func (a *Agent) Run(ctx context.Context, input agents.AgentInput, emit agents.Em
 		return err
 	}
 
-	cmd := a.command(workdir)
+	cmd := a.runCommand(workdir, input.Environment)
 	if err := agents.ApplyEnvironment(cmd, input.Environment); err != nil {
 		return fmt.Errorf("configure codex environment: %w", err)
 	}
@@ -443,6 +443,19 @@ func (a *Agent) workdirForRun(inputWorkdir string) (string, error) {
 		workdir = abs
 	}
 	return workdir, nil
+}
+
+func (a *Agent) runCommand(workdir string, environment map[string]string) *exec.Cmd {
+	cmd := a.command(workdir)
+	// Codex may filter the app-server environment before launching tools.
+	// Forward only the per-run Threave routing variables to those shells.
+	for _, key := range []string{"THREAVE_BIN", "THREAVE_API_URL", "THREAVE_SESSION_ID", "THREAVE_RUN_ID"} {
+		if value := environment[key]; value != "" {
+			encoded, _ := json.Marshal(value)
+			cmd.Args = append(cmd.Args, "-c", "shell_environment_policy.set."+key+"="+string(encoded))
+		}
+	}
+	return cmd
 }
 
 func (a *Agent) command(workdir string) *exec.Cmd {

@@ -2,6 +2,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -141,4 +144,63 @@ func (s *Store) ListSessionChildren(ctx context.Context, parentSessionID string,
 		return nil, fmt.Errorf("list session children rows: %w", err)
 	}
 	return children, nil
+}
+
+// checkChildCreation runs in the transaction that inserts the child and any
+// initial run reservation. The configured limit can tighten the server limit.
+func checkChildCreation(ctx context.Context, tx *sql.Tx, parentID string, maxActiveChildren int) (int, error) {
+	var parentDepth int
+	var archivedAt sql.NullString
+	var rawOptions, parentAgent string
+	err := tx.QueryRowContext(ctx, `SELECT lineage_depth, archived_at, agent_options_json, agent_type FROM sessions WHERE id = ?`, parentID).
+		Scan(&parentDepth, &archivedAt, &rawOptions, &parentAgent)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("%w: parent session", ErrNotFound)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("load parent session: %w", err)
+	}
+	if archivedAt.Valid {
+		return 0, fmt.Errorf("%w: parent session is archived", ErrInvalidArgument)
+	}
+	if parentAgent == "direct" {
+		return 0, fmt.Errorf("%w: direct sessions cannot delegate", ErrInvalidArgument)
+	}
+	var options struct {
+		Delegation *DelegationOptions `json:"delegation"`
+	}
+	if err := json.Unmarshal([]byte(rawOptions), &options); err != nil {
+		return 0, fmt.Errorf("decode parent delegation options: %w", err)
+	}
+	countLegacyRuns := false
+	if policy := options.Delegation; policy != nil {
+		if policy.Mode == "disabled" {
+			return 0, fmt.Errorf("%w: delegation is disabled for the parent session", ErrInvalidArgument)
+		}
+		if limit := policy.MaxConcurrent; limit != nil && *limit > 0 {
+			countLegacyRuns = true
+			if maxActiveChildren <= 0 || *limit < maxActiveChildren {
+				maxActiveChildren = *limit
+			}
+		}
+	}
+	if maxActiveChildren > 0 {
+		var active int
+		err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions children
+			WHERE children.parent_session_id = ? AND (
+				(? AND children.status = 'running') OR EXISTS (
+					SELECT 1 FROM run_submissions submissions
+					LEFT JOIN dashboard_runs runs ON runs.id = submissions.run_id
+					WHERE submissions.session_id = children.id
+					AND ((runs.id IS NULL AND submissions.state = 'accepted') OR runs.status = 'running')
+				)
+			)`, parentID, countLegacyRuns).Scan(&active)
+		if err != nil {
+			return 0, fmt.Errorf("count active children: %w", err)
+		}
+		if active >= maxActiveChildren {
+			return 0, fmt.Errorf("%w: parent already has %d active children", ErrInvalidArgument, active)
+		}
+	}
+	return parentDepth + 1, nil
 }

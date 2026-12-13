@@ -294,6 +294,16 @@ type PushDeliveryAttempt struct {
 	CreatedAt      time.Time
 }
 
+// DelegationOptions configures the defaults and limits for a session's children.
+type DelegationOptions struct {
+	Mode          string `json:"mode"`
+	Agent         string `json:"agent,omitempty"`
+	Model         string `json:"model,omitempty"`
+	Thinking      string `json:"thinking,omitempty"`
+	MaxConcurrent *int   `json:"max_concurrent,omitempty"`
+	PreferThreave *bool  `json:"prefer_threave,omitempty"`
+}
+
 type CreateSessionParams struct {
 	Title           string
 	AgentType       string

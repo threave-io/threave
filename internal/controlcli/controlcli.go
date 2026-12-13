@@ -315,7 +315,7 @@ Agent delegation quick start:
   threave runs report RUN_ID --json
 
 Inside a Threave-managed run, omit --agent, --parent, and --cwd to inherit
-the current provider, attach the new session as a child, and share its workspace.
+the preferred subagent (otherwise the current provider) and share its workspace.
 
 Agent control commands:
   commands --json                machine-readable command catalog
@@ -486,12 +486,20 @@ func (c CLI) run(ctx context.Context, args []string) (resultErr error) {
 	}
 	if agent == "" && parent != "" {
 		var parentSession struct {
+			AgentOptions struct {
+				Delegation struct {
+					Agent string `json:"agent"`
+				} `json:"delegation"`
+			} `json:"agent_options"`
 			AgentType string `json:"agent_type"`
 		}
 		if err := c.doJSON(ctx, http.MethodGet, strings.TrimRight(server, "/")+"/api/sessions/"+url.PathEscape(parent), nil, &parentSession); err != nil {
 			return err
 		}
-		agent = parentSession.AgentType
+		agent = parentSession.AgentOptions.Delegation.Agent
+		if agent == "" {
+			agent = parentSession.AgentType
+		}
 	}
 	if agent == "" {
 		return errors.New("--agent is required for a root run")
@@ -569,6 +577,10 @@ func (c CLI) run(ctx context.Context, args []string) (resultErr error) {
 		}
 		if fast.set {
 			return errors.New("--fast is only supported by codex")
+		}
+	case "direct":
+		if thinking != "" || plan.set || fast.set || permissionPolicy != "" {
+			return errors.New("direct only supports --model")
 		}
 	case "pi":
 		if thinking != "" {

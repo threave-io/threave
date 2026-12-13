@@ -21,6 +21,7 @@ import (
 
 type runControlStore interface {
 	CreateRunSubmission(context.Context, store.CreateRunSubmissionParams) (store.RunSubmission, store.Session, bool, error)
+	GetRunSubmission(context.Context, string) (store.RunSubmission, error)
 	GetRunSubmissionByRunID(context.Context, string) (store.RunSubmission, error)
 	UpdateRunSubmission(context.Context, string, string, string) error
 	GetRun(context.Context, string) (store.Run, error)
@@ -120,7 +121,30 @@ func (api API) createRunHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "prompt is required")
 		return
 	}
+	if len(request.RequestID) > 128 {
+		writeError(w, http.StatusBadRequest, "request_id must be 128 characters or fewer")
+		return
+	}
+	normalizeDelegation(request.AgentOptions)
+	originalRequest := request
+	if request.RequestID != "" {
+		submission, err := persistence.GetRunSubmission(r.Context(), request.RequestID)
+		if err == nil {
+			session, err := api.store.GetSession(r.Context(), submission.SessionID)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to load reserved run session")
+				return
+			}
+			api.replayRunSubmission(w, r, persistence, originalRequest, submission, session)
+			return
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusInternalServerError, "failed to look up run request")
+			return
+		}
+	}
 	var parent store.Session
+	var policy *store.DelegationOptions
 	if request.ParentSessionID != "" {
 		var loadErr error
 		parent, loadErr = api.store.GetSession(r.Context(), request.ParentSessionID)
@@ -136,16 +160,17 @@ func (api API) createRunHandler(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "parent session is archived")
 			return
 		}
+		policy, loadErr = sessionDelegation(parent)
+		if loadErr != nil {
+			writeError(w, http.StatusInternalServerError, loadErr.Error())
+			return
+		}
 		if request.AgentType == "" {
-			request.AgentType = parent.AgentType
+			request.AgentType = delegationAgentType(parent, policy)
 		}
 	}
 	if request.AgentType == "" {
 		writeError(w, http.StatusBadRequest, "agent_type is required for a root run")
-		return
-	}
-	if len(request.RequestID) > 128 {
-		writeError(w, http.StatusBadRequest, "request_id must be 128 characters or fewer")
 		return
 	}
 	agent, ok := api.agents.Get(request.AgentType)
@@ -178,17 +203,8 @@ func (api API) createRunHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "child sessions must use the parent workspace")
 		return
 	}
-	var options json.RawMessage
-	if request.ParentSessionID != "" && request.AgentType == parent.AgentType {
-		options, err = mergeInheritedCreateOptions(parent.AgentOptions, request.AgentType, request.AgentOptions)
-	} else {
-		options, err = createSessionAgentOptions(request.AgentType, request.AgentOptions)
-	}
+	options, err := api.resolveCreateAgentOptions(r.Context(), agent, parent, policy, request.AgentType, request.AgentOptions, true)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := validateCreateRunOptions(r.Context(), agent, request.AgentType, request.AgentOptions); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -205,15 +221,15 @@ func (api API) createRunHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		request.RequestID = "req_" + strings.TrimPrefix(generated, "run_")
 	}
-	canonical, _ := json.Marshal(request)
-	fingerprint := sha256.Sum256(canonical)
+	originalRequest.RequestID = request.RequestID
+	fingerprint := runRequestFingerprint(request, request.AgentType)
 	runID, err := store.NewRunID()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create run ID")
 		return
 	}
 	submission, session, claimed, err := persistence.CreateRunSubmission(r.Context(), store.CreateRunSubmissionParams{
-		RequestID: request.RequestID, RequestHash: hex.EncodeToString(fingerprint[:]), RunID: runID,
+		RequestID: request.RequestID, RequestHash: fingerprint, RunID: runID,
 		Prompt: request.Prompt, Title: request.Title, AgentType: request.AgentType,
 		WorkspacePath: workspace, AgentOptions: options, ParentSessionID: request.ParentSessionID,
 		SpawnedByRunID: request.SpawnedByRunID, MaxLineageDepth: api.maxLineageDepth,
@@ -232,11 +248,7 @@ func (api API) createRunHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !claimed {
-		if submission.RequestHash != hex.EncodeToString(fingerprint[:]) {
-			writeError(w, http.StatusConflict, "request ID already belongs to different content")
-			return
-		}
-		api.writeExistingRunReceipt(w, r, persistence, submission, session)
+		api.replayRunSubmission(w, r, persistence, originalRequest, submission, session)
 		return
 	}
 	if session.ParentSessionID != "" {
@@ -277,6 +289,23 @@ func (api API) createRunHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func runRequestFingerprint(request createRunRequest, resolvedAgentType string) string {
+	if request.ParentSessionID != "" && request.AgentType == "" {
+		request.AgentType = resolvedAgentType
+	}
+	canonical, _ := json.Marshal(request)
+	fingerprint := sha256.Sum256(canonical)
+	return hex.EncodeToString(fingerprint[:])
+}
+
+func (api API) replayRunSubmission(w http.ResponseWriter, r *http.Request, persistence runControlStore, request createRunRequest, submission store.RunSubmission, session store.Session) {
+	if submission.RequestHash != runRequestFingerprint(request, session.AgentType) {
+		writeError(w, http.StatusConflict, "request ID already belongs to different content")
+		return
+	}
+	api.writeExistingRunReceipt(w, r, persistence, submission, session)
+}
+
 func validateCreateRunOptions(ctx context.Context, agent agents.Agent, agentType string, requested *createAgentOptions) error {
 	if requested == nil {
 		return nil
@@ -301,12 +330,21 @@ func validateCreateRunOptions(ctx context.Context, agent agents.Agent, agentType
 			return nil
 		}
 		model, planning = strings.TrimSpace(requested.OpenCode.Model), boolOption(requested.OpenCode.PlanningMode)
+	case "direct":
+		if requested.Direct == nil {
+			return nil
+		}
+		model = strings.TrimSpace(requested.Direct.Model)
 	case "pi":
 		if requested.Pi == nil {
 			return nil
 		}
 		model, thinking = strings.TrimSpace(requested.Pi.Model), strings.TrimSpace(requested.Pi.ThinkingLevel)
 	}
+	return validateAgentRuntimeOptions(ctx, agent, model, thinking, planning, fast)
+}
+
+func validateAgentRuntimeOptions(ctx context.Context, agent agents.Agent, model, thinking string, planning, fast bool) error {
 	if model == "" && thinking == "" && !planning && !fast {
 		return nil
 	}
@@ -370,39 +408,6 @@ func validateCreateRunOptions(ctx context.Context, agent agents.Agent, agentType
 		}
 	}
 	return nil
-}
-
-func mergeInheritedCreateOptions(parentOptions json.RawMessage, agentType string, requested *createAgentOptions) (json.RawMessage, error) {
-	if requested == nil {
-		return append(json.RawMessage(nil), parentOptions...), nil
-	}
-	var inherited map[string]any
-	if err := json.Unmarshal(parentOptions, &inherited); err != nil {
-		return nil, fmt.Errorf("decode parent agent options: %w", err)
-	}
-	rawOverride, err := json.Marshal(requested)
-	if err != nil {
-		return nil, fmt.Errorf("encode child agent options: %w", err)
-	}
-	var overrides map[string]any
-	if err := json.Unmarshal(rawOverride, &overrides); err != nil {
-		return nil, err
-	}
-	baseProvider, _ := inherited[agentType].(map[string]any)
-	if baseProvider == nil {
-		baseProvider = map[string]any{}
-	}
-	if requestedProvider, ok := overrides[agentType].(map[string]any); ok {
-		for key, value := range requestedProvider {
-			baseProvider[key] = value
-		}
-	}
-	inherited[agentType] = baseProvider
-	encoded, err := json.Marshal(inherited)
-	if err != nil {
-		return nil, fmt.Errorf("encode inherited agent options: %w", err)
-	}
-	return encoded, nil
 }
 
 func (api API) writeExistingRunReceipt(w http.ResponseWriter, r *http.Request, persistence runControlStore, submission store.RunSubmission, session store.Session) {

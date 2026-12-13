@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { CreateSessionDialog } from '@/components/create-session-dialog'
 
 afterEach(() => {
+  window.localStorage.clear()
   vi.unstubAllGlobals()
 })
 
@@ -45,9 +46,11 @@ test('create session form submits default codex agent and optional title', async
 
   expect(await screen.findByText('/repo')).toBeInTheDocument()
   expect(screen.queryByDisplayValue('/repo')).not.toBeInTheDocument()
+  await user.click(screen.getByText('/repo'))
   await user.hover(screen.getByRole('button', { name: 'Workspace root help' }))
   expect((await screen.findAllByText(/--workspace \/path\/to\/repo/)).length).toBeGreaterThan(0)
   expect(screen.getAllByText(/--workspace-root \/path/).length).toBeGreaterThan(0)
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
   await user.type(screen.getByLabelText('Title'), 'Inspect repo')
   await user.click(screen.getByRole('button', { name: /^create$/i }))
 
@@ -232,6 +235,9 @@ test('workspace picker dot folders hide at root and navigate from subfolders', a
 
   render(<CreateSessionDialog open onOpenChange={() => undefined} onCreate={asyncSession} />)
 
+  const path = await screen.findByText('/repo')
+  expect(requestedURLs()).toEqual(['/api/workspaces/roots'])
+  await user.click(path)
   expect(await screen.findByRole('button', { name: 'src' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Go to parent directory' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Go to parent folder' })).not.toBeInTheDocument()
@@ -256,9 +262,110 @@ test('workspace picker dot folders hide at root and navigate from subfolders', a
   )
   expect(screen.queryByRole('button', { name: 'Go to parent folder' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Go to workspace root' })).not.toBeInTheDocument()
+  await user.click(await screen.findByRole('button', { name: 'src' }))
+  await screen.findByText('/repo/src')
+  await user.click(screen.getByRole('button', { name: 'Select folder' }))
+  await user.click(screen.getByRole('button', { name: '/repo/src' }))
+  await user.click(await screen.findByRole('button', { name: 'nested' }))
+  await screen.findByText('/repo/src/nested')
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.getByRole('button', { name: '/repo/src' })).toBeInTheDocument()
 })
 
-function stubWorkspaceFetch() {
+test('loads worker controls dynamically and preserves the browser default after a session override', async () => {
+  const user = userEvent.setup()
+  stubWorkspaceFetch({
+    codex: {
+      default_model: 'worker-default',
+      models: [
+        { model: 'worker-default', display_name: 'Default worker', supported_reasoning_efforts: [{ reasoning_effort: 'low' }] },
+        { model: 'worker-fast', display_name: 'Fast worker', supported_reasoning_efforts: [{ reasoning_effort: 'high' }] },
+      ],
+    },
+  })
+  const onCreate = vi.fn(asyncSession)
+  const props = { open: true, onOpenChange: () => undefined, onCreate }
+  const dialog = render(<CreateSessionDialog {...props} />)
+  await screen.findByText('/repo')
+  await user.click(screen.getByRole('button', { name: /Subagents/ }))
+  await user.selectOptions(screen.getByLabelText('Delegation mode'), 'encouraged')
+  await user.selectOptions(screen.getByLabelText('Preferred worker'), 'codex')
+  await screen.findByRole('option', { name: 'Fast worker' })
+  await user.selectOptions(screen.getByLabelText('Thinking effort'), 'low')
+  await user.selectOptions(screen.getByLabelText('Worker model'), 'worker-fast')
+  expect(screen.getByLabelText('Thinking effort')).toHaveValue('')
+  await user.selectOptions(screen.getByLabelText('Thinking effort'), 'high')
+  await user.selectOptions(screen.getByLabelText('Concurrent workers'), '8')
+  await user.click(screen.getByLabelText('Prefer Threave for subagent runs'))
+  await user.click(screen.getByRole('button', { name: 'Save as browser default' }))
+
+  const reopen = () => {
+    dialog.rerender(<CreateSessionDialog {...props} open={false} />)
+    dialog.rerender(<CreateSessionDialog {...props} />)
+    return user.click(screen.getByRole('button', { name: /Subagents/ }))
+  }
+
+  await reopen()
+  await user.selectOptions(screen.getByLabelText('Delegation mode'), 'disabled')
+  await user.click(screen.getByRole('button', { name: /^create$/i }))
+  expect(onCreate).toHaveBeenLastCalledWith(expect.objectContaining({
+    agent_options: {
+      codex: { permission_policy: 'ask' },
+      delegation: { mode: 'disabled' },
+    },
+  }))
+  await waitFor(() => expect(screen.getByRole('button', { name: /^create$/i })).toBeEnabled())
+  await reopen()
+  await user.click(screen.getByRole('button', { name: /^create$/i }))
+  expect(onCreate).toHaveBeenLastCalledWith(expect.objectContaining({
+    agent_options: {
+      codex: { permission_policy: 'ask' },
+      delegation: {
+        mode: 'encouraged',
+        agent: 'codex',
+        model: 'worker-fast',
+        thinking: 'high',
+        max_concurrent: 8,
+        prefer_threave: true,
+      },
+    },
+  }))
+})
+
+test('uses the Direct model catalog for workers and standalone sessions without allowing Direct to delegate', async () => {
+  const user = userEvent.setup()
+  stubWorkspaceFetch({ direct: { models: [{ model: 'direct-model', display_name: 'Direct model' }] } })
+  const onCreate = vi.fn(asyncSession)
+  render(<CreateSessionDialog open onOpenChange={() => undefined} onCreate={onCreate} />)
+
+  await screen.findByText('/repo')
+  await user.click(screen.getByRole('button', { name: /Subagents/ }))
+  await user.selectOptions(screen.getByLabelText('Delegation mode'), 'auto')
+  await user.selectOptions(screen.getByLabelText('Preferred worker'), 'direct')
+  await screen.findByRole('option', { name: 'Direct model' })
+  await user.selectOptions(screen.getByLabelText('Worker model'), 'direct-model')
+  await user.click(screen.getByRole('button', { name: /^create$/i }))
+  expect(onCreate).toHaveBeenLastCalledWith(expect.objectContaining({
+    agent_options: expect.objectContaining({
+      delegation: { mode: 'auto', agent: 'direct', model: 'direct-model' },
+    }),
+  }))
+
+  const agent = document.querySelector('select')
+  if (!agent) throw new Error('expected native agent select')
+  fireEvent.change(agent, { target: { value: 'direct' } })
+  expect(screen.queryByRole('button', { name: /Subagents/ })).not.toBeInTheDocument()
+  expect(screen.getByText(/code or text only/)).toBeInTheDocument()
+  await screen.findByRole('option', { name: 'Direct model' })
+  await user.selectOptions(screen.getByLabelText('Model'), 'direct-model')
+  await user.click(screen.getByRole('button', { name: /^create$/i }))
+  expect(onCreate).toHaveBeenLastCalledWith(expect.objectContaining({
+    agent_type: 'direct',
+    agent_options: { direct: { model: 'direct-model' } },
+  }))
+})
+
+function stubWorkspaceFetch(agentOptions: Record<string, unknown> = {}) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: RequestInfo | URL) => {
@@ -275,6 +382,8 @@ function stubWorkspaceFetch() {
           entries: [],
         })
       }
+      const agent = String(url).match(/^\/api\/agents\/([^/]+)\/options$/)?.[1]
+      if (agent && agent in agentOptions) return jsonResponse(agentOptions[agent])
       throw new Error(`unexpected URL ${String(url)}`)
     }),
   )

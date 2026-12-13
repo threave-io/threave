@@ -1,7 +1,16 @@
 import { fetchWithServerConnectivity, reportServerConnectivity, withServerRequestDeadline } from '@/lib/server-connectivity'
 
 export type SessionStatus = 'idle' | 'running' | 'failed'
-export type AgentType = 'fake' | 'codex' | 'claude' | 'opencode' | 'pi'
+export const agentLabels = {
+  fake: 'Fake',
+  codex: 'Codex',
+  claude: 'Claude',
+  opencode: 'OpenCode',
+  pi: 'Pi',
+  direct: 'Direct',
+} as const
+
+export type AgentType = keyof typeof agentLabels
 
 export type ScheduleCadence =
   | { kind: 'interval'; every: number; unit: 'minutes' | 'hours' | 'days' }
@@ -273,7 +282,18 @@ export type DashboardRunFilters = {
   bucket_end?: string
 }
 
+export type DelegationOptions = {
+  mode: 'auto' | 'encouraged' | 'disabled'
+  agent?: AgentType
+  model?: string
+  thinking?: string
+  max_concurrent?: number
+  prefer_threave?: boolean
+}
+
 export type SessionAgentOptions = {
+  delegation?: DelegationOptions
+  direct?: { model?: string }
   codex?: {
     run_dangerously?: boolean
     permission_policy?: PermissionPolicy
@@ -730,7 +750,7 @@ type ListSessionsOptions = {
 }
 
 const sessionSnapshotRequests = new Map<string, Promise<ListSessionsResponse>>()
-const agentOptionsRequests = new Map<AgentType, Promise<CodexAgentOptions | OpenCodeAgentOptions | PiAgentOptions>>()
+const agentOptionsRequests = new Map<AgentType, Promise<CodexAgentOptions>>()
 const queuedMessagesRequests = new Map<string, Promise<{ messages: QueuedMessage[] }>>()
 
 export const defaultEventWindowLimit = 500
@@ -747,7 +767,7 @@ export class APIError extends Error {
 }
 
 export function isAgentType(value: string): value is AgentType {
-  return value === 'fake' || value === 'codex' || value === 'claude' || value === 'opencode' || value === 'pi'
+  return Object.hasOwn(agentLabels, value)
 }
 
 export async function fetchHealth() {
@@ -1056,16 +1076,10 @@ export async function compactSession(sessionID: string) {
   })
 }
 
-export function fetchAgentOptions(agentType: 'codex'): Promise<CodexAgentOptions>
-export function fetchAgentOptions(agentType: 'opencode'): Promise<OpenCodeAgentOptions>
-export function fetchAgentOptions(agentType: 'pi'): Promise<PiAgentOptions>
-export function fetchAgentOptions(agentType: AgentType) {
-  if (agentType !== 'codex' && agentType !== 'opencode' && agentType !== 'pi') {
-    throw new Error(`No options API for ${agentType}`)
-  }
+export function fetchAgentOptions(agentType: 'codex' | 'opencode' | 'pi' | 'direct') {
   const existing = agentOptionsRequests.get(agentType)
   if (existing) return existing
-  const request = requestJSON<CodexAgentOptions | OpenCodeAgentOptions | PiAgentOptions>(
+  const request = requestJSON<CodexAgentOptions>(
     `/api/agents/${encodeURIComponent(agentType)}/options`,
   ).catch((error) => {
     agentOptionsRequests.delete(agentType)

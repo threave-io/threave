@@ -2,7 +2,7 @@ import * as ContextMenu from '@radix-ui/react-context-menu'
 import { Archive, BookOpen, ChevronDown, ChevronRight, FolderInput, GitBranch, LayoutDashboard, MessageSquare, Pin, Plus, RotateCcw, Search } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useSessionGroupPreference } from '@/hooks/use-session-group-preference'
-import type { Session } from '@/lib/api'
+import { agentLabels, type Session } from '@/lib/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -273,7 +273,7 @@ function SessionRow({
             variant="outline"
             className="hidden min-h-4 shrink-0 whitespace-nowrap rounded px-1.5 py-0 text-[9px] font-normal leading-4 text-muted-foreground group-hover:inline-flex"
           >
-            {agentLabel(session.agent_type)}
+            {agentLabels[session.agent_type]}
           </Badge>
         </span>
       </button>
@@ -364,21 +364,6 @@ function SessionRow({
 
 const contextMenuItemClass =
   'flex min-h-10 cursor-default select-none items-center gap-3 rounded-md px-2.5 py-2 text-sm outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground'
-
-function agentLabel(agentType: Session['agent_type']) {
-  switch (agentType) {
-    case 'codex':
-      return 'Codex'
-    case 'claude':
-      return 'Claude'
-    case 'opencode':
-      return 'OpenCode'
-    case 'pi':
-      return 'Pi'
-    case 'fake':
-      return 'Fake'
-  }
-}
 
 type SessionTreeRow = {
   session: Session

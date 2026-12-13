@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -40,10 +42,23 @@ type updateSessionRequest struct {
 }
 
 type createAgentOptions struct {
-	Codex    *createCodexOptions    `json:"codex,omitempty"`
-	Claude   *createClaudeOptions   `json:"claude,omitempty"`
-	OpenCode *createOpenCodeOptions `json:"opencode,omitempty"`
-	Pi       *runtimePiOptions      `json:"pi,omitempty"`
+	Delegation *store.DelegationOptions `json:"delegation,omitempty"`
+	Direct     *directAgentOptions      `json:"direct,omitempty"`
+	Codex      *createCodexOptions      `json:"codex,omitempty"`
+	Claude     *createClaudeOptions     `json:"claude,omitempty"`
+	OpenCode   *createOpenCodeOptions   `json:"opencode,omitempty"`
+	Pi         *runtimePiOptions        `json:"pi,omitempty"`
+}
+
+type directAgentOptions struct {
+	Model string `json:"model,omitempty"`
+}
+
+func (options *directAgentOptions) UnmarshalJSON(raw []byte) error {
+	type modelOptions directAgentOptions
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode((*modelOptions)(options))
 }
 
 type createCodexOptions struct {
@@ -75,6 +90,7 @@ type updateSessionRuntimeAgentOptionsRequest struct {
 }
 
 type runtimeAgentOptions struct {
+	Direct   *directAgentOptions     `json:"direct,omitempty"`
 	Codex    *runtimeCodexOptions    `json:"codex,omitempty"`
 	Claude   *runtimeClaudeOptions   `json:"claude,omitempty"`
 	OpenCode *runtimeOpenCodeOptions `json:"opencode,omitempty"`
@@ -163,6 +179,7 @@ type submitSkillReference struct {
 }
 
 type submitAgentOptions struct {
+	Direct   *directAgentOptions    `json:"direct,omitempty"`
 	Codex    *submitCodexOptions    `json:"codex,omitempty"`
 	Claude   *submitClaudeOptions   `json:"claude,omitempty"`
 	OpenCode *submitOpenCodeOptions `json:"opencode,omitempty"`
@@ -424,9 +441,14 @@ func (api API) createSessionHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	policy, err := sessionDelegation(parent)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	agentType := strings.TrimSpace(request.AgentType)
 	if agentType == "" && request.ParentSessionID != "" {
-		agentType = parent.AgentType
+		agentType = delegationAgentType(parent, policy)
 	}
 	if agentType == "" {
 		writeError(w, http.StatusBadRequest, "agent_type is required")
@@ -463,12 +485,7 @@ func (api API) createSessionHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "child sessions must use the parent workspace")
 		return
 	}
-	var agentOptions json.RawMessage
-	if request.ParentSessionID != "" && agentType == parent.AgentType {
-		agentOptions, err = mergeInheritedCreateOptions(parent.AgentOptions, agentType, request.AgentOptions)
-	} else {
-		agentOptions, err = createSessionAgentOptions(agentType, request.AgentOptions)
-	}
+	agentOptions, err := api.resolveCreateAgentOptions(r.Context(), agent, parent, policy, agentType, request.AgentOptions, false)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -555,6 +572,10 @@ func (api API) updateSessionHandler(w http.ResponseWriter, r *http.Request) {
 	var agentOptions json.RawMessage
 	agentOptionsChanged := false
 	if request.AgentOptions != nil {
+		if err := api.validateDelegation(r.Context(), session.AgentType, request.AgentOptions); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		var permissionOptions json.RawMessage
 		permissionOptions, err = createSessionAgentOptions(session.AgentType, request.AgentOptions)
 		if err != nil {
@@ -565,6 +586,8 @@ func (api API) updateSessionHandler(w http.ResponseWriter, r *http.Request) {
 			session.AgentOptions,
 			permissionOptions,
 			session.AgentType,
+			request.AgentOptions.Delegation == nil || request.AgentOptions.Codex != nil ||
+				request.AgentOptions.Claude != nil || request.AgentOptions.OpenCode != nil,
 		)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to merge session agent options")
@@ -971,11 +994,8 @@ func sessionResponseFromStore(session store.Session, pendingInput bool, pendingP
 }
 
 func createSessionAgentOptions(agentType string, options *createAgentOptions) (json.RawMessage, error) {
-	if options == nil || options.Codex == nil && options.Claude == nil && options.OpenCode == nil && options.Pi == nil {
-		if agentType == "codex" || agentType == "claude" || agentType == "opencode" {
-			return json.RawMessage(fmt.Sprintf(`{"%s":{"permission_policy":"ask"}}`, agentType)), nil
-		}
-		return json.RawMessage(`{}`), nil
+	if options == nil {
+		options = &createAgentOptions{}
 	}
 	if options.Codex != nil && agentType != "codex" {
 		return nil, fmt.Errorf("codex options require a codex session")
@@ -990,7 +1010,23 @@ func createSessionAgentOptions(agentType string, options *createAgentOptions) (j
 		return nil, fmt.Errorf("pi options require a pi session")
 	}
 
+	if options.Direct != nil && agentType != "direct" {
+		return nil, fmt.Errorf("direct options require a direct session")
+	}
+
 	agentOptions := map[string]any{}
+	if options.Delegation != nil {
+		agentOptions["delegation"] = options.Delegation
+	}
+	if options.Direct != nil {
+		if model := strings.TrimSpace(options.Direct.Model); model != "" {
+			agentOptions["direct"] = map[string]any{"model": model}
+		}
+	}
+	if options.Codex == nil && options.Claude == nil && options.OpenCode == nil &&
+		(agentType == "codex" || agentType == "claude" || agentType == "opencode") {
+		agentOptions[agentType] = map[string]any{"permission_policy": "ask"}
+	}
 	if options.Codex != nil {
 		codexOptions := map[string]any{}
 		if options.Codex.RunDangerously {
@@ -1098,6 +1134,7 @@ func mergeSessionPermissionAgentOptions(
 	existing json.RawMessage,
 	replacement json.RawMessage,
 	agentType string,
+	updatePermissions bool,
 ) (json.RawMessage, bool, error) {
 	current, err := agentOptionsObject(existing)
 	if err != nil {
@@ -1111,20 +1148,25 @@ func mergeSessionPermissionAgentOptions(
 	if err != nil {
 		return nil, false, err
 	}
-	provider := providerAgentOptions(current, agentType)
-	delete(provider, "run_dangerously")
-	delete(provider, "permission_policy")
-	if replacementProvider, ok := replacementOptions[agentType].(map[string]any); ok {
-		for _, key := range []string{"run_dangerously", "permission_policy"} {
-			if value, exists := replacementProvider[key]; exists {
-				provider[key] = value
+	if delegation, ok := replacementOptions["delegation"]; ok {
+		current["delegation"] = delegation
+	}
+	if updatePermissions {
+		provider := providerAgentOptions(current, agentType)
+		delete(provider, "run_dangerously")
+		delete(provider, "permission_policy")
+		if replacementProvider, ok := replacementOptions[agentType].(map[string]any); ok {
+			for _, key := range []string{"run_dangerously", "permission_policy"} {
+				if value, exists := replacementProvider[key]; exists {
+					provider[key] = value
+				}
 			}
 		}
-	}
-	if len(provider) == 0 {
-		delete(current, agentType)
-	} else {
-		current[agentType] = provider
+		if len(provider) == 0 {
+			delete(current, agentType)
+		} else {
+			current[agentType] = provider
+		}
 	}
 	encoded, err := json.Marshal(current)
 	if err != nil {
@@ -1174,6 +1216,9 @@ func runtimeAgentOptionsForProvider(agentType string, options *runtimeAgentOptio
 		return nil, fmt.Errorf("runtime agent options are required")
 	}
 	providerCount := 0
+	if options.Direct != nil {
+		providerCount++
+	}
 	if options.Codex != nil {
 		providerCount++
 	}
@@ -1192,6 +1237,13 @@ func runtimeAgentOptionsForProvider(agentType string, options *runtimeAgentOptio
 
 	result := map[string]any{}
 	switch agentType {
+	case "direct":
+		if options.Direct == nil {
+			return nil, fmt.Errorf("direct options require a direct session")
+		}
+		if model := strings.TrimSpace(options.Direct.Model); model != "" {
+			result["model"] = model
+		}
 	case "codex":
 		if options.Codex == nil {
 			return nil, fmt.Errorf("codex options require a codex session")
@@ -1241,6 +1293,8 @@ func runtimeAgentOptionsForProvider(agentType string, options *runtimeAgentOptio
 
 func runtimeAgentOptionKeys(agentType string) []string {
 	switch agentType {
+	case "direct":
+		return []string{"model"}
 	case "codex":
 		return []string{"model", "reasoning_effort", "fast_mode", "planning_mode"}
 	case "claude":
@@ -1289,6 +1343,8 @@ func submitOptionsMetadata(agentType string, sessionAgentOptions json.RawMessage
 	metadata := map[string]any{
 		"agent_type": agentType,
 	}
+	responseOptions := map[string]any{}
+	directOptions := map[string]any{}
 	codexOptions := map[string]any{}
 	claudeOptions := map[string]any{}
 	opencodeOptions := map[string]any{}
@@ -1297,6 +1353,13 @@ func submitOptionsMetadata(agentType string, sessionAgentOptions json.RawMessage
 		var persisted map[string]map[string]any
 		if err := json.Unmarshal(sessionAgentOptions, &persisted); err != nil {
 			return nil, nil, fmt.Errorf("session agent options are invalid")
+		}
+		if delegation := persisted["delegation"]; len(delegation) > 0 {
+			metadata["delegation_options"] = delegation
+			responseOptions["delegation"] = delegation
+		}
+		for key, value := range persisted["direct"] {
+			directOptions[key] = value
 		}
 		for key, value := range persisted["codex"] {
 			codexOptions[key] = value
@@ -1311,8 +1374,11 @@ func submitOptionsMetadata(agentType string, sessionAgentOptions json.RawMessage
 			piOptions[key] = value
 		}
 	}
-	if options == nil || options.Codex == nil && options.Claude == nil && options.OpenCode == nil && options.Pi == nil {
-		responseOptions := map[string]any{}
+	if options == nil || options.Codex == nil && options.Claude == nil && options.OpenCode == nil && options.Pi == nil && options.Direct == nil {
+		if len(directOptions) > 0 {
+			metadata["model"] = directOptions["model"]
+			responseOptions["direct"] = directOptions
+		}
 		if len(codexOptions) > 0 {
 			metadata["codex_options"] = codexOptions
 			responseOptions["codex"] = codexOptions
@@ -1334,6 +1400,18 @@ func submitOptionsMetadata(agentType string, sessionAgentOptions json.RawMessage
 		}
 		return metadata, responseOptions, nil
 	}
+	if options.Direct != nil {
+		if options.Codex != nil || options.Claude != nil || options.OpenCode != nil || options.Pi != nil {
+			return nil, nil, fmt.Errorf("only one agent options block is supported")
+		}
+		if agentType != "direct" {
+			return nil, nil, fmt.Errorf("direct options require a direct session")
+		}
+		directOptions["model"] = strings.TrimSpace(options.Direct.Model)
+		metadata["model"] = directOptions["model"]
+		responseOptions["direct"] = directOptions
+		return metadata, responseOptions, nil
+	}
 	if options.Pi != nil {
 		if options.Codex != nil || options.Claude != nil || options.OpenCode != nil {
 			return nil, nil, fmt.Errorf("only one agent options block is supported")
@@ -1344,7 +1422,8 @@ func submitOptionsMetadata(agentType string, sessionAgentOptions json.RawMessage
 		piOptions["model"] = strings.TrimSpace(options.Pi.Model)
 		piOptions["thinking_level"] = strings.TrimSpace(options.Pi.ThinkingLevel)
 		metadata["pi_options"] = piOptions
-		return metadata, map[string]any{"pi": piOptions}, nil
+		responseOptions["pi"] = piOptions
+		return metadata, responseOptions, nil
 	}
 	if options.OpenCode != nil {
 		if options.Codex != nil || options.Claude != nil {
@@ -1356,7 +1435,8 @@ func submitOptionsMetadata(agentType string, sessionAgentOptions json.RawMessage
 		opencodeOptions["model"] = strings.TrimSpace(options.OpenCode.Model)
 		opencodeOptions["planning_mode"] = options.OpenCode.PlanningMode
 		metadata["opencode_options"] = opencodeOptions
-		return metadata, map[string]any{"opencode": opencodeOptions}, nil
+		responseOptions["opencode"] = opencodeOptions
+		return metadata, responseOptions, nil
 	}
 	if options.Codex == nil {
 		if options.Claude == nil {
@@ -1374,7 +1454,8 @@ func submitOptionsMetadata(agentType string, sessionAgentOptions json.RawMessage
 			claudeOptions["permission_mode"] = ""
 		}
 		metadata["claude_options"] = claudeOptions
-		return metadata, map[string]any{"claude": claudeOptions}, nil
+		responseOptions["claude"] = claudeOptions
+		return metadata, responseOptions, nil
 	}
 	if agentType != "codex" {
 		return nil, nil, fmt.Errorf("codex options require a codex session")
@@ -1386,7 +1467,8 @@ func submitOptionsMetadata(agentType string, sessionAgentOptions json.RawMessage
 	codexOptions["planning_mode"] = options.Codex.PlanningMode
 	codexOptions["service_tier"] = strings.TrimSpace(options.Codex.ServiceTier)
 	metadata["codex_options"] = codexOptions
-	return metadata, map[string]any{"codex": codexOptions}, nil
+	responseOptions["codex"] = codexOptions
+	return metadata, responseOptions, nil
 }
 
 func validateSubmitAttachments(attachments []submitAttachment) ([]agents.Attachment, error) {
@@ -2568,6 +2650,17 @@ func (api API) runAgent(
 	}
 
 	steering, _ := api.runs.(agents.SteeringBroker)
+	if session.AgentType == "direct" {
+		events, historyErr := api.store.ListRecentEventTurnsFiltered(ctx, session.ID, 7, store.EventListFilter{})
+		if historyErr != nil {
+			log.Printf("direct history unavailable for session %s: %v", session.ID, historyErr)
+		} else {
+			agentMetadata := make(map[string]any, len(metadata)+1)
+			maps.Copy(agentMetadata, metadata)
+			agentMetadata["direct_history"] = directHistory(events)
+			metadata = agentMetadata
+		}
+	}
 	err := agent.Run(ctx, agents.AgentInput{
 		SessionID:         session.ID,
 		RunID:             runID,
@@ -2676,6 +2769,9 @@ Use "$THREAVE_BIN" host validate|status|start|stop|restart|check|logs|url to man
 }
 
 func (api API) agentRuntimeContext(session store.Session, runID string) string {
+	if session.AgentType == "direct" {
+		return ""
+	}
 	parentSessionID := strings.TrimSpace(session.ParentSessionID)
 	role := "This is a root session."
 	if parentSessionID == "" {
@@ -2693,14 +2789,7 @@ Parent session ID: %s
 
 The current session and run IDs are also available as $THREAVE_SESSION_ID and $THREAVE_RUN_ID.
 
-You can use Threave's CLI to delegate independent work to child agents and monitor their exact runs. New runs automatically become children of this session and inherit its provider, resolved options, and workspace unless you override supported settings.
-
-To delegate a named task:
-  "$THREAVE_BIN" run --title "TASK NAME" --prompt-file task.md --detach --json
-
-The result contains the child session ID and exact run ID. Then use:
-  "$THREAVE_BIN" runs wait RUN_ID --timeout 10m --json
-  "$THREAVE_BIN" runs report RUN_ID --json
+%s
 
 You can search past chats across Threave sessions to find earlier discussions, decisions, and agent work. Search session titles and durable chat history without workspace files:
   "$THREAVE_BIN" search "QUERY" --session none --format ndjson
@@ -2712,7 +2801,7 @@ Chat history search always spans sessions. The --session option only selects the
 
 Use "$THREAVE_BIN" commands --json to discover the complete CLI contract. Use runs watch to stream activity. Child sessions share this workspace, so assign disjoint edits when delegating parallel work.
 
-The previous GORCHESTRA_BIN, GORCHESTRA_SESSION_ID, GORCHESTRA_RUN_ID, and GORCHESTRA_API_URL variables remain available for older tooling.`, role, session.ID, runID, parentSessionID)}
+The previous GORCHESTRA_BIN, GORCHESTRA_SESSION_ID, GORCHESTRA_RUN_ID, and GORCHESTRA_API_URL variables remain available for older tooling.`, role, session.ID, runID, parentSessionID, delegationInstructions(session))}
 	if hosting := api.agentHostingContext(sessionWorkspacePath(session, api.workdir)); hosting != "" {
 		parts = append(parts, hosting)
 	}

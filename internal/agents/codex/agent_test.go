@@ -1769,3 +1769,11 @@ func TestContextCompactionLifecycle(t *testing.T) {
 		}
 	}
 }
+
+func TestRunCommandForwardsOnlyThreaveRoutingToToolShell(t *testing.T) {
+	cmd := New(WithBinary("/opt/bin/codex")).runCommand("/tmp", map[string]string{"THREAVE_BIN": "/path with spaces/bin", "THREAVE_SESSION_ID": "session", "THREAVE_DIRECT_API_KEY": "sensitive"})
+	want := []string{"-c", `shell_environment_policy.set.THREAVE_BIN="/path with spaces/bin"`, "-c", `shell_environment_policy.set.THREAVE_SESSION_ID="session"`}
+	if len(cmd.Args) != 5+len(want) || !reflect.DeepEqual(cmd.Args[5:], want) {
+		t.Fatalf("unexpected routing overrides: %q", cmd.Args)
+	}
+}
