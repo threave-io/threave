@@ -54,7 +54,7 @@ The export points CLI commands in this shell at the background service. After ed
 
 ## Use local AI
 
-**Direct** connects Threave to one OpenAI-compatible model server, such as a local llama.cpp server running Qwen. You supply the endpoint. Threave requests its model list from `/v1/models` and streams replies from `/v1/chat/completions`.
+**Direct is experimental in 0.15.** It connects Threave to one OpenAI-compatible model server, such as a local llama.cpp server running Qwen. You supply the endpoint. Threave requests its model list from `/v1/models` and streams replies from `/v1/chat/completions`.
 
 If your model server listens on port 8081, this command connects Threave to it.
 
