@@ -1,18 +1,83 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta name="theme-color" content="#101923" />
-    <meta name="description" content="Take your self-hosted Threave sessions from desktop to phone over a private Tailscale connection." />
-    <link rel="canonical" href="https://threave.io/mobile/" /><link rel="icon" href="/assets/mark.svg" type="image/svg+xml" /><link rel="stylesheet" href="/assets/site.css?v=20260923-arrows" /><script defer src="/assets/site.js"></script>
-    <script defer src="https://analytics.gennari.industries/api/script.js?siteId=892a6287b1f9"></script>
-    <title>Mobile access — Threave</title>
-  </head>
-  <body>
-    <a class="skip-link" href="#main">Skip to content</a>
-    <header class="site-header"><div class="header-inner container"><a class="brand" href="/" aria-label="Threave home"><img src="/assets/mark.svg" alt="" /><span>threave<span class="brand-dot">.</span></span></a><nav class="desktop-nav" aria-label="Main navigation"><a href="/#how-it-works">How it works</a><a href="/#mobile">On your phone</a><a href="/mobile/">Remote access</a><a href="https://github.com/threave-io/threave">GitHub <svg class="icon-arrow-up-right" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 15.5 15.5 4.5M7 4.5h8.5V13"/></svg></a></nav><a class="button button-small button-dark header-cta" href="/get/">Get Threave <svg class="icon-arrow-up-right" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 15.5 15.5 4.5M7 4.5h8.5V13"/></svg></a></div></header>
-    <main id="main"><section class="page-hero"><div class="container"><span class="section-kicker">PRIVATE MOBILE ACCESS</span><h1>Step away.<br /><em>Stay in the work.</em></h1><p>Threave keeps sessions on your machine. A private, HTTPS connection lets your phone reach them so you can check progress, answer an agent, or start the next step.</p></div></section>
-      <section class="page-section container"><h2>Connect your phone</h2><p class="section-lede">This guide uses Tailscale Serve to share your local Threave service only with devices allowed on your tailnet. Keep Threave on localhost; do not publish its control interface to the open internet.</p><ol class="instruction-list"><li><h3>Run Threave on your computer</h3><p>Install Threave and start it on its default local address. Leave the service running while you want to access it from your phone.</p><div class="code-block"><button class="copy-button" data-copy="start-command" aria-label="Copy startup command">Copy</button><code id="start-command">threave serve</code></div></li><li><h3>Connect both devices to Tailscale</h3><p>Install Tailscale on your computer and phone, sign in to the same tailnet, and enable HTTPS certificates in the tailnet settings.</p></li><li><h3>Share the local port privately</h3><p>From the computer running Threave, point Tailscale Serve at its local HTTP listener. Replace the port if you changed Threave’s default.</p><div class="code-block"><button class="copy-button" data-copy="serve-command" aria-label="Copy Tailscale Serve command">Copy</button><code id="serve-command">tailscale serve --bg http://127.0.0.1:8080</code></div><p>Tailscale prints a private HTTPS address ending in <code>.ts.net</code>. Open that address on your phone.</p></li><li><h3>Add Threave to your Home Screen</h3><p>On iPhone, use Safari’s Share menu and choose <strong>Add to Home Screen</strong>. On Android, use your browser’s <strong>Install app</strong> or <strong>Add to Home screen</strong> action.</p></li></ol><div class="note-panel"><strong>Your machine stays in control.</strong>Session history and agent processes remain on the computer running Threave. Mobile access requires that computer and its private connection to be online. Threave does not provide a hosted sync account.</div></section>
-      <section class="closing-section"><div class="container closing-inner"><div><span class="section-kicker">READY TO BEGIN?</span><h2>Make work<br /><em>move with you.</em></h2><p>Start on desktop. Continue wherever you are.</p></div><div class="closing-actions"><a class="button button-light" href="/get/">Get Threave <svg class="icon-arrow-up-right" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 15.5 15.5 4.5M7 4.5h8.5V13"/></svg></a></div></div></section>
-    </main><footer class="site-footer"><div class="container footer-inner"><a class="brand" href="/"><img src="/assets/mark.svg" alt="" /><span>threave<span class="brand-dot">.</span></span></a><p>Good work travels together.</p><nav aria-label="Footer navigation"><a href="/get/">Get Threave</a><a href="/mobile/">Mobile access</a><a href="https://github.com/threave-io/threave">GitHub</a></nav><small>© <span data-year>2026</span> Threave · Open source</small></div></footer>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf7ed">
+  <title>Use Threave on your phone</title>
+  <meta name="description" content="Reach your Threave server over a private network, add it to your home screen, or connect a session to Telegram.">
+  <link rel="canonical" href="https://threave.io/mobile/">
+  <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Use Threave on your phone">
+  <meta property="og:description" content="Reach your Threave server over a private network, add it to your home screen, or connect a session to Telegram.">
+  <meta property="og:url" content="https://threave.io/mobile/">
+  <meta property="og:image" content="https://threave.io/assets/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preload" as="image" href="/assets/highlands.webp">
+  <link rel="stylesheet" href="/assets/site.css?v=18">
+  <script defer src="/assets/site.js?v=18"></script>
+  <script defer src="https://analytics.gennari.industries/api/script.js?siteId=892a6287b1f9"></script>
+</head>
+<body class="guide">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="wrap">
+    <a class="brand" href="/" aria-label="Threave home"><img src="/assets/mark.svg" width="36" height="36" alt="">threave<span>.</span></a>
+    <button class="menu" hidden aria-expanded="false" aria-controls="nav" aria-label="Toggle navigation">
+      <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 8h20M2 16h20"/></svg>
+    </button>
+    <nav id="nav" aria-label="Main">
+      <a href="/#how-it-works">Features</a>
+      <a href="/mobile/">Mobile access</a>
+      <a href="https://github.com/threave-io/threave" class="github"><svg class="icon-github" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.6 7.6 0 0 1 8 4.86c.68 0 1.36.09 2 .27 1.53-1.03 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg> GitHub</a>
+    </nav>
+    <a class="btn small" href="/get/">Get Threave <span aria-hidden="true">↗</span></a>
+  </header>
+  <main id="main">
+    <div class="mast">
+      <h1>Threave <em>on mobile.</em></h1>
+      <p>Reach your workspace over a private network or <a href="#telegram">use Telegram</a>.</p>
+    </div>
+    <article>
+      <section>
+        <h2>Connect your phone</h2>
+        <p>Keep your computer awake and the <a href="/get/">Threave server</a> running. Sign in to the same Tailscale network on your computer and phone.</p>
+        <aside><b>Keep the API private.</b> Threave has no built-in sign-in. Anyone who can reach your server may be able to access files and run commands. Limit access to trusted devices and users.</aside>
+        <h3>1. Start Threave on your computer</h3>
+        <p>Skip this step if the service is already running.</p>
+        <div class="code">
+          <pre><code id="serve">threave serve</code></pre>
+          <button hidden data-copy="serve" aria-live="polite">Copy</button>
+        </div>
+        <h3>2. Share the local port over Tailscale</h3>
+        <p>In another terminal on the same computer, run <a href="https://tailscale.com/docs/features/tailscale-serve">Tailscale Serve</a>. Replace 8080 if you changed the port. Follow any prompts to enable HTTPS for your network.</p>
+        <div class="code">
+          <pre><code id="tail">tailscale serve --bg http://127.0.0.1:8080</code></pre>
+          <button hidden data-copy="tail" aria-live="polite">Copy</button>
+        </div>
+        <h3>3. Open the private address</h3>
+        <p>On your phone, open the HTTPS address ending in <code>.ts.net</code> that Tailscale printed. You should see the same sessions as on your computer.</p>
+        <p>On iPhone, open Safari’s Share menu and select <b>Add to Home Screen</b>. On Android, look for <b>Install app</b> or <b>Add to Home screen</b> in the browser menu.</p>
+      </section>
+      <section id="telegram">
+        <h2>Chat through Telegram</h2>
+        <p>For text messages and scheduled reports, you can pair a dedicated bot with a session without exposing the web interface. The server connects to Telegram while it runs.</p>
+        <p>Use a trusted private chat. The sender can use the session’s tools and permissions, and replies can include context from the session. Messages you share this way go through Telegram.</p>
+        <a class="link" href="https://github.com/threave-io/threave/blob/main/docs/telegram.md">Set up a Telegram bot ↗</a>
+      </section>
+    </article>
+  </main>
+  <footer>
+    <div class="wrap">
+      <a class="brand" href="/" aria-label="Threave home"><img src="/assets/mark.svg" width="36" height="36" alt="">threave<span>.</span></a>
+      <a href="/get/">Installation</a>
+      <a href="/mobile/">Mobile access</a>
+      <a href="https://github.com/threave-io/threave/releases">Releases</a>
+      <a href="https://github.com/threave-io/threave">GitHub</a>
+      <a href="https://github.com/threave-io/threave/blob/main/LICENSE">MIT license</a>
+    </div>
+  </footer>
+</body>
 </html>

@@ -1,34 +1,77 @@
-document.querySelectorAll('[data-year]').forEach((node) => { node.textContent = String(new Date().getFullYear()) })
-document.querySelectorAll('[data-copy]').forEach((button) => {
-  button.addEventListener('click', async () => {
-    const target = document.getElementById(button.dataset.copy)
-    if (!target || !navigator.clipboard) return
-    await navigator.clipboard.writeText(target.textContent.trim())
-    button.textContent = 'Copied'
-    window.setTimeout(() => { button.textContent = 'Copy' }, 1800)
-  })
+const menu = document.querySelector('.menu')
+const nav = document.querySelector('#nav')
+const closeMenu = () => {
+  menu.setAttribute('aria-expanded', 'false')
+  nav.classList.remove('open')
+}
+menu.hidden = false
+menu.addEventListener('click', () => {
+  menu.setAttribute('aria-expanded', String(nav.classList.toggle('open')))
+})
+document.addEventListener('click', event => {
+  if (!menu.contains(event.target)) closeMenu()
+})
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && nav.classList.contains('open')) {
+    closeMenu()
+    menu.focus()
+  }
 })
 
-document.querySelectorAll('[data-tour-toggle]').forEach((button) => {
-  const video = button.parentElement?.querySelector('video')
-  if (!video) return
-  const setLabel = (label, action) => {
-    button.innerHTML = `<span aria-hidden="true">${action === 'play' ? '▶' : 'Ⅱ'}</span> ${label}`
-    button.setAttribute('aria-label', label)
-  }
+for (const button of document.querySelectorAll('[data-copy]')) {
+  button.hidden = false
   button.addEventListener('click', async () => {
-    if (!video.paused) {
-      video.pause()
-      setLabel('Resume product tour', 'play')
-      return
-    }
+    const code = document.getElementById(button.dataset.copy)
     try {
-      if (video.ended) video.currentTime = 0
-      await video.play()
-      setLabel('Pause product tour', 'pause')
+      await navigator.clipboard.writeText(code.textContent.trim())
+      button.textContent = 'Copied'
     } catch {
-      setLabel('Play product tour', 'play')
+      window.getSelection().selectAllChildren(code)
+      button.textContent = 'Select and copy'
     }
+    setTimeout(() => { button.textContent = 'Copy' }, 2000)
   })
-  video.addEventListener('ended', () => setLabel('Replay product tour', 'play'))
-})
+}
+
+const local = document.querySelector('#local')
+if (local) {
+  const reveal = () => {
+    if (location.hash === '#local') local.open = true
+  }
+  reveal()
+  window.addEventListener('hashchange', reveal)
+}
+
+const steps = document.querySelectorAll('.steps details')
+for (const step of steps) {
+  step.querySelector('summary').addEventListener('click', event => {
+    if (step.open) event.preventDefault()
+    else for (const other of steps) other.open = false
+  })
+}
+
+const dialog = document.querySelector('dialog')
+if (dialog?.showModal) {
+  const video = dialog.querySelector('video')
+  const image = dialog.querySelector('img')
+  for (const link of document.querySelectorAll('[data-zoom], [data-tour]')) {
+    link.addEventListener('click', event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      event.preventDefault()
+      const tour = link.hasAttribute('data-tour')
+      video.hidden = !tour
+      image.hidden = tour
+      if (tour) video.src = link.href
+      else {
+        image.src = link.href
+        image.alt = link.querySelector('img').alt
+      }
+      dialog.showModal()
+      if (tour) video.play().catch(() => {}) // Native controls remain available.
+    })
+  }
+  dialog.addEventListener('click', event => {
+    if (event.target === dialog) dialog.close()
+  })
+  dialog.addEventListener('close', () => video.pause())
+}

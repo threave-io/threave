@@ -1,19 +1,97 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta name="theme-color" content="#101923" />
-    <meta name="description" content="Install Threave on your own machine and bring your coding agents together." />
-    <link rel="canonical" href="https://threave.io/get/" /><link rel="icon" href="/assets/mark.svg" type="image/svg+xml" /><link rel="stylesheet" href="/assets/site.css?v=20260923-arrows" /><script defer src="/assets/site.js"></script>
-    <script defer src="https://analytics.gennari.industries/api/script.js?siteId=892a6287b1f9"></script>
-    <title>Get Threave — Install and start</title>
-  </head>
-  <body>
-    <a class="skip-link" href="#main">Skip to content</a>
-    <header class="site-header"><div class="header-inner container"><a class="brand" href="/" aria-label="Threave home"><img src="/assets/mark.svg" alt="" /><span>threave<span class="brand-dot">.</span></span></a><nav class="desktop-nav" aria-label="Main navigation"><a href="/#how-it-works">How it works</a><a href="/#mobile">On your phone</a><a href="/mobile/">Remote access</a><a href="https://github.com/threave-io/threave">GitHub <svg class="icon-arrow-up-right" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 15.5 15.5 4.5M7 4.5h8.5V13"/></svg></a></nav><a class="button button-small button-dark header-cta" href="/get/">Get Threave <svg class="icon-arrow-up-right" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 15.5 15.5 4.5M7 4.5h8.5V13"/></svg></a></div></header>
-    <main id="main"><section class="page-hero"><div class="container"><span class="section-kicker">START HERE</span><h1>Get your agents<br /><em>working together.</em></h1><p>Threave runs on your own machine and opens in your browser. Install it, connect the coding agents you already use, and keep your work moving in one place.</p></div></section>
-      <section class="page-section container"><h2>Install Threave</h2><p class="section-lede">Homebrew is the fastest path on macOS. Release archives are available for macOS, Linux, and Windows.</p><div class="install-grid"><article class="install-card"><span class="section-kicker">MACOS / HOMEBREW</span><h3>Install, then open your workspace</h3><div class="code-block"><button class="copy-button" data-copy="brew-command" aria-label="Copy Homebrew commands">Copy</button><code id="brew-command">brew install threave-io/tap/threave
-threave serve --open</code></div><p>Threave serves its interface locally. The agents you use need to be installed and available on your machine.</p></article><article class="info-card"><span class="section-kicker">OTHER PLATFORMS</span><h3>Download a release</h3><p>Choose the archive for your system, unpack it, and run <code>threave serve --open</code>. Each release includes the app and its frontend in one executable.</p><div class="download-links"><a href="https://github.com/threave-io/threave/releases/latest">Latest release <svg class="icon-arrow-up-right" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 15.5 15.5 4.5M7 4.5h8.5V13"/></svg></a><a href="https://github.com/threave-io/threave#install">Installation guide <svg class="icon-arrow-up-right" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 15.5 15.5 4.5M7 4.5h8.5V13"/></svg></a></div></article></div><div class="install-note">Threave supports Codex, Claude, OpenCode, and Pi. Provider availability depends on the agents installed and configured on your machine.</div></section>
-      <section class="closing-section"><div class="container closing-inner"><div><span class="section-kicker">GO WITH THE WORK</span><h2>Your sessions<br /><em>can travel too.</em></h2><p>Add Threave to your phone over your private network.</p></div><div class="closing-actions"><a class="button button-light" href="/mobile/">Set up mobile access <svg class="icon-arrow-up-right" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 15.5 15.5 4.5M7 4.5h8.5V13"/></svg></a></div></div></section>
-    </main><footer class="site-footer"><div class="container footer-inner"><a class="brand" href="/"><img src="/assets/mark.svg" alt="" /><span>threave<span class="brand-dot">.</span></span></a><p>Good work travels together.</p><nav aria-label="Footer navigation"><a href="/get/">Get Threave</a><a href="/mobile/">Mobile access</a><a href="https://github.com/threave-io/threave">GitHub</a></nav><small>© <span data-year>2026</span> Threave · Open source</small></div></footer>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf7ed">
+  <title>Install Threave on macOS, Linux or Windows</title>
+  <meta name="description" content="Install Threave with Homebrew or download one executable. Connect a coding CLI or an OpenAI-compatible local model server.">
+  <link rel="canonical" href="https://threave.io/get/">
+  <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Install Threave on macOS, Linux or Windows">
+  <meta property="og:description" content="Install Threave with Homebrew or download one executable. Connect a coding CLI or an OpenAI-compatible local model server.">
+  <meta property="og:url" content="https://threave.io/get/">
+  <meta property="og:image" content="https://threave.io/assets/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preload" as="image" href="/assets/highlands.webp">
+  <link rel="stylesheet" href="/assets/site.css?v=18">
+  <script defer src="/assets/site.js?v=18"></script>
+  <script defer src="https://analytics.gennari.industries/api/script.js?siteId=892a6287b1f9"></script>
+</head>
+<body class="guide">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="wrap">
+    <a class="brand" href="/" aria-label="Threave home"><img src="/assets/mark.svg" width="36" height="36" alt="">threave<span>.</span></a>
+    <button class="menu" hidden aria-expanded="false" aria-controls="nav" aria-label="Toggle navigation">
+      <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 8h20M2 16h20"/></svg>
+    </button>
+    <nav id="nav" aria-label="Main">
+      <a href="/#how-it-works">Features</a>
+      <a href="/mobile/">Mobile access</a>
+      <a href="https://github.com/threave-io/threave" class="github"><svg class="icon-github" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.6 7.6 0 0 1 8 4.86c.68 0 1.36.09 2 .27 1.53-1.03 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg> GitHub</a>
+    </nav>
+    <a class="btn small" href="#install">Install <span aria-hidden="true">↓</span></a>
+  </header>
+  <main id="main">
+    <div class="mast">
+      <h1>Get <em>Threave.</em></h1>
+      <p>One executable runs the server and the web interface.</p>
+    </div>
+    <article id="install">
+      <section>
+        <h2>Install and start</h2>
+        <p>Start Threave from a terminal. It opens in your browser at <code>http://127.0.0.1:8080</code>.</p>
+        <h3>macOS with Homebrew</h3>
+        <div class="code">
+          <pre><code id="brew">brew install threave-io/tap/threave&#10;threave serve --open</code></pre>
+          <button hidden data-copy="brew" aria-live="polite">Copy</button>
+        </div>
+        <h3>macOS, Linux, or Windows</h3>
+        <p>Choose the archive for your operating system and processor. Extract it and run <code>./threave serve --open</code> from the extracted folder. In Windows PowerShell, run <code>.&#92;threave.exe serve --open</code>.</p>
+        <a class="link" href="https://github.com/threave-io/threave/releases/latest">Download the latest release ↗</a>
+      </section>
+      <section>
+        <h2>Connect an agent</h2>
+        <p>Install and sign in to Codex, Claude Code, OpenCode, or Pi on the same machine. Threave looks for their command-line tools on your <code>PATH</code>. One is enough to start.</p>
+        <details id="local">
+          <summary>Use a local model instead</summary>
+          <p>Direct is an experimental connection to an OpenAI-compatible model server. If yours runs on port 8081, start Threave with this command on macOS or Linux.</p>
+          <div class="code">
+          <pre><code id="direct">THREAVE_DIRECT_BASE_URL=http://127.0.0.1:8081/v1 threave serve --open</code></pre>
+          <button hidden data-copy="direct" aria-live="polite">Copy</button>
+        </div>
+          <p>Choose <b>Direct</b> as the agent or as a preferred worker. Direct can review code you provide. It has no shell or file access. A cloud-based lead still sends its own context to its provider.</p>
+          <a class="link" href="https://github.com/threave-io/threave#use-local-ai">Local model guide ↗</a>
+        </details>
+      </section>
+      <section>
+        <h2>Start a session</h2>
+        <p>Choose <b>New session</b>, select your project folder and agent, then try a small request.</p>
+        <blockquote>Find the code that handles sign-in. Explain how it works and show me which tests cover it.</blockquote>
+        <p>Keep the server running when you close the browser. Session history lives in SQLite on the server. To reconnect from your phone, <a href="/mobile/">set up private access</a>.</p>
+        <details>
+          <summary>Manage sessions from the terminal</summary>
+          <p>List sessions, then use an ID to mark one as read. The same read status appears in the web interface.</p>
+          <pre><code>threave sessions list
+threave sessions read SESSION_ID</code></pre>
+          <p>Use <code>threave sessions read --all</code> to mark all unarchived sessions read. Pending approvals stay open.</p>
+        </details>
+        <a class="link" href="https://github.com/threave-io/threave#get-started">Run Threave as a background service ↗</a>
+      </section>
+    </article>
+  </main>
+  <footer>
+    <div class="wrap">
+      <a class="brand" href="/" aria-label="Threave home"><img src="/assets/mark.svg" width="36" height="36" alt="">threave<span>.</span></a>
+      <a href="/get/">Installation</a>
+      <a href="/mobile/">Mobile access</a>
+      <a href="https://github.com/threave-io/threave/releases">Releases</a>
+      <a href="https://github.com/threave-io/threave">GitHub</a>
+      <a href="https://github.com/threave-io/threave/blob/main/LICENSE">MIT license</a>
+    </div>
+  </footer>
+</body>
 </html>
