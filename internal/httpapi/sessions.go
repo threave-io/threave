@@ -34,6 +34,7 @@ type createSessionRequest struct {
 }
 
 type updateSessionRequest struct {
+	Muted           *bool               `json:"muted,omitempty"`
 	Title           *string             `json:"title,omitempty"`
 	ParentSessionID *string             `json:"parent_session_id,omitempty"`
 	WorkspacePath   *string             `json:"workspace_path,omitempty"`
@@ -130,6 +131,8 @@ type createSessionResponse struct {
 }
 
 type sessionResponse struct {
+	Muted                    bool    `json:"muted"`
+	MuteSeq                  int64   `json:"mute_seq,omitempty"`
 	ID                       string  `json:"id"`
 	ParentSessionID          string  `json:"parent_session_id,omitempty"`
 	SpawnedByRunID           string  `json:"spawned_by_run_id,omitempty"`
@@ -222,6 +225,7 @@ type submitMessageResponse struct {
 	RunID         string                 `json:"run_id,omitempty"`
 	Status        string                 `json:"status"`
 	AcceptedAs    string                 `json:"accepted_as,omitempty"`
+	Action        agents.AgentAction     `json:"action,omitempty"`
 	QueuedMessage *queuedMessageResponse `json:"queued_message,omitempty"`
 }
 
@@ -523,8 +527,8 @@ func (api API) updateSessionHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if request.Title == nil && request.ParentSessionID == nil && request.WorkspacePath == nil && request.AgentOptions == nil && request.Pinned == nil {
-		writeError(w, http.StatusBadRequest, "session update requires title, parent_session_id, workspace_path, agent_options, or pinned")
+	if request.Title == nil && request.ParentSessionID == nil && request.WorkspacePath == nil && request.AgentOptions == nil && request.Pinned == nil && request.Muted == nil {
+		writeError(w, http.StatusBadRequest, "session update requires title, parent_session_id, workspace_path, agent_options, pinned, or muted")
 		return
 	}
 	if request.AgentOptions != nil && api.agentOptionsMu != nil {
@@ -658,6 +662,18 @@ func (api API) updateSessionHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := api.appendWorkspaceChanged(r.Context(), sessionID, previousWorkspacePath, workspacePath); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to persist workspace change")
+			return
+		}
+	}
+	if request.Muted != nil {
+		payload, _ := json.Marshal(map[string]bool{"muted": *request.Muted})
+		if _, err = api.events.Append(r.Context(), eventservice.AppendParams{SessionID: sessionID, Type: "session.mute.updated", Role: "system", Status: store.EventStatusCompleted, Payload: payload}); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save session mute")
+			return
+		}
+		session, err = api.store.GetSession(r.Context(), sessionID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to reload session")
 			return
 		}
 	}
@@ -818,6 +834,7 @@ func (api API) updateSessionRuntimeAgentOptionsHandler(w http.ResponseWriter, r 
 
 func (api API) archiveSessionHandler(w http.ResponseWriter, r *http.Request) {
 	sessionID := chi.URLParam(r, "sessionId")
+	defer api.lockSessionStart(sessionID)()
 
 	session, err := api.store.GetSession(r.Context(), sessionID)
 	if err != nil {
@@ -990,6 +1007,8 @@ func sessionResponseFromStore(session store.Session, pendingInput bool, pendingP
 		CompletedAt:              completedAt,
 		ArchivedAt:               archivedAt,
 		PinnedAt:                 pinnedAt,
+		Muted:                    session.Muted,
+		MuteSeq:                  session.MuteSeq,
 	}
 }
 
@@ -1570,6 +1589,9 @@ func (api API) submitDecodedMessage(w http.ResponseWriter, r *http.Request, requ
 		return
 	}
 
+	if !request.Steer {
+		defer api.lockSessionStart(sessionID)()
+	}
 	session, err := api.store.GetSession(r.Context(), sessionID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -1593,6 +1615,11 @@ func (api API) submitDecodedMessage(w http.ResponseWriter, r *http.Request, requ
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	action := sessionCommand(content, len(attachments), len(skills))
+	if request.Steer && action != "" {
+		writeError(w, http.StatusBadRequest, "session commands cannot steer a running agent; queue the command instead")
+		return
+	}
 	if request.Steer {
 		api.steerSessionMessage(w, r, session, request, content, attachments, skills)
 		return
@@ -1601,11 +1628,12 @@ func (api API) submitDecodedMessage(w http.ResponseWriter, r *http.Request, requ
 		writeError(w, http.StatusBadRequest, "expected_run_id requires steer")
 		return
 	}
-	if session.Status == store.SessionStatusRunning && request.RejectIfBusy && !request.Queue {
+	busy := session.Status == store.SessionStatusRunning || api.runs.Active(session.ID)
+	if busy && request.RejectIfBusy && !request.Queue {
 		writeError(w, http.StatusConflict, "session is busy; use queue or steer explicitly")
 		return
 	}
-	if request.Queue || session.Status == store.SessionStatusRunning {
+	if request.Queue || busy {
 		if len(attachments) > 0 {
 			writeError(w, http.StatusBadRequest, "queued messages cannot include image attachments")
 			return
@@ -1623,6 +1651,11 @@ func (api API) submitDecodedMessage(w http.ResponseWriter, r *http.Request, requ
 		return
 	}
 
+	if action != "" {
+		api.writeSessionAction(w, r.Context(), session, action, map[string]any{"client_submission_id": clientSubmissionID})
+		return
+	}
+
 	metadata, eventOptions, err := submitOptionsMetadata(session.AgentType, session.AgentOptions, request.AgentOptions)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -1637,12 +1670,19 @@ func (api API) submitDecodedMessage(w http.ResponseWriter, r *http.Request, requ
 	if !api.agentAvailable(w, agent) {
 		return
 	}
-	var sourceMetadata map[string]any
+	sourceMetadata := map[string]any{}
 	if clientSubmissionID != "" {
-		sourceMetadata = map[string]any{"client_submission_id": clientSubmissionID}
+		sourceMetadata["client_submission_id"] = clientSubmissionID
 	}
-
-	updatedSession, runID, ok := api.startSessionRun(
+	runID, err := store.NewRunID()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to create run")
+		return
+	}
+	if r.Header.Get("X-Threave-Client") == "web" {
+		api.markWebTurn(r.Context(), session.ID, "", runID, sourceMetadata)
+	}
+	updatedSession, runID, ok := api.startSessionRunWithID(
 		w,
 		r,
 		session,
@@ -1656,7 +1696,7 @@ func (api API) submitDecodedMessage(w http.ResponseWriter, r *http.Request, requ
 		func(ctx context.Context) error {
 			return api.appendUserMessage(ctx, session.ID, content, attachments, skills, eventOptions, sourceMetadata, "")
 		},
-		"failed to persist user message",
+		"failed to persist user message", runID,
 	)
 	if !ok {
 		return
@@ -1750,6 +1790,7 @@ func (api API) enqueueSessionMessage(
 		AgentOptions:       rawOptions,
 		Skills:             rawSkills,
 		MaxPending:         maxQueuedMessages,
+		Web:                r.Header.Get("X-Threave-Client") == "web",
 		ClientSubmissionID: clientSubmissionID,
 	})
 	if err != nil {
@@ -1804,173 +1845,6 @@ func queuedMessageToResponse(message store.QueuedMessage) *queuedMessageResponse
 		Skills:       decodeSkillReferences(message.Skills),
 		CreatedAt:    message.CreatedAt.UTC().Format(time.RFC3339Nano),
 	}
-}
-
-func (api API) clearSessionHandler(w http.ResponseWriter, r *http.Request) {
-	if !validateEmptyBody(w, r, string(agents.AgentActionClear)) {
-		return
-	}
-
-	sessionID := chi.URLParam(r, "sessionId")
-	session, err := api.store.GetSession(r.Context(), sessionID)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "session not found")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "failed to load session")
-		return
-	}
-	if session.Status == store.SessionStatusRunning {
-		writeError(w, http.StatusConflict, "session is already running")
-		return
-	}
-	if session.ArchivedAt != nil {
-		writeError(w, http.StatusConflict, "session is archived")
-		return
-	}
-	if session.AgentType != "codex" && session.AgentType != "opencode" && session.AgentType != "claude" {
-		writeError(w, http.StatusBadRequest, "session clear requires a codex, opencode, or claude session")
-		return
-	}
-
-	clearedSession, err := api.store.ClearSessionProviderSessionID(r.Context(), store.ClearSessionProviderSessionIDParams{ID: session.ID})
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "session not found")
-			return
-		}
-		if errors.Is(err, store.ErrInvalidArgument) {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "failed to clear session context")
-		return
-	}
-	if err := api.appendSessionAction(r.Context(), session.ID, agents.AgentActionClear); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to persist session action")
-		return
-	}
-	if clearedSession.Status != store.SessionStatusIdle {
-		clearedSession, err = api.updateSessionStatus(r.Context(), store.UpdateSessionStatusParams{
-			ID:     clearedSession.ID,
-			Status: store.SessionStatusIdle,
-		})
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to mark session idle")
-			return
-		}
-	}
-
-	writeJSON(w, http.StatusAccepted, submitMessageResponse{
-		SessionID: clearedSession.ID,
-		Status:    string(clearedSession.Status),
-	})
-}
-
-func (api API) compactSessionHandler(w http.ResponseWriter, r *http.Request) {
-	api.compactSessionActionHandler(w, r)
-}
-
-func (api API) compactSessionActionHandler(w http.ResponseWriter, r *http.Request) {
-	if !validateEmptyBody(w, r, string(agents.AgentActionCompact)) {
-		return
-	}
-
-	sessionID := chi.URLParam(r, "sessionId")
-	session, err := api.store.GetSession(r.Context(), sessionID)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "session not found")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "failed to load session")
-		return
-	}
-	if session.Status == store.SessionStatusRunning {
-		writeError(w, http.StatusConflict, "session is already running")
-		return
-	}
-	if session.ArchivedAt != nil {
-		writeError(w, http.StatusConflict, "session is archived")
-		return
-	}
-	if session.AgentType != "codex" && session.AgentType != "claude" {
-		writeError(w, http.StatusBadRequest, "session action requires a codex or claude session")
-		return
-	}
-	if strings.TrimSpace(session.ProviderSessionID) == "" {
-		message := "session has no codex thread to compact"
-		if session.AgentType == "claude" {
-			message = "session has no claude session to compact"
-		}
-		writeError(w, http.StatusConflict, message)
-		return
-	}
-
-	metadata, _, err := submitOptionsMetadata(session.AgentType, session.AgentOptions, nil)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	metadata["agent_action"] = string(agents.AgentActionCompact)
-
-	agent, ok := api.agents.Get(session.AgentType)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "unsupported agent_type")
-		return
-	}
-	if !api.agentAvailable(w, agent) {
-		return
-	}
-
-	updatedSession, runID, ok := api.startSessionRun(
-		w,
-		r,
-		session,
-		"",
-		nil,
-		nil,
-		agent,
-		metadata,
-		nil,
-		agents.AgentActionCompact,
-		func(ctx context.Context) error {
-			return api.appendSessionAction(ctx, session.ID, agents.AgentActionCompact)
-		},
-		"failed to persist session action",
-	)
-	if !ok {
-		return
-	}
-
-	writeJSON(w, http.StatusAccepted, submitMessageResponse{
-		SessionID: updatedSession.ID,
-		RunID:     runID,
-		Status:    string(updatedSession.Status),
-	})
-}
-
-func (api API) startSessionRun(
-	w http.ResponseWriter,
-	r *http.Request,
-	session store.Session,
-	message string,
-	attachments []agents.Attachment,
-	skills []agents.SkillReference,
-	agent agents.Agent,
-	metadata map[string]any,
-	requestedOptions map[string]any,
-	action agents.AgentAction,
-	appendBeforeRun func(context.Context) error,
-	appendErrorMessage string,
-) (store.Session, string, bool) {
-	runID, err := store.NewRunID()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create run")
-		return store.Session{}, "", false
-	}
-	return api.startSessionRunWithID(w, r, session, message, attachments, skills, agent, metadata, requestedOptions, action, appendBeforeRun, appendErrorMessage, runID)
 }
 
 func (api API) startSessionRunWithID(
@@ -2083,12 +1957,26 @@ func (api API) appendDelegationCompletion(child store.Session, childRunID string
 }
 
 func (api API) startQueuedMessageRun(ctx context.Context, sessionID string) bool {
+	defer api.lockSessionStart(sessionID)()
+	for {
+		started, advance := api.dispatchQueuedMessage(ctx, sessionID)
+		if !advance {
+			return started
+		}
+	}
+}
+
+func (api API) dispatchQueuedMessage(ctx context.Context, sessionID string) (started, advance bool) {
+	session, err := api.store.GetSession(ctx, sessionID)
+	if err != nil || session.Status == store.SessionStatusRunning || api.runs.Active(sessionID) {
+		return false, false
+	}
 	queued, err := api.store.ClaimNextQueuedMessage(ctx, sessionID)
 	if err != nil {
 		if !errors.Is(err, store.ErrNotFound) {
 			log.Printf("failed to claim queued message: session_id=%s error=%v", sessionID, err)
 		}
-		return false
+		return false, false
 	}
 	release := func() {
 		if _, releaseErr := api.store.ReleaseQueuedMessage(context.Background(), store.QueueMessageIDParams{
@@ -2099,25 +1987,41 @@ func (api API) startQueuedMessageRun(ctx context.Context, sessionID string) bool
 		}
 	}
 
-	session, err := api.store.GetSession(ctx, queued.SessionID)
-	if err != nil {
-		log.Printf("failed to load queued message session: session_id=%s queue_item_id=%s error=%v", queued.SessionID, queued.ID, err)
-		release()
-		return false
-	}
-	if session.Status == store.SessionStatusRunning || session.ArchivedAt != nil {
-		release()
-		return false
-	}
 	var scheduledOccurrence *store.ScheduleOccurrence
 	if queued.SourceKind == "schedule" && api.schedules != nil {
 		occurrence, occurrenceErr := api.schedules.Occurrence(ctx, queued.SourceID)
 		if occurrenceErr != nil {
 			log.Printf("failed to load scheduled occurrence: session_id=%s occurrence_id=%s error=%v", session.ID, queued.SourceID, occurrenceErr)
 			release()
-			return false
+			return false, false
 		}
 		scheduledOccurrence = &occurrence
+	}
+
+	skills := decodeSkillReferences(queued.Skills)
+	sourceMetadata := queueScheduleMetadata(scheduledOccurrence)
+	if queued.SourceKind == "telegram" {
+		sourceMetadata["telegram_binding"] = queued.SourceID
+		sourceMetadata["run_trigger"] = "telegram"
+	}
+	if action := sessionCommand(queued.Content, 0, len(skills)); action != "" {
+		sourceMetadata["queue_item_id"] = queued.ID
+		if queued.SourceKind == "manual" && queued.SourceID != "" {
+			sourceMetadata["client_submission_id"] = queued.SourceID
+		}
+		result, status, message := api.executeSessionAction(ctx, session, action, sourceMetadata)
+		if status != http.StatusAccepted {
+			if _, err := api.recordSessionAction(ctx, session.ID, action, sourceMetadata, "", message); err != nil {
+				log.Printf("failed to record queued action failure: session_id=%s queue_item_id=%s error=%v", sessionID, queued.ID, err)
+				release()
+				return false, false
+			}
+		}
+		return result.RunID != "", result.RunID == ""
+	}
+	if session.ArchivedAt != nil {
+		release()
+		return false, false
 	}
 
 	var queuedOptions submitAgentOptions
@@ -2125,40 +2029,28 @@ func (api API) startQueuedMessageRun(ctx context.Context, sessionID string) bool
 		if err := json.Unmarshal(queued.AgentOptions, &queuedOptions); err != nil {
 			log.Printf("failed to decode queued message options: session_id=%s queue_item_id=%s error=%v", queued.SessionID, queued.ID, err)
 			release()
-			return false
+			return false, false
 		}
 	}
 	metadata, eventOptions, err := submitOptionsMetadata(session.AgentType, session.AgentOptions, &queuedOptions)
 	if err != nil {
 		log.Printf("failed to prepare queued message options: session_id=%s queue_item_id=%s error=%v", queued.SessionID, queued.ID, err)
 		release()
-		return false
+		return false, false
 	}
-	sourceMetadata := map[string]any{}
-	if scheduledOccurrence != nil {
-		metadata["run_trigger"] = "schedule"
-		metadata["schedule_id"] = scheduledOccurrence.ScheduleID
-		metadata["occurrence_id"] = scheduledOccurrence.ID
-		metadata["scheduled_for"] = scheduledOccurrence.ScheduledFor.UTC().Format(time.RFC3339Nano)
-		for key, value := range metadata {
-			if key == "run_trigger" || key == "schedule_id" || key == "occurrence_id" || key == "scheduled_for" {
-				sourceMetadata[key] = value
-			}
-		}
-	}
-	skills := decodeSkillReferences(queued.Skills)
+	maps.Copy(metadata, sourceMetadata)
 
 	agent, ok := api.agents.Get(session.AgentType)
 	if !ok {
 		log.Printf("queued message agent unavailable: session_id=%s queue_item_id=%s agent_type=%s", queued.SessionID, queued.ID, session.AgentType)
 		release()
-		return false
+		return false, false
 	}
 	if availability, ok := agent.(agents.Availability); ok {
 		if err := availability.Available(); err != nil {
 			log.Printf("queued message agent unavailable: session_id=%s queue_item_id=%s agent_type=%s error=%v", queued.SessionID, queued.ID, session.AgentType, err)
 			release()
-			return false
+			return false, false
 		}
 	}
 
@@ -2166,7 +2058,7 @@ func (api API) startQueuedMessageRun(ctx context.Context, sessionID string) bool
 	if err != nil {
 		log.Printf("failed to create queued message run: session_id=%s queue_item_id=%s error=%v", queued.SessionID, queued.ID, err)
 		release()
-		return false
+		return false, false
 	}
 	runCtx, cleanup, err := api.runs.RegisterRun(context.Background(), session.ID, runID)
 	if err != nil {
@@ -2174,13 +2066,20 @@ func (api API) startQueuedMessageRun(ctx context.Context, sessionID string) bool
 			log.Printf("failed to register queued message run: session_id=%s queue_item_id=%s error=%v", queued.SessionID, queued.ID, err)
 		}
 		release()
-		return false
+		return false, false
+	}
+	if queued.SourceKind == "manual" {
+		api.markWebTurn(ctx, session.ID, queued.ID, runID, sourceMetadata)
+	}
+	if queued.SourceKind == "telegram" {
+		sourceMetadata["run_id"] = runID
+		metadata["run_trigger"] = "telegram"
 	}
 	if err := api.appendUserMessage(ctx, session.ID, queued.Content, nil, skills, eventOptions, sourceMetadata, queued.ID); err != nil {
 		cleanup()
 		log.Printf("failed to append queued user message: session_id=%s queue_item_id=%s error=%v", queued.SessionID, queued.ID, err)
 		release()
-		return false
+		return false, false
 	}
 	updatedSession, err := api.store.UpdateSessionStatus(ctx, store.UpdateSessionStatusParams{
 		ID:     session.ID,
@@ -2190,7 +2089,7 @@ func (api API) startQueuedMessageRun(ctx context.Context, sessionID string) bool
 		cleanup()
 		log.Printf("failed to mark queued session running: session_id=%s queue_item_id=%s error=%v", queued.SessionID, queued.ID, err)
 		release()
-		return false
+		return false, false
 	}
 	if err := api.appendSessionStatusUpdated(ctx, updatedSession, map[string]any{
 		"run_id":                  runID,
@@ -2203,7 +2102,7 @@ func (api API) startQueuedMessageRun(ctx context.Context, sessionID string) bool
 		cleanup()
 		log.Printf("failed to emit queued session status: session_id=%s queue_item_id=%s error=%v", queued.SessionID, queued.ID, err)
 		release()
-		return false
+		return false, false
 	}
 	if _, err := api.store.MarkQueuedMessageSent(ctx, store.QueueMessageIDParams{
 		SessionID: queued.SessionID,
@@ -2212,7 +2111,7 @@ func (api API) startQueuedMessageRun(ctx context.Context, sessionID string) bool
 		cleanup()
 		log.Printf("failed to mark queued message sent: session_id=%s queue_item_id=%s error=%v", queued.SessionID, queued.ID, err)
 		release()
-		return false
+		return false, false
 	}
 	if scheduledOccurrence != nil {
 		api.schedules.MarkRunning(ctx, session.ID, scheduledOccurrence.ScheduleID, scheduledOccurrence.ID, runID)
@@ -2220,22 +2119,16 @@ func (api API) startQueuedMessageRun(ctx context.Context, sessionID string) bool
 
 	go func() {
 		completed := api.runAgent(runCtx, updatedSession, queued.Content, nil, skills, agent, metadata, agents.AgentActionMessage, runID)
-		cleanup()
 		if scheduledOccurrence != nil {
-			status := "completed"
-			if !completed {
-				status = "failed"
-				if current, loadErr := api.store.GetSession(context.Background(), session.ID); loadErr == nil && current.Status == store.SessionStatusIdle {
-					status = "cancelled"
-				}
-			}
+			status := api.scheduleRunStatus(session.ID, completed)
 			api.schedules.MarkFinished(context.Background(), session.ID, scheduledOccurrence.ScheduleID, scheduledOccurrence.ID, status)
 		}
-		if completed || scheduledOccurrence != nil {
+		cleanup()
+		if completed || scheduledOccurrence != nil || queued.SourceKind == "telegram" {
 			api.startQueuedMessageRun(context.Background(), session.ID)
 		}
 	}()
-	return true
+	return true, false
 }
 
 func (api API) cancelSessionHandler(w http.ResponseWriter, r *http.Request) {
@@ -2455,26 +2348,6 @@ func (api API) appendQueuedMessageRemoved(ctx context.Context, message store.Que
 	return err
 }
 
-func (api API) appendSessionAction(ctx context.Context, sessionID string, action agents.AgentAction) error {
-	payloadValue := map[string]any{
-		"action": string(action),
-		"text":   userActionText(action),
-	}
-	payload, err := json.Marshal(payloadValue)
-	if err != nil {
-		return fmt.Errorf("marshal user action payload: %w", err)
-	}
-
-	_, err = api.events.Append(ctx, eventservice.AppendParams{
-		SessionID: sessionID,
-		Type:      "session.action.completed",
-		Role:      "system",
-		Status:    store.EventStatusCompleted,
-		Payload:   payload,
-	})
-	return err
-}
-
 func (api API) appendWorkspaceChanged(ctx context.Context, sessionID string, previousPath string, workspacePath string) error {
 	payload, err := json.Marshal(map[string]any{
 		"action":                  "workspace_changed",
@@ -2661,6 +2534,10 @@ func (api API) runAgent(
 			metadata = agentMetadata
 		}
 	}
+	runtimeContext := api.agentRuntimeContext(session, runID)
+	if metadata["run_trigger"] == "telegram" {
+		runtimeContext += "\nThis turn came from Telegram. Threave delivers your commentary and final reply automatically. Do not send them separately."
+	}
 	err := agent.Run(ctx, agents.AgentInput{
 		SessionID:         session.ID,
 		RunID:             runID,
@@ -2669,7 +2546,7 @@ func (api API) runAgent(
 		Message:           message,
 		Workdir:           sessionWorkspacePath(session, api.workdir),
 		Environment:       api.agentRuntimeEnvironment(session.ID, runID),
-		Context:           api.agentRuntimeContext(session, runID),
+		Context:           runtimeContext,
 		Metadata:          metadata,
 		Attachments:       attachments,
 		Skills:            skills,

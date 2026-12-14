@@ -87,15 +87,14 @@ test('creates a repository skill with the guided editor', async () => {
   }))
 })
 
-test('renders the information and empty states as regular cards', async () => {
-  render(<RepositorySkills session={session} onOpenFile={vi.fn()} />)
-  const heading = screen.getByRole('heading', { name: 'Repository skills' })
-  expect(heading.closest('section')).toHaveClass('rounded-lg', 'border', 'bg-background/72', 'shadow-sm')
-  const emptyState = (await screen.findByText('No repository skills')).closest('div')
-  expect(emptyState).toHaveClass('border', 'border-border/80', 'bg-background/72', 'shadow-sm')
-  expect(emptyState).not.toHaveClass('border-dashed')
-  expect(emptyState?.parentElement).toHaveClass('w-full', 'flex-1')
-  expect(emptyState?.parentElement).not.toHaveClass('max-w-5xl')
+test('embedded list keeps the action and moves help out of the empty state', async () => {
+  const user = userEvent.setup()
+  render(<RepositorySkills session={session} embedded />)
+  const emptyState = await screen.findByText('No repository skills')
+  expect(emptyState.parentElement).toHaveClass('w-full')
+  expect(screen.queryByRole('heading', { name: 'Repository skills' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Repository skills help' }))
+  expect(screen.getByRole('dialog')).toBeVisible()
 })
 
 test('routes invalid skills to the Files editor', async () => {

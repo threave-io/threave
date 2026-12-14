@@ -26,11 +26,12 @@ type Store interface {
 }
 
 type AppendParams struct {
-	SessionID string
-	Type      string
-	Role      string
-	Status    store.EventStatus
-	Payload   json.RawMessage
+	SessionID     string
+	Type          string
+	Role          string
+	Status        store.EventStatus
+	Payload       json.RawMessage
+	SessionAction *store.SessionActionMutation
 }
 
 type Option func(*Service)
@@ -156,12 +157,13 @@ func (s *Service) Append(ctx context.Context, params AppendParams) (store.Event,
 			return store.Event{}, err
 		}
 		event, err = s.store.AppendEvent(ctx, store.AppendEventParams{
-			SessionID: params.SessionID,
-			Seq:       seq,
-			Type:      params.Type,
-			Role:      params.Role,
-			Status:    params.Status,
-			Payload:   params.Payload,
+			SessionID:     params.SessionID,
+			Seq:           seq,
+			Type:          params.Type,
+			Role:          params.Role,
+			Status:        params.Status,
+			Payload:       params.Payload,
+			SessionAction: params.SessionAction,
 		})
 		if err != nil {
 			return store.Event{}, err

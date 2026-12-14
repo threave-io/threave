@@ -328,6 +328,9 @@ func (s *Service) notifyPermissionEvent(parent context.Context, event store.Even
 		s.logf("permission notification session lookup failed: %v", err)
 		return
 	}
+	if session.Muted || event.Seq > 0 && event.Seq <= session.MuteSeq {
+		return
+	}
 	body := "An agent is waiting for approval."
 	if strings.TrimSpace(session.Title) != "" {
 		body = session.Title + " is waiting for approval."
@@ -346,6 +349,9 @@ func (s *Service) notifyTerminalEvent(parent context.Context, event store.Event)
 	session, err := s.store.GetSession(ctx, event.SessionID)
 	if err != nil {
 		s.logf("notification session lookup failed: %v", err)
+		return
+	}
+	if session.Muted || event.Seq > 0 && event.Seq <= session.MuteSeq {
 		return
 	}
 	recentEvents, err := s.store.ListRecentEvents(ctx, event.SessionID, 50)
@@ -397,6 +403,16 @@ func (s *Service) sendToActiveSubscriptions(ctx context.Context, input notificat
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-timer.C:
+		}
+	}
+	// A mute can arrive while waiting for a foreground acknowledgement.
+	if input.SessionID != "" && input.Seq > 0 {
+		current, err := s.store.GetSession(ctx, input.SessionID)
+		if err != nil {
+			return err
+		}
+		if current.Muted || input.Seq <= current.MuteSeq {
+			return nil
 		}
 	}
 	s.logf("notification send started: kind=%s subscriptions=%d", input.Kind, len(subscriptions))

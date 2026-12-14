@@ -2,9 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import App from '@/App'
 import { applySessionEvent } from '@/lib/session-events'
-import { clearAPIRequestCachesForTest, type AgentEvent, type Session } from '@/lib/api'
+import { clearAPIRequestCachesForTest, fetchQueuedMessages, type AgentEvent, type Session } from '@/lib/api'
 import { clearSessionEventCacheForTest } from '@/hooks/use-session-events'
-import { readCachedSessionEvents, writeCachedSession, writeCachedSessionEvents } from '@/lib/session-cache'
+import { readCachedSessionEvents, readCachedSessionSnapshot, writeCachedSession, writeCachedSessionEvents } from '@/lib/session-cache'
 import { createFakeIndexedDB } from '@/test/fake-indexeddb'
 import {
   clearNotificationAttentionCacheForTest,
@@ -458,6 +458,82 @@ test('background queue lifecycle is current when its session is selected', async
   })
   await waitFor(() => expect(screen.queryByText('Background follow-up')).not.toBeInTheDocument())
   expect(fetch.mock.calls.filter(([url]) => String(url) === '/api/sessions/sess_2/queued-messages')).toHaveLength(1)
+})
+
+test.each([
+  { type: 'session.action.completed', status: 'completed', label: 'CONVERSATION CLEARED' },
+  { type: 'session.action.failed', status: 'failed', label: 'Clear context failed' },
+])('a queued clear reconciles the UI and caches on $type', async ({ type, status, label }) => {
+  const sessionWithContext: Session = { ...firstSession, agent_type: 'codex', provider_session_id: 'thread_1' }
+  const fetch = fetchMock({ sessions: [sessionWithContext, secondSession] })
+  vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url) === '/api/sessions/sess_1/queued-messages') {
+      return jsonResponse({ messages: [{ id: 'clear_row', session_id: 'sess_1', seq: 1, content: '/clear', created_at: firstSession.created_at }] })
+    }
+    return fetch(url, init)
+  }))
+  render(<App />)
+
+  await screen.findByRole('button', { name: 'Move queued message 1 to composer' })
+  const source = await findEventSource('/api/sessions/activity/stream')
+  act(() => source.emit({
+    ...event(41, type, {
+      action: 'clear',
+      queue_item_id: 'clear_row',
+      ...(status === 'failed' ? { error: 'Session clear requires a supported provider' } : { status: 'idle' }),
+    }),
+    role: 'system',
+    status,
+  }))
+  const transcript = within(screen.getByRole('log', { name: 'Chat messages' }))
+  await transcript.findByText(label)
+  expect(screen.queryByRole('button', { name: 'Move queued message 1 to composer' })).not.toBeInTheDocument()
+  const compact = screen.getByRole('button', { name: 'Compact Codex context' })
+  if (status === 'failed') {
+    expect(transcript.getByText('Session clear requires a supported provider')).toBeInTheDocument()
+    expect(screen.queryByText('CONVERSATION CLEARED')).not.toBeInTheDocument()
+    expect(compact).toBeEnabled()
+  } else {
+    expect(compact).toBeDisabled()
+  }
+  expect(readCachedSessionSnapshot('sess_1')?.provider_session_id).toBe(status === 'failed' ? 'thread_1' : undefined)
+  expect(await fetchQueuedMessages('sess_1')).toEqual({ messages: [] })
+})
+
+test('scheduled /clear refreshes its occurrence on the live completion event', async () => {
+  window.history.replaceState({}, '', '/sessions/inspect-repo/settings/schedules')
+  const scheduleURL = '/api/sessions/sess_1/schedules'
+  const occurrence = { id: 'occ_1', trigger: 'timer', status: 'queued', scheduled_for: firstSession.created_at }
+  const fetch = fetchMock()
+  vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url) === scheduleURL) {
+      return jsonResponse({ schedules: [{
+        id: 'schedule_1',
+        name: 'Reset context',
+        prompt: '/clear',
+        cadence: { kind: 'daily', time: '08:30' },
+        timezone: 'UTC',
+        enabled: true,
+        pending_count: occurrence.status === 'queued' ? 1 : 0,
+        last_status: occurrence.status,
+      }] })
+    }
+    if (String(url).startsWith(`${scheduleURL}/schedule_1/occurrences?`)) {
+      return jsonResponse({ occurrences: [occurrence] })
+    }
+    return fetch(url, init)
+  }))
+  render(<App />)
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Recent runs (1)' }))
+  expect(screen.getByText('queued')).toBeInTheDocument()
+  const source = await findEventSource('/api/sessions/activity/stream')
+  occurrence.status = 'completed'
+  act(() => source.emit(event(41, 'schedule.occurrence.completed', { schedule_id: 'schedule_1', occurrence_id: 'occ_1' })))
+
+  expect(await screen.findByText('completed')).toBeInTheDocument()
+  expect(screen.getByText('/clear')).toBeInTheDocument()
+  expect(screen.queryByText('queued')).not.toBeInTheDocument()
 })
 
 test('known terminal activity does not refetch session details', async () => {
@@ -1115,7 +1191,7 @@ test('schedules view uses the shared floating session header and settings card',
   const schedulesHeader = screen.getByTestId('floating-settings-header')
   expect(within(schedulesHeader).getByRole('button', { name: 'Show session settings' })).toBeInTheDocument()
   expect(schedulesHeader.querySelector('.command-chat-header')).toBeInTheDocument()
-  const scheduleInfo = (await screen.findByRole('heading', { name: 'Scheduled tasks' })).closest('section')
+  const scheduleInfo = (await screen.findByRole('region', { name: 'Scheduled tasks' })).closest('section')
   const settingsCard = screen.getByRole('region', { name: 'Session settings' })
   expect(settingsCard).toHaveClass('rounded-lg', 'border', 'bg-background/72', 'shadow-sm')
   expect(settingsCard).toContainElement(scheduleInfo)
@@ -1168,7 +1244,7 @@ test('repository skills view uses the shared floating session header and setting
   const skillsHeader = screen.getByTestId('floating-settings-header')
   expect(within(skillsHeader).getByRole('button', { name: 'Show session settings' })).toBeInTheDocument()
   expect(skillsHeader.querySelector('.command-chat-header')).toBeInTheDocument()
-  const info = (await screen.findByRole('heading', { name: 'Repository skills' })).closest('section')
+  const info = (await screen.findByRole('region', { name: 'Repository skills' })).closest('section')
   expect(screen.getByRole('region', { name: 'Session settings' })).toContainElement(info)
 })
 
@@ -1194,14 +1270,14 @@ test('primary navigation has four views and only the active Settings section loa
   expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true')
   expect(sectionRequests()).toEqual([])
   await user.click(screen.getByRole('tab', { name: 'Scheduled tasks' }))
-  await screen.findByRole('heading', { name: 'Scheduled tasks' })
+  await screen.findByRole('region', { name: 'Scheduled tasks' })
   await waitFor(() => expect(sectionRequests()).toEqual(['/api/sessions/sess_1/schedules']))
   expect(screen.queryByRole('region', { name: 'Session configuration' })).not.toBeInTheDocument()
 
   await user.click(screen.getByRole('tab', { name: 'Skills' }))
-  await screen.findByRole('heading', { name: 'Repository skills' })
+  await screen.findByRole('region', { name: 'Repository skills' })
   await waitFor(() => expect(sectionRequests()).toEqual(['/api/sessions/sess_1/schedules', '/api/sessions/sess_1/repository-skills']))
-  expect(screen.queryByRole('heading', { name: 'Scheduled tasks' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Scheduled tasks' })).not.toBeInTheDocument()
 
   await user.click(screen.getByRole('tab', { name: 'Hosting' }))
   await screen.findByText('No host recipe found')
@@ -1228,11 +1304,11 @@ test('Settings sections support keyboard selection, browser history, and debug U
   expect(screen.getByRole('tab', { name: 'Scheduled tasks' })).toHaveFocus()
   expect(general).toHaveAttribute('aria-selected', 'true')
   await user.keyboard('{Enter}')
-  await screen.findByRole('heading', { name: 'Scheduled tasks' })
+  await screen.findByRole('region', { name: 'Scheduled tasks' })
   expect(window.location.pathname).toBe('/sessions/inspect-repo/settings/schedules')
   expect(window.location.search).toBe('?debug=1')
   await user.click(screen.getByRole('tab', { name: 'Skills' }))
-  await screen.findByRole('heading', { name: 'Repository skills' })
+  await screen.findByRole('region', { name: 'Repository skills' })
   await act(async () => {
     window.history.back()
     await waitFor(() => expect(window.location.pathname).toBe('/sessions/inspect-repo/settings/schedules'))
@@ -1249,14 +1325,14 @@ test('Settings sections support keyboard selection, browser history, and debug U
 test.each([
   ['schedules', 'Scheduled tasks', 'Scheduled tasks'],
   ['skills', 'Skills', 'Repository skills'],
-  ['host', 'Hosting', 'Hosted preview'],
+  ['host', 'Hosting', 'Hosting'],
   ['settings/schedules', 'Scheduled tasks', 'Scheduled tasks'],
   ['settings/skills', 'Skills', 'Repository skills'],
-  ['settings/hosting', 'Hosting', 'Hosted preview'],
-])('deep link %s opens its section under Settings', async (path, tab, heading) => {
+  ['settings/hosting', 'Hosting', 'Hosting'],
+])('deep link %s opens its section under Settings', async (path, tab, region) => {
   window.history.replaceState({}, '', `/sessions/sess_1/${path}`)
   render(<App />)
-  expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument()
+  expect(await screen.findByRole('region', { name: region })).toBeInTheDocument()
   expect(screen.getByRole('region', { name: 'Session settings' })).toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: 'Session settings' })).not.toBeInTheDocument()
   expect(screen.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true')
@@ -3186,3 +3262,10 @@ function jsonResponse(body: unknown) {
     headers: { 'Content-Type': 'application/json' },
   })
 }
+
+test('mute events sync between clients without changing activity recency', () => {
+  const muted = applySessionEvent(firstSession, event(1, 'session.mute.updated', { muted: true }), null)
+  expect(muted).toMatchObject({ muted: true, mute_seq: 1, updated_at: firstSession.updated_at })
+  const restored = applySessionEvent(muted, event(2, 'session.mute.updated', { muted: false }), null)
+  expect(restored).toMatchObject({ muted: false, mute_seq: 2 })
+})

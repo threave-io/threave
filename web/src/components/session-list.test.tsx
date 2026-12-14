@@ -498,3 +498,12 @@ function sessionFixture(id: string, title: string): Session {
     title,
   }
 }
+
+test.each([true, false])('session menu toggles mute when muted is %s', async (muted) => {
+  const onMuteChange = vi.fn()
+  render(<SessionListHarness sessions={[{ ...sessions[0], muted }]} onMuteChange={onMuteChange} />)
+  expect(!!screen.queryByTitle('Session muted')).toBe(muted)
+  fireEvent.contextMenu(screen.getByRole('button', { name: 'Running work' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: muted ? 'Unmute session' : 'Mute session' }))
+  expect(onMuteChange).toHaveBeenCalledWith('sess_running', !muted)
+})

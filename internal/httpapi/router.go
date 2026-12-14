@@ -31,6 +31,7 @@ import (
 	"github.com/threave-io/threave/internal/scheduler"
 	runcontrol "github.com/threave-io/threave/internal/session"
 	"github.com/threave-io/threave/internal/store"
+	"github.com/threave-io/threave/internal/telegram"
 )
 
 const (
@@ -189,6 +190,7 @@ type HostingManager interface {
 }
 
 type Dependencies struct {
+	Telegram          *telegram.Service
 	Store             Store
 	Events            EventService
 	Agents            AgentRegistry
@@ -230,6 +232,7 @@ type API struct {
 	repositorySkills  *reposkills.Manager
 	performance       *performanceDiagnosticsStore
 	agentOptionsMu    *sync.Mutex
+	sessionStarts     *[64]sync.Mutex
 	userHome          string
 	maxLineageDepth   int
 	maxActiveChildren int
@@ -283,6 +286,7 @@ func NewRouter(deps ...Dependencies) http.Handler {
 	api := API{
 		performance:       &performanceDiagnosticsStore{},
 		agentOptionsMu:    &sync.Mutex{},
+		sessionStarts:     &[64]sync.Mutex{},
 		maxLineageDepth:   defaultMaxLineageDepth,
 		maxActiveChildren: defaultMaxActiveChildren,
 	}
@@ -373,6 +377,9 @@ func NewRouter(deps ...Dependencies) http.Handler {
 		r.Post("/api/sessions/{sessionId}/messages", api.submitMessageHandler)
 		r.Get("/api/sessions/{sessionId}/queued-messages", api.listQueuedMessagesHandler)
 		r.Delete("/api/sessions/{sessionId}/queued-messages/{queuedMessageId}", api.removeQueuedMessageHandler)
+		if len(deps) > 0 && deps[0].Telegram != nil {
+			api.telegramRoutes(r, deps[0].Telegram)
+		}
 		r.Post("/api/sessions/{sessionId}/clear", api.clearSessionHandler)
 		r.Post("/api/sessions/{sessionId}/compact", api.compactSessionHandler)
 		r.Post("/api/sessions/{sessionId}/cancel", api.cancelSessionHandler)

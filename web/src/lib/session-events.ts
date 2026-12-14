@@ -17,8 +17,17 @@ export function applySessionEvent(session: Session, event: AgentEvent, status: S
   const pendingInput = pendingInputFromEvent(session.pending_input ?? false, event)
   const pendingPermissionCount = pendingPermissionCountFromEvent(session.pending_permission_count ?? 0, event)
   const updatedAgentOptions = sessionAgentOptionsFromEvent(event)
+  if (event.type === 'session.mute.updated' && event.payload && typeof event.payload === 'object' &&
+    'muted' in event.payload && typeof event.payload.muted === 'boolean') {
+    session = { ...session, muted: event.payload.muted, mute_seq: event.seq }
+  }
   const updatedPinnedAt = sessionPinnedAtFromEvent(event)
   const updatedArchivedAt = sessionArchivedAtFromEvent(event)
+  const contextCleared = event.type === 'session.action.completed' && payloadString(event.payload, 'action') === 'clear'
+  const providerSessionID = providerSessionIDFromRunStart(session, event)
+  const contextUpdate = contextCleared
+    ? { provider_session_id: undefined }
+    : providerSessionID ? { provider_session_id: providerSessionID } : {}
   if (!status) {
     return {
       ...session,
@@ -34,6 +43,8 @@ export function applySessionEvent(session: Session, event: AgentEvent, status: S
             updated_at: payloadString(event.payload, 'updated_at') ?? event.created_at,
           }
         : {}),
+      ...contextUpdate,
+      ...(contextCleared ? { updated_at: event.created_at } : {}),
       ...(updatedPinnedAt !== undefined ? { pinned_at: updatedPinnedAt } : {}),
       ...(updatedArchivedAt !== undefined
         ? {
@@ -45,13 +56,15 @@ export function applySessionEvent(session: Session, event: AgentEvent, status: S
   }
 
   const updatedAt = payloadString(event.payload, 'updated_at') ?? event.created_at
-  const completedAt =
-    status === 'running' || status === 'idle'
+  const completedAt = contextCleared
+    ? (session.status === 'idle' ? session.completed_at : event.created_at)
+    : status === 'running' || status === 'idle'
       ? null
       : (payloadString(event.payload, 'completed_at') ?? event.created_at)
 
   return {
     ...session,
+    ...contextUpdate,
     status,
     event_count: eventCount,
     last_event_seq: nextLastSeq,
@@ -62,6 +75,13 @@ export function applySessionEvent(session: Session, event: AgentEvent, status: S
     updated_at: updatedAt,
     completed_at: completedAt,
   }
+}
+
+function providerSessionIDFromRunStart(session: Session, event: AgentEvent) {
+  if (event.type !== 'agent.run.started' || payloadString(event.payload, 'provider') !== session.agent_type) {
+    return null
+  }
+  return payloadString(event.payload, session.agent_type === 'codex' ? 'thread_id' : 'provider_session_id')
 }
 
 function sessionArchivedAtFromEvent(event: AgentEvent): string | null | undefined {

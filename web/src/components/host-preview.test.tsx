@@ -114,6 +114,8 @@ test('shows a missing recipe and keeps start disabled', async () => {
 
   expect(await screen.findByText('No host recipe found')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
+  expect(screen.queryByText('.gorchestra/host.yaml')).not.toBeInTheDocument()
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Host recipe help' }))
   expect(screen.getByText('.gorchestra/host.yaml')).toBeInTheDocument()
 })
 
@@ -136,7 +138,8 @@ test('shows invalid recipe errors and stale running recipes', async () => {
   })
   rerender(<HostPreview session={{ ...baseSession, id: 'sess_stale' }} />)
   expect(await screen.findByText('Recipe changed while this preview was running')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Restart' })).toBeEnabled()
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Actions for preview' }))
+  expect(screen.getByRole('menuitem', { name: 'Restart' })).not.toHaveAttribute('aria-disabled', 'true')
 })
 
 test('renders services and retained output, then accepts live SSE chunks', async () => {
@@ -193,7 +196,8 @@ test('renders services and retained output, then accepts live SSE chunks', async
   expect(screen.queryByText('Vite ready')).not.toBeInTheDocument()
   expect(screen.getByText('warming cache')).toBeInTheDocument()
 
-  await user.click(screen.getByRole('button', { name: 'Check' }))
+  await user.click(screen.getByRole('button', { name: 'Actions for preview' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Check' }))
   expect(checkHost).toHaveBeenCalledWith('sess_1')
 })
 
@@ -207,4 +211,23 @@ test('starts a valid stopped preview and disables start for archived sessions', 
   rerender(<HostPreview session={{ ...baseSession, id: 'sess_archived', archived_at: '2026-07-17T12:10:00Z' }} />)
   expect(await screen.findByText('Restore this session before starting its preview.')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
+})
+
+test('embedded hosting has collapsible service logs', async () => {
+  const user = userEvent.setup()
+  render(<HostPreview session={baseSession} embedded />)
+  const toggle = await screen.findByRole('button', { name: 'Service logs' })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await user.click(toggle)
+  expect(screen.getByLabelText('Filter logs by service')).toBeVisible()
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('shows validation success only after validating the recipe', async () => {
+  const user = userEvent.setup()
+  render(<HostPreview session={baseSession} embedded />)
+  const validate = await screen.findByRole('button', { name: 'Validate' })
+  expect(screen.queryByText('Recipe validated')).not.toBeInTheDocument()
+  await user.click(validate)
+  expect(await screen.findByText('Recipe validated')).toBeVisible()
 })

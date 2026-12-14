@@ -6,13 +6,14 @@ export function sessionAttention(
   session: Session,
   lastSeenSeqBySession: Record<string, number>,
 ): SessionAttention | null {
+  if (session.muted) return null
   if ((session.pending_permission_count ?? 0) > 0) {
     return 'pending-permission'
   }
   if (session.pending_input) {
     return 'pending-input'
   }
-  if (session.status === 'idle' && latestSessionSeq(session) > (lastSeenSeqBySession[session.id] ?? 0)) {
+  if (session.status === 'idle' && latestSessionSeq(session) > Math.max(session.mute_seq ?? 0, lastSeenSeqBySession[session.id] ?? 0)) {
     return 'unseen-idle'
   }
   return null

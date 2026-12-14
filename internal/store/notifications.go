@@ -445,3 +445,9 @@ func scanPushDeliveryAttempt(row rowScanner) (PushDeliveryAttempt, error) {
 
 	return attempt, nil
 }
+
+func (s *Store) SessionMuted(ctx context.Context, id string) (bool, error) {
+	var muted bool
+	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM session_mutes WHERE session_id=? AND muted=1)", id).Scan(&muted)
+	return muted, err
+}

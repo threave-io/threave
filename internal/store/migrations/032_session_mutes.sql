@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS session_mutes (
+  session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+  muted INTEGER NOT NULL CHECK (muted IN (0, 1)),
+  seq INTEGER NOT NULL
+);

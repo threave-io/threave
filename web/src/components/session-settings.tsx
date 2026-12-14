@@ -1,11 +1,11 @@
-import { Check, Copy, FolderCog, Loader2 } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { CopyableDetailBox, SettingsInfo, SettingsPanel } from './settings-ui'
+import { FolderCog, Loader2 } from 'lucide-react'
+import { useState } from 'react'
 import { ChangeWorkspaceDialog } from '@/components/change-workspace-dialog'
 import { PermissionPolicyControl } from '@/components/permission-policy-control'
 import { SessionRenameForm } from '@/components/session-title-editor'
 import { Button } from '@/components/ui/button'
 import type { PermissionPolicy, Session, SessionAgentOptions } from '@/lib/api'
-import { clipboardCopyErrorMessage, copyText } from '@/lib/clipboard'
 import { cn } from '@/lib/utils'
 
 export function SessionSettings({
@@ -13,6 +13,8 @@ export function SessionSettings({
   resolvingSessionID,
   showDebugEvents,
   onUpdateTitle,
+  onMuteChange,
+  muteDisabled,
   onUpdateWorkspace,
   hasUnsavedWorkspaceFile = false,
   onUpdateAgentOptions,
@@ -22,6 +24,8 @@ export function SessionSettings({
   session: Session | null
   resolvingSessionID?: string | null
   showDebugEvents: boolean
+  onMuteChange?: (id: string, muted: boolean) => void
+  muteDisabled?: boolean
   onUpdateTitle: (title: string) => Promise<void>
   onUpdateWorkspace: (workspacePath: string) => Promise<void>
   hasUnsavedWorkspaceFile?: boolean
@@ -30,8 +34,6 @@ export function SessionSettings({
   embedded?: boolean
 }) {
   const [workspaceDialogOpen, setWorkspaceDialogOpen] = useState(false)
-  const [copiedField, setCopiedField] = useState<'session' | 'workspace' | null>(null)
-  const [copyFailed, setCopyFailed] = useState(false)
   const [savingPermissionPolicy, setSavingPermissionPolicy] = useState(false)
 
   if (!session) {
@@ -46,18 +48,6 @@ export function SessionSettings({
 
   const activeSession = session
   const permissionPolicy = effectivePermissionPolicy(session)
-
-  async function handleCopy(value: string, field: 'session' | 'workspace') {
-    setCopyFailed(false)
-    try {
-      await copyText(value)
-      setCopiedField(field)
-      window.setTimeout(() => setCopiedField(null), 1200)
-    } catch {
-      setCopiedField(null)
-      setCopyFailed(true)
-    }
-  }
 
   async function handlePermissionPolicyChange(policy: PermissionPolicy) {
     if (policy === permissionPolicy) return
@@ -74,9 +64,9 @@ export function SessionSettings({
 
   return (
     <div className={cn(!embedded && 'session-settings-body px-3 pb-3', 'flex h-full min-h-0 flex-col overflow-y-auto')}>
-      <div className={cn('flex min-h-0 w-full flex-1 flex-col pb-16', embedded ? 'p-4' : 'gap-3')}>
+      <SettingsPanel className={embedded ? undefined : 'px-0 pt-0'}>
         <section className={cn(!embedded && 'rounded-lg border border-border/80 bg-background/72 p-4 shadow-sm')} aria-label="Session configuration">
-          <div className="grid gap-5 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <div className="md:col-span-2">
               <SessionRenameForm key={`${session.id}:${session.title}`} title={session.title} onSave={onUpdateTitle} />
             </div>
@@ -84,17 +74,11 @@ export function SessionSettings({
               label="Session key"
               value={session.id}
               copyLabel="Copy session key"
-              copied={copiedField === 'session'}
-              onCopy={() => void handleCopy(session.id, 'session')}
-              scrollX
             />
             <CopyableDetailBox
               label="Workspace path"
               value={session.workspace_path}
               copyLabel="Copy workspace path"
-              copied={copiedField === 'workspace'}
-              onCopy={() => void handleCopy(session.workspace_path, 'workspace')}
-              scrollX
               labelAction={
                 <Button
                   type="button"
@@ -108,16 +92,11 @@ export function SessionSettings({
                 </Button>
               }
             />
-            {copyFailed ? (
-              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive md:col-span-2">
-                {clipboardCopyErrorMessage}
-              </p>
-            ) : null}
             {session.agent_type === 'codex' || session.agent_type === 'claude' || session.agent_type === 'opencode' ? (
               <div className="space-y-2">
-                <div>
-                  <p className="text-xs font-medium">Permissions</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">Controls approval behavior for future runs.</p>
+                <div className="flex items-center gap-1 text-xs font-medium">
+                  Permissions
+                  <SettingsInfo label="Permissions">Changes apply to future runs.</SettingsInfo>
                 </div>
                 <PermissionPolicyControl
                   value={permissionPolicy}
@@ -126,15 +105,22 @@ export function SessionSettings({
                 />
               </div>
             ) : null}
-            <MenuSwitchRow
+            {onMuteChange && <SettingsSwitch
+              label="Mute session"
+              description="Silence push alerts, sounds and badges on all devices. Telegram replies arrive silently."
+              active={!!session.muted}
+              disabled={muteDisabled}
+              onClick={() => onMuteChange(session.id, !session.muted)}
+            />}
+            <SettingsSwitch
               label="Debug events"
-                description="Stream and load provider diagnostics. Raw debug history is retained for 7 days."
+              description="Stream and load provider diagnostics. Raw debug history is retained for 7 days."
               active={showDebugEvents}
               onClick={() => onShowDebugEventsChange(!showDebugEvents)}
             />
           </div>
         </section>
-      </div>
+      </SettingsPanel>
       <ChangeWorkspaceDialog
         session={session}
         open={workspaceDialogOpen}
@@ -159,44 +145,24 @@ function effectivePermissionPolicy(session: Session): PermissionPolicy {
   return 'deny'
 }
 
-function MenuSwitchRow({ label, description, active, onClick }: { label: string; description: string; active: boolean; onClick: () => void }) {
+function SettingsSwitch({ label, description, active, onClick, disabled }: { disabled?: boolean; label: string; description: string; active: boolean; onClick: () => void }) {
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-label={label}
-      aria-checked={active}
-      aria-pressed={active}
-      onClick={onClick}
-      className="flex w-full items-center justify-between gap-3 self-end rounded-md border border-border/80 bg-surface-muted/35 px-3 py-2 text-left text-sm transition-colors hover:bg-accent/60"
-    >
-      <span className="min-w-0">
-        <span className="block font-medium text-foreground">{label}</span>
-        <span className="block text-xs text-muted-foreground">{description}</span>
-      </span>
+    <div className="relative flex min-h-9 items-center gap-1 self-end rounded-md border border-border/80 bg-surface-muted/35 px-3">
+      <span className="text-sm font-medium">{label}</span>
+      <span className="relative z-10"><SettingsInfo label={label}>{description}</SettingsInfo></span>
+      <button
+        type="button"
+        role="switch"
+        disabled={disabled}
+        aria-label={label}
+        aria-checked={active}
+        onClick={onClick}
+        className="flex min-h-9 flex-1 items-center justify-end after:absolute after:inset-0 disabled:opacity-50"
+      >
       <span className={cn('relative inline-flex h-4 w-7 shrink-0 rounded-full border transition-colors', active ? 'border-amber-500/50 bg-amber-400 dark:bg-amber-400/70' : 'border-border/80 bg-surface-muted')} aria-hidden="true">
         <span className={cn('absolute top-1/2 size-3 -translate-y-1/2 rounded-full bg-background shadow-sm transition-transform', active ? 'translate-x-3.5' : 'translate-x-0.5')} />
       </span>
-    </button>
-  )
-}
-
-function CopyableDetailBox({ label, value, copyLabel, copied, onCopy, labelAction, scrollX = false }: { label: string; value: string; copyLabel: string; copied: boolean; onCopy: () => void; labelAction?: ReactNode; scrollX?: boolean }) {
-  const displayValue = value || 'Unavailable'
-  return (
-    <div>
-      <div className="flex min-h-7 items-center justify-between gap-2">
-        <p className="text-xs font-medium">{label}</p>
-        {labelAction}
-      </div>
-      <div className="relative mt-1.5 rounded-md border border-border/70 bg-surface-muted/55">
-        <code className={cn('block px-3 py-2 pr-11 font-mono text-xs text-foreground', scrollX ? 'overflow-x-auto whitespace-nowrap' : 'max-h-24 overflow-auto break-all')} title={value || undefined}>
-          {displayValue}
-        </code>
-        <Button type="button" variant="ghost" size="icon" className="absolute right-1 top-1 h-7 w-7 text-muted-foreground hover:bg-background/80 hover:text-foreground [&_svg]:size-3.5" aria-label={copyLabel} disabled={!value} onClick={onCopy}>
-          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-        </Button>
-      </div>
+      </button>
     </div>
   )
 }

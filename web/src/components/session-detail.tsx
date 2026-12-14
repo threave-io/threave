@@ -24,6 +24,7 @@ import {
   activeThinking,
   activeToolActivity,
   latestTerminalEvent,
+  lastSeq,
   pendingUserInputRequest,
   pendingPermissionRequests,
   type ChatTranscriptMessage,
@@ -300,7 +301,9 @@ export function SessionDetail({
         startSeq: 0,
         endSeq: 0,
       }
-      if (!queue) setOptimisticUserMessages((current) => [...current, optimisticMessage])
+      const standaloneAction = attachments.length === 0 && skills.length === 0 &&
+        ['/clear', '/compact'].includes(content.trim())
+      if (!queue && !standaloneAction) setOptimisticUserMessages((current) => [...current, optimisticMessage])
 
       try {
         const response = await onSubmitPrompt(
@@ -312,7 +315,7 @@ export function SessionDetail({
           clientSubmissionID,
           ...(steerRunID ? [steerRunID] : []),
         )
-        if (response?.accepted_as === 'queued') {
+        if (response?.accepted_as === 'queued' || response?.accepted_as === 'action') {
           setOptimisticUserMessages((current) => current.filter((message) => message.id !== clientSubmissionID))
         }
         await removePendingSubmission(clientSubmissionID)
@@ -560,6 +563,7 @@ export function SessionDetail({
             hasPendingUserInput={blockingUserInput}
             latestTerminalEvent={latestTerminal}
             queueEvents={queueEvents}
+            queueRefreshKey={lastSeq(statusEvents.filter((event) => event.type.startsWith('schedule.occurrence.')))}
             disabled={composerDisabled}
             disabledReason={disabledReason}
             onSubmit={handleSubmitPrompt}
@@ -597,7 +601,7 @@ function newClientSubmissionID() {
 function clientSubmissionIDs(events: AgentEvent[]) {
   const ids = new Set<string>()
   for (const event of events) {
-    if (!['user.message.completed', 'user.message.queued'].includes(event.type) || typeof event.payload !== 'object' || event.payload === null) {
+    if (!['user.message.completed', 'user.message.queued', 'session.action.completed', 'session.action.failed'].includes(event.type) || typeof event.payload !== 'object' || event.payload === null) {
       continue
     }
     const value = (event.payload as Record<string, unknown>).client_submission_id
@@ -663,12 +667,15 @@ function queuedMessageEvents(events: AgentEvent[]) {
     (event) =>
       event.type === 'user.message.queued' ||
       event.type === 'user.message.queue.removed' ||
-      queuedUserMessageCompleted(event),
+      queuedSubmissionCompleted(event),
   )
 }
 
-function queuedUserMessageCompleted(event: AgentEvent) {
-  if (event.type !== 'user.message.completed' || typeof event.payload !== 'object' || event.payload === null) {
+function queuedSubmissionCompleted(event: AgentEvent) {
+  if (
+    !['user.message.completed', 'session.action.completed', 'session.action.failed'].includes(event.type) ||
+    typeof event.payload !== 'object' || event.payload === null
+  ) {
     return false
   }
   return 'queue_item_id' in event.payload

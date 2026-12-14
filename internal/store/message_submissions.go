@@ -89,13 +89,27 @@ func (s *Store) GetMessageSubmission(ctx context.Context, sessionID, clientID st
 	if record.State == "accepted" {
 		return record, nil
 	}
-	var acceptedAs string
-	err = s.db.QueryRowContext(ctx, `SELECT CASE WHEN json_extract(payload_json, '$.delivery') = 'steer' THEN 'steered' ELSE 'run' END FROM events WHERE session_id = ? AND type = 'user.message.completed' AND json_extract(payload_json, '$.client_submission_id') = ?
- UNION ALL SELECT 'queued' FROM queued_messages WHERE session_id = ? AND source_kind = 'manual' AND source_id = ? LIMIT 1`, sessionID, clientID, sessionID, clientID).Scan(&acceptedAs)
+	var acceptedAs, action, runID, status string
+	err = s.db.QueryRowContext(ctx, `SELECT 'action', json_extract(payload_json, '$.action'),
+ COALESCE(json_extract(payload_json, '$.run_id'), ''), json_extract(payload_json, '$.status')
+ FROM events WHERE session_id = ? AND type = 'session.action.completed'
+ AND json_extract(payload_json, '$.client_submission_id') = ? AND json_extract(payload_json, '$.queue_item_id') IS NULL
+ UNION ALL SELECT CASE WHEN json_extract(payload_json, '$.delivery') = 'steer' THEN 'steered' ELSE 'run' END, '', '', ''
+ FROM events WHERE session_id = ? AND type = 'user.message.completed' AND json_extract(payload_json, '$.client_submission_id') = ?
+ UNION ALL SELECT 'queued', '', '', '' FROM queued_messages WHERE session_id = ? AND source_kind = 'manual' AND source_id = ? LIMIT 1`,
+		sessionID, clientID, sessionID, clientID, sessionID, clientID).Scan(&acceptedAs, &action, &runID, &status)
 	if err == nil {
 		record.State = "accepted"
 		record.HTTPStatus = 202
-		record.Response, err = json.Marshal(map[string]string{"session_id": sessionID, "accepted_as": acceptedAs})
+		response := map[string]string{"session_id": sessionID, "accepted_as": acceptedAs}
+		if action != "" {
+			response["action"] = action
+			response["status"] = status
+		}
+		if runID != "" {
+			response["run_id"] = runID
+		}
+		record.Response, err = json.Marshal(response)
 	} else if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}

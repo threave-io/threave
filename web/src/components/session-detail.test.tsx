@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ComponentProps, ReactNode } from 'react'
-import type { AgentEvent, Session } from '@/lib/api'
+import type { AgentEvent, Session, SubmitMessageResponse } from '@/lib/api'
 import { clearAPIRequestCachesForTest } from '@/lib/api'
 import { SessionDetail } from '@/components/session-detail'
 import { readPendingSubmissions, savePendingSubmission } from '@/lib/pending-submissions'
@@ -96,6 +96,35 @@ test('uncertain submission remains recoverable after unmount without becoming a 
   const recovery = await screen.findByRole('region', { name: 'Pending message recovery' })
   expect(within(recovery).getByText('Prompt that fails')).toBeInTheDocument()
   expect(onSubmitPrompt).toHaveBeenCalledOnce()
+})
+
+test.each(['clear', 'compact'] as const)('typed /%s settles on the action acknowledgement without a chat bubble', async (action) => {
+  let acknowledge: (() => void) | undefined
+  const onSubmitPrompt = vi.fn(() => new Promise<SubmitMessageResponse>((resolve) => {
+    acknowledge = () => resolve({ session_id: baseSession.id, status: 'idle', accepted_as: 'action', action })
+  }))
+  renderDetail({ onSubmitPrompt })
+  const prompt = screen.getByLabelText('Prompt')
+  fireEvent.change(prompt, { target: { value: `  /${action}  ` } })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Submit prompt' })).toBeEnabled())
+  fireEvent.keyDown(prompt, { key: 'Enter' })
+  await waitFor(() => expect(onSubmitPrompt).toHaveBeenCalledOnce())
+  expect(screen.queryByText(`/${action}`)).not.toBeInTheDocument()
+  await act(async () => acknowledge?.())
+  await waitFor(async () => expect(await readPendingSubmissions(baseSession.id)).toEqual([]))
+  expect(prompt).toHaveValue('')
+  expect(screen.queryByRole('region', { name: 'Pending message recovery' })).not.toBeInTheDocument()
+})
+
+test('a replayed clear action settles a pending submission without a message acknowledgement', async () => {
+  await savePendingSubmission({ id: 'clear-id', sessionID: baseSession.id, content: '/clear', attachments: [], skills: [], queue: false, createdAt: new Date().toISOString() })
+  const view = renderDetail({})
+  await screen.findByRole('region', { name: 'Pending message recovery' })
+
+  const cleared = event(1, 'session.action.completed', { action: 'clear', client_submission_id: 'clear-id' })
+  rerenderDetail(view.rerender, { events: [], liveEvents: [cleared] })
+  await waitFor(async () => expect(await readPendingSubmissions(baseSession.id)).toEqual([]))
+  expect(screen.queryByRole('region', { name: 'Pending message recovery' })).not.toBeInTheDocument()
 })
 
 test('session detail shows loading while a routed session resolves', () => {

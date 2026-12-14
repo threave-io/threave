@@ -8,8 +8,21 @@ export const knownEventTypes = [
   'user.message.queue.removed',
   'user.action.completed',
   'session.action.completed',
+  'session.action.failed',
+  'schedule.created',
+  'schedule.updated',
+  'schedule.paused',
+  'schedule.resumed',
+  'schedule.deleted',
+  'schedule.archived',
+  'schedule.occurrence.queued',
+  'schedule.occurrence.running',
+  'schedule.occurrence.completed',
+  'schedule.occurrence.failed',
+  'schedule.occurrence.cancelled',
   'session.agent_options.updated',
   'session.pin.updated',
+  'session.mute.updated',
   'session.archived',
   'session.restored',
   'session.status.updated',
@@ -736,6 +749,9 @@ export function latestTokenUsage(events: AgentEvent[]) {
     if (summary) {
       latest = summary
     }
+    if (event.type === 'agent.compaction.completed' && event.status === 'completed' && latest?.last) {
+      latest = { ...latest, last: null, seq: event.seq, updatedAt: event.created_at }
+    }
   }
   return latest
 }
@@ -931,6 +947,12 @@ export function eventLabel(eventOrType: AgentEvent | string) {
   if (typeof eventOrType !== 'string' && isActionBreakEvent(eventOrType)) return actionBreakLabel(eventOrType)
   if (providerEventType && type.startsWith('provider.')) return providerEventType
   if (type === 'session.status.updated') return 'Session status'
+  if (type === 'session.action.failed' && typeof eventOrType !== 'string') {
+    const action = payloadString(eventOrType.payload, ['action'])
+    if (action === 'clear') return 'Clear context failed'
+    if (action === 'compact') return 'Compact context failed'
+    return 'Session action failed'
+  }
   if (type.startsWith('session.action') || type.startsWith('user.action')) return 'Session action'
   if (type === 'user.message.steer.submitted') return 'Sending now'
   if (type === 'user.message.steer.failed') return 'Send now not confirmed'
@@ -1096,7 +1118,7 @@ function planItemID(event: AgentEvent | undefined) {
 
 export function statusFromEvent(eventOrType: AgentEvent | string): SessionStatus | null {
   const type = typeof eventOrType === 'string' ? eventOrType : eventOrType.type
-  if (type === 'session.status.updated' && typeof eventOrType !== 'string') {
+  if ((type === 'session.status.updated' || type === 'session.action.completed') && typeof eventOrType !== 'string') {
     return payloadSessionStatus(eventOrType.payload)
   }
 
@@ -1548,7 +1570,9 @@ function chatMessageFromGroup(role: ChatTranscriptMessage['role'], group: EventG
   return {
     id: `chat-${role}-${group.startSeq}`,
     role,
-    label: messageLabel(role, group.kind),
+    label: role === 'user' && payloadString(group.events[0]?.payload, ['run_trigger']) === 'telegram'
+      ? 'You · Telegram'
+      : messageLabel(role, group.kind),
     variant: messageVariant(role, group.kind),
     text: group.text,
     attachments: chatAttachmentsFromGroup(group),
@@ -2562,7 +2586,10 @@ function claudeTokenUsageReducer() {
     const payload = event.payload
     if (!isRecord(payload) || payload.provider !== 'claude' || payloadString(payload, ['parent_tool_use_id'])) return null
     const type = payloadString(payload, ['provider_event_type'])
-    if (type === 'system' && payloadString(payload, ['subtype']) === 'compact_boundary') {
+    if (
+      (type === 'system' && payloadString(payload, ['subtype']) === 'compact_boundary') ||
+      (event.type === 'agent.compaction.completed' && event.status === 'completed')
+    ) {
       last = null
       messageID = ''
       return { kind: 'tokens', total, last, modelContextWindow: window, updatedAt: event.created_at, seq: event.seq }

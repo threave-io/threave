@@ -211,6 +211,12 @@ func (s *Service) MarkFinished(ctx context.Context, sessionID, scheduleID, occur
 	s.emit(ctx, sessionID, "schedule.occurrence."+status, scheduleID, occurrenceID)
 }
 
+// PublishOccurrenceStatus announces an occurrence transition already committed
+// by a session action.
+func (s *Service) PublishOccurrenceStatus(ctx context.Context, sessionID, scheduleID, occurrenceID, status string) {
+	s.emit(ctx, sessionID, "schedule.occurrence."+status, scheduleID, occurrenceID)
+}
+
 func (s *Service) prepare(input Input) (Input, json.RawMessage, *time.Time, error) {
 	input.Name = strings.TrimSpace(input.Name)
 	input.Prompt = strings.TrimSpace(input.Prompt)

@@ -37,6 +37,7 @@ import (
 	"github.com/threave-io/threave/internal/scheduler"
 	runcontrol "github.com/threave-io/threave/internal/session"
 	"github.com/threave-io/threave/internal/store"
+	"github.com/threave-io/threave/internal/telegram"
 	"github.com/threave-io/threave/internal/webassets"
 )
 
@@ -215,7 +216,11 @@ func main() {
 	if err != nil {
 		log.Printf("resolve threave executable failed: %v", err)
 	}
-	handler := httpapi.NewRouter(httpapi.Dependencies{Store: dbStore, Events: eventService, Agents: agentRegistry, Runs: runManager, Notifications: notificationService, Workdir: cfg.workspace, WorkspaceRoots: cfg.workspaceRoots, StaticAssets: frontendAssets, AgentAPIURL: listeningURL("127.0.0.1", cfg.port), Executable: executable, Hosting: hostingManager, HostStore: dbStore, Schedules: scheduleService, Maintenance: maintenanceService, MaxLineageDepth: cfg.maxLineageDepth, MaxActiveChildren: cfg.maxActiveChildren})
+	telegramService := telegram.New(ctx, dbStore, eventService, runManager)
+	handler := httpapi.NewRouter(httpapi.Dependencies{Telegram: telegramService, Store: dbStore, Events: eventService, Agents: agentRegistry, Runs: runManager, Notifications: notificationService, Workdir: cfg.workspace, WorkspaceRoots: cfg.workspaceRoots, StaticAssets: frontendAssets, AgentAPIURL: listeningURL("127.0.0.1", cfg.port), Executable: executable, Hosting: hostingManager, HostStore: dbStore, Schedules: scheduleService, Maintenance: maintenanceService, MaxLineageDepth: cfg.maxLineageDepth, MaxActiveChildren: cfg.maxActiveChildren})
+	if err := telegramService.Start(); err != nil {
+		log.Printf("Telegram startup failed: %v", err)
+	}
 	if err := scheduleService.Start(ctx); err != nil {
 		log.Fatalf("schedule service startup failed: %v", err)
 	}

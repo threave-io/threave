@@ -117,6 +117,8 @@ export type Session = {
   updated_at: string
   completed_at: string | null
   archived_at: string | null
+  muted?: boolean
+  mute_seq?: number
   pinned_at?: string | null
 }
 
@@ -686,10 +688,13 @@ type CreateSessionResponse = {
   session_id: string
 }
 
+export type SessionContextAction = 'clear' | 'compact'
+
 export type SubmitMessageResponse = {
   session_id: string
   status: SessionStatus
-  accepted_as?: 'run' | 'queued' | 'steered'
+  accepted_as?: 'run' | 'queued' | 'steered' | 'action'
+  action?: SessionContextAction
   queued_message?: QueuedMessage
 }
 
@@ -1031,6 +1036,13 @@ export async function updateSessionAgentOptions(sessionID: string, agentOptions:
   })
 }
 
+export function updateSessionMute(sessionID: string, muted: boolean) {
+  return requestJSON<Session>(`/api/sessions/${encodeURIComponent(sessionID)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ muted }),
+  })
+}
+
 export async function updateSessionPin(sessionID: string, pinned: boolean) {
   return requestJSON<Session>(`/api/sessions/${encodeURIComponent(sessionID)}`, {
     method: 'PATCH',
@@ -1202,6 +1214,7 @@ export async function submitMessage(
   }
 
   return requestJSON<SubmitMessageResponse>(`/api/sessions/${encodeURIComponent(sessionID)}/messages`, {
+    headers: { 'X-Threave-Client': 'web' },
     method: 'POST',
     body: JSON.stringify(body),
   })
@@ -1753,4 +1766,22 @@ export async function markNotificationSeen(sessionID: string, seq: number) {
     method: 'POST',
     body: JSON.stringify({ session_id: sessionID, seq }),
   })
+}
+
+export type TelegramStatus = {
+  mode?: 'off' | 'replies' | 'conversation'
+  state: 'disconnected' | 'pairing' | 'matched' | 'connected' | 'paused' | 'expired' | 'failed'
+  username?: string
+  sender_id?: number
+  code?: string
+  expires?: number
+  error?: string
+  uncertain?: number
+  last_poll?: number
+}
+
+export function sessionTelegram(sessionID: string, action?: string, name?: string) {
+  return requestJSON<TelegramStatus>(`/api/sessions/${encodeURIComponent(sessionID)}/telegram`, action ? {
+    method: 'POST', headers: { 'X-Threave-Telegram': 'settings' }, body: JSON.stringify({ action, name }),
+  } : {})
 }

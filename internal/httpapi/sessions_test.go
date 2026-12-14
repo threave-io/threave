@@ -4071,3 +4071,32 @@ func runGit(t *testing.T, dir string, args ...string) {
 		t.Fatalf("git %s failed: %v\n%s", strings.Join(args, " "), err, string(output))
 	}
 }
+
+func TestMuteSessionAcrossClients(t *testing.T) {
+	ctx := context.Background()
+	db, stream, _, handler := newIntegrationAPI(t, ctx, fake.New())
+	target := createIntegrationSession(t, ctx, db)
+	other := createIntegrationSession(t, ctx, db)
+	ch, stop := stream.Subscribe(target.ID)
+	defer stop()
+	for _, muted := range []bool{true, false} {
+		rec := patchJSON(handler, "/api/sessions/"+target.ID, fmt.Sprintf(`{"muted":%t}`, muted))
+		if rec.Code != 200 {
+			t.Fatal(rec.Body.String())
+		}
+		var response sessionResponse
+		decodeJSON(t, rec, &response)
+		select {
+		case event := <-ch:
+			persisted, err := db.GetSession(ctx, target.ID)
+			if err != nil || event.Type != "session.mute.updated" || response.Muted != muted || persisted.Muted != muted || response.MuteSeq != event.Seq || persisted.MuteSeq != event.Seq {
+				t.Fatalf("mute event %v, response %v, stored %v, err %v", event, response, persisted, err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("missing live mute event")
+		}
+	}
+	if s, err := db.GetSession(ctx, other.ID); err != nil || s.Muted || s.MuteSeq != 0 {
+		t.Fatal("mute leaked to other session")
+	}
+}

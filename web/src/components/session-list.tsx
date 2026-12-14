@@ -1,5 +1,5 @@
 import * as ContextMenu from '@radix-ui/react-context-menu'
-import { Archive, BookOpen, ChevronDown, ChevronRight, FolderInput, GitBranch, LayoutDashboard, MessageSquare, Pin, Plus, RotateCcw, Search } from 'lucide-react'
+import { Archive, Bell, BellOff, BookOpen, ChevronDown, ChevronRight, FolderInput, GitBranch, LayoutDashboard, MessageSquare, Pin, Plus, RotateCcw, Search } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useSessionGroupPreference } from '@/hooks/use-session-group-preference'
 import { agentLabels, type Session } from '@/lib/api'
@@ -17,6 +17,8 @@ type Props = {
   lastSeenSeqBySession?: Record<string, number>
   loading?: boolean
   onSelect: (sessionID: string) => void
+  mutingSessionIDs?: ReadonlySet<string>
+  onMuteChange?: (sessionID: string, muted: boolean) => void
   pinningSessionIDs?: ReadonlySet<string>
   onPinChange?: (sessionID: string, pinned: boolean) => void
   creatingChildSessionIDs?: ReadonlySet<string>
@@ -43,6 +45,8 @@ export function SessionList({
   lastSeenSeqBySession = {},
   loading = false,
   onSelect,
+  mutingSessionIDs = new Set(),
+  onMuteChange,
   pinningSessionIDs = new Set(),
   onPinChange,
   creatingChildSessionIDs = new Set(),
@@ -156,6 +160,8 @@ export function SessionList({
                 selected={selectedSessionID === session.id}
                 hasError={errorSessionIDs.has(session.id)}
                 attention={sessionAttention(session, lastSeenSeqBySession)}
+                mutePending={mutingSessionIDs.has(session.id)}
+                onMuteChange={onMuteChange ? () => onMuteChange(session.id, !session.muted) : undefined}
                 pinPending={pinningSessionIDs.has(session.id)}
                 childCreatePending={creatingChildSessionIDs.has(session.id)}
                 archivePending={archivingSessionID === session.id}
@@ -183,6 +189,8 @@ function SessionRow({
   selected,
   hasError,
   attention,
+  mutePending,
+  onMuteChange,
   pinPending,
   childCreatePending,
   archivePending,
@@ -201,6 +209,8 @@ function SessionRow({
   selected: boolean
   hasError: boolean
   attention: ReturnType<typeof sessionAttention>
+  mutePending: boolean
+  onMuteChange?: () => void
   pinPending: boolean
   childCreatePending: boolean
   archivePending: boolean
@@ -268,6 +278,9 @@ function SessionRow({
           >
             {title}
           </span>
+          {session.muted && <span title="Session muted" aria-label="Session muted" role="img">
+            <BellOff className="size-3.5 text-muted-foreground" aria-hidden="true" />
+          </span>}
           <Badge
             aria-hidden="true"
             variant="outline"
@@ -303,7 +316,7 @@ function SessionRow({
     </div>
   )
 
-  if (!onCreateChild && !onMove && !onArchive && !onPinChange) return row
+  if (!onCreateChild && !onMove && !onArchive && !onPinChange && !onMuteChange) return row
 
   return (
     <ContextMenu.Root>
@@ -329,6 +342,14 @@ function SessionRow({
             <FolderInput className="size-4 text-muted-foreground" aria-hidden="true" />
             Move under parent…
           </ContextMenu.Item>
+          {onMuteChange && !archived ? (
+            <ContextMenu.Item disabled={mutePending} onSelect={onMuteChange} className={contextMenuItemClass}>
+              {session.muted
+                ? <Bell className="size-4 text-muted-foreground" aria-hidden="true" />
+                : <BellOff className="size-4 text-muted-foreground" aria-hidden="true" />}
+              {session.muted ? 'Unmute session' : 'Mute session'}
+            </ContextMenu.Item>
+          ) : null}
           {onPinChange && !archived ? (
             <ContextMenu.Item
               disabled={pinPending}

@@ -1429,6 +1429,18 @@ test('Claude merges snapshots, ignores subagents, and allows context to shrink a
   expect(latestTokenUsage(history)).toMatchObject({ last: { totalTokens: 10_002 }, total: { totalTokens: 110_072 } })
 })
 
+test('Codex context usage resets only after a successful compaction', () => {
+  const usage = event(1, 'provider.codex.event', { provider_event_type: 'thread/tokenUsage/updated', raw: tokenUsageRaw(90_000, 10) })
+  const accepted = event(2, 'session.action.completed', { action: 'compact', status: 'running' })
+  const finished = event(3, 'agent.compaction.completed', { provider: 'codex' })
+  expect(latestTokenUsage([usage, accepted])?.last?.totalTokens).toBe(90_000)
+  expect(latestTokenUsage([usage, accepted, { ...finished, status: 'failed' }])?.last?.totalTokens).toBe(90_000)
+  expect(latestTokenUsage([usage, accepted, { ...finished, status: 'completed' }])).toMatchObject({
+    last: null,
+    total: { totalTokens: 90_000 },
+  })
+})
+
 test('Claude context usage resets on clear and waits for fresh usage after compaction', () => {
   const history = [event(1, 'agent.status.started', { provider: 'claude', provider_event_type: 'message_start', model: 'sonnet', message_id: 'one', usage: { input_tokens: 50_000, output_tokens: 10 } })]
   const compacted = [...history, event(2, 'provider.claude.event', { provider: 'claude', provider_event_type: 'system', subtype: 'compact_boundary' })]

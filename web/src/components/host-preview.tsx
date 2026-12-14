@@ -1,15 +1,15 @@
+import { SettingsAction, SettingsActions, CopyableDetailBox, SettingsInfo, SettingsPanel, SettingsToolbar } from './settings-ui'
 import {
   AlertCircle,
   CheckCircle2,
   ExternalLink,
-  FileWarning,
+  ChevronDown,
   Loader2,
   Play,
   RefreshCw,
   RotateCw,
   Server,
   Square,
-  Terminal,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -51,8 +51,10 @@ export function HostPreview({
   const [logsReady, setLogsReady] = useState(false)
   const [logsTruncated, setLogsTruncated] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
+  const [validated, setValidated] = useState(false)
   const [action, setAction] = useState<HostAction | null>(null)
   const [serviceFilter, setServiceFilter] = useState('all')
+  const [logsOpen, setLogsOpen] = useState(!embedded)
   const [following, setFollowing] = useState(true)
   const [streamState, setStreamState] = useState<StreamState>('closed')
   const logViewportRef = useRef<HTMLDivElement | null>(null)
@@ -109,6 +111,7 @@ export function HostPreview({
 
   useEffect(() => {
     setStatus(null)
+    setValidated(false)
     setLogs([])
     setLogsTruncated(false)
     setLogsReady(false)
@@ -185,10 +188,10 @@ export function HostPreview({
   )
 
   useEffect(() => {
-    if (!following) return
+    if (!following || !logsOpen) return
     const viewport = logViewportRef.current
     if (viewport) viewport.scrollTop = viewport.scrollHeight
-  }, [following, visibleLogs])
+  }, [following, logsOpen, visibleLogs])
 
   async function runAction(nextAction: HostAction) {
     if (!sessionID) return
@@ -199,11 +202,15 @@ export function HostPreview({
       restart: restartHost,
       check: checkHost,
     }[nextAction]
+    setValidated(false)
     setAction(nextAction)
     setErrorMessage('')
     try {
       const next = await actionFn(sessionID)
-      if (activeSessionIDRef.current === sessionID) setStatus(next)
+      if (activeSessionIDRef.current === sessionID) {
+        setStatus(next)
+        setValidated(nextAction === 'validate' && next.config.valid)
+      }
       if (nextAction === 'start' || nextAction === 'restart') setFollowing(true)
     } catch (error) {
       setErrorMessage(messageFromUnknown(error))
@@ -231,28 +238,53 @@ export function HostPreview({
 
   return (
     <div className={cn(!embedded && 'host-preview-body px-3 pb-3', 'flex h-full min-h-0 flex-col overflow-y-auto')}>
-      <div className={cn('flex min-h-0 w-full flex-1 flex-col gap-3', embedded && 'p-4')}>
-        <section className={cn('shrink-0', !embedded && 'rounded-lg border border-border/80 bg-background/72 p-4 shadow-sm')} aria-labelledby="host-preview-heading">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <Server className="size-5 text-primary" aria-hidden="true" />
-                <h2 id="host-preview-heading" className="text-base font-semibold">Hosted preview</h2>
-                {status ? <StateBadge state={status.runtime.status} /> : null}
-              </div>
-              <p className="mt-1 truncate text-xs text-muted-foreground" title={session.workspace_path}>
-                {session.workspace_path}
-              </p>
+      <SettingsPanel className={embedded ? undefined : 'px-0 pt-0'}>
+        <section aria-label="Hosting" className={cn(!embedded && 'rounded-lg border border-border/80 bg-background/72 p-4 shadow-sm')}>
+          <SettingsToolbar>
+            <div className="flex items-center gap-1">
+              {!embedded && <h2 className="text-base font-semibold">Hosted preview</h2>}
+              {runtime && <StateBadge state={runtime.status} />}
+              {action && <Loader2 aria-label={action} className="size-4 animate-spin" />}
+              <SettingsInfo label="Host recipe">
+                <p>Add the recipe to this workspace, then select Validate.</p>
+                <code className="block select-all text-xs">{config?.path || '.threave/host.yaml'}</code>
+                <p className="text-xs text-muted-foreground">{session.workspace_path}</p>
+              </SettingsInfo>
             </div>
-            {runtime?.url && runtime.status === 'running' ? (
-              <Button asChild size="sm">
-                <a href={runtime.url} target="_blank" rel="noreferrer">
-                  <ExternalLink aria-hidden="true" />
-                  Open preview
-                </a>
-              </Button>
-            ) : null}
-          </div>
+            {status && (
+              <div className="flex flex-wrap items-center gap-2">
+                {runtime?.url && runtime.status === 'running' && (
+                  <Button asChild size="sm">
+                    <a href={runtime.url} target="_blank" rel="noreferrer">
+                      <ExternalLink aria-hidden="true" />Open preview
+                    </a>
+                  </Button>
+                )}
+                {!active && (
+                  <ActionButton action="validate" currentAction={action} variant="outline" onClick={runAction}>
+                    <CheckCircle2 />Validate
+                  </ActionButton>
+                )}
+                {active ? (
+                  <ActionButton action="stop" currentAction={action} disabled={stopDisabled} variant="outline" onClick={runAction}>
+                    <Square />Stop
+                  </ActionButton>
+                ) : (
+                  <ActionButton action="start" currentAction={action} disabled={startDisabled} onClick={runAction}>
+                    <Play />Start
+                  </ActionButton>
+                )}
+                {(active || !restartDisabled) && (
+                  <SettingsActions name="preview">
+                    {active && <SettingsAction disabled={!!action} onSelect={() => void runAction('validate')}><CheckCircle2 />Validate</SettingsAction>}
+                    <SettingsAction disabled={!!action || restartDisabled} onSelect={() => void runAction('restart')}><RotateCw />Restart</SettingsAction>
+                    {runtime?.status === 'running' && <SettingsAction disabled={!!action} onSelect={() => void runAction('check')}><RefreshCw />Check</SettingsAction>}
+                  </SettingsActions>
+                )}
+              </div>
+            )}
+          </SettingsToolbar>
+
 
           {loading && !status ? (
             <div className="flex min-h-32 items-center justify-center gap-2 text-sm text-muted-foreground">
@@ -276,28 +308,9 @@ export function HostPreview({
           {status ? (
             <>
               <ConfigNotice status={status} />
-              <div className="mt-4 flex flex-wrap items-center gap-2">
-                <ActionButton action="validate" currentAction={action} variant="outline" onClick={runAction}>
-                  <CheckCircle2 aria-hidden="true" />
-                  Validate
-                </ActionButton>
-                <ActionButton action="start" currentAction={action} disabled={startDisabled} onClick={runAction}>
-                  <Play aria-hidden="true" />
-                  Start
-                </ActionButton>
-                <ActionButton action="stop" currentAction={action} disabled={stopDisabled} variant="destructive" onClick={runAction}>
-                  <Square aria-hidden="true" />
-                  Stop
-                </ActionButton>
-                <ActionButton action="restart" currentAction={action} disabled={restartDisabled} variant="outline" onClick={runAction}>
-                  <RotateCw aria-hidden="true" />
-                  Restart
-                </ActionButton>
-                <ActionButton action="check" currentAction={action} disabled={runtime?.status !== 'running'} variant="outline" onClick={runAction}>
-                  <RefreshCw aria-hidden="true" />
-                  Check
-                </ActionButton>
-              </div>
+              {validated && status.config.valid && !status.config.stale && (
+                <p role="status" className="mt-2 text-xs text-muted-foreground">Recipe validated</p>
+              )}
               {archived ? <p className="mt-2 text-xs text-muted-foreground">Restore this session before starting its preview.</p> : null}
             </>
           ) : null}
@@ -311,16 +324,19 @@ export function HostPreview({
         ) : null}
 
         {status ? (
-          <section className="flex min-h-80 flex-1 flex-col overflow-hidden rounded-lg border border-border/80 bg-background/72 shadow-sm" aria-labelledby="host-logs-heading">
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 px-3 py-2.5">
+          <section className="overflow-hidden rounded-lg border border-border/80 bg-background/72" aria-labelledby="host-logs-heading">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
               <div className="flex items-center gap-2">
-                <Terminal className="size-4 text-muted-foreground" aria-hidden="true" />
-                <h3 id="host-logs-heading" className="text-sm font-semibold">Service logs</h3>
+                <h3 id="host-logs-heading">
+                  <button type="button" className="flex min-h-8 items-center gap-2 text-sm font-medium" aria-expanded={logsOpen} aria-controls="host-logs" onClick={() => setLogsOpen(!logsOpen)}>
+                    <ChevronDown className={cn('size-4', !logsOpen && '-rotate-90')} />Service logs
+                  </button>
+                </h3>
                 <Badge variant={streamState === 'open' ? 'success' : streamState === 'reconnecting' ? 'warning' : 'outline'} className="min-h-5 px-1.5 py-0 text-[10px]">
                   {streamState === 'open' ? 'live' : streamState === 'reconnecting' ? 'reconnecting' : streamState}
                 </Badge>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              {logsOpen && <div className="flex flex-wrap items-center gap-2">
                 <label className="sr-only" htmlFor="host-log-service">Filter logs by service</label>
                 <select
                   id="host-log-service"
@@ -334,8 +350,9 @@ export function HostPreview({
                 <Button size="sm" variant={following ? 'secondary' : 'outline'} aria-pressed={following} onClick={() => setFollowing((value) => !value)}>
                   {following ? 'Following' : 'Follow logs'}
                 </Button>
-              </div>
+              </div>}
             </div>
+            <div id="host-logs" className={logsOpen ? "flex h-80 flex-col border-t border-border/70" : "hidden"}>
             {logsTruncated ? (
               <p className="shrink-0 border-b border-[hsl(var(--warning)/0.24)] bg-[hsl(var(--warning)/0.08)] px-3 py-1.5 text-xs text-[hsl(var(--warning))]">
                 Older output has rolled out of the retained log buffer.
@@ -354,9 +371,10 @@ export function HostPreview({
                 <p className="font-sans text-xs text-muted-foreground">No retained output{serviceFilter === 'all' ? '' : ` for ${serviceFilter}`}.</p>
               ) : visibleLogs.map((chunk) => <LogChunk key={chunk.seq} chunk={chunk} />)}
             </div>
+            </div>
           </section>
         ) : null}
-      </div>
+      </SettingsPanel>
     </div>
   )
 }
@@ -364,19 +382,7 @@ export function HostPreview({
 function ConfigNotice({ status }: { status: HostStatus }) {
   const config = status.config
   if (!config.present) {
-    return (
-      <div className="mt-4 rounded-lg border border-dashed border-border bg-muted/40 p-3">
-        <div className="flex items-start gap-2">
-          <FileWarning className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <div>
-            <p className="text-sm font-medium">No host recipe found</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Add <code className="rounded bg-muted px-1 py-0.5">{config.path || '.threave/host.yaml'}</code> to this workspace, then validate it here.
-            </p>
-          </div>
-        </div>
-      </div>
-    )
+    return <p className="mt-4 text-sm text-muted-foreground">No host recipe found</p>
   }
   if (!config.valid) {
     return (
@@ -403,29 +409,18 @@ function ConfigNotice({ status }: { status: HostStatus }) {
       </div>
     )
   }
-  return (
-    <div className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
-      <CheckCircle2 className="size-4 text-[hsl(var(--success))]" aria-hidden="true" />
-      <span><code>{config.path}</code> is valid{config.name ? ` · ${config.name}` : ''}.</span>
-    </div>
-  )
+  return null
 }
 
 function RuntimePanel({ status }: { status: HostStatus }) {
   const runtime = status.runtime
   return (
-    <section className="rounded-lg border border-border/80 bg-background/72 p-4 shadow-sm" aria-labelledby="host-runtime-heading">
-      <div className="flex items-center justify-between gap-2">
-        <h3 id="host-runtime-heading" className="text-sm font-semibold">Runtime</h3>
-        <StateBadge state={runtime.status} />
-      </div>
+    <section className="min-w-0 bg-background/72" aria-labelledby="host-runtime-heading">
+      <h3 id="host-runtime-heading" className="sr-only">Runtime</h3>
+      <CopyableDetailBox label="Preview URL" value={runtime.url || ''} copyLabel="Copy preview URL" />
       <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
-        <dt className="text-muted-foreground">URL</dt>
-        <dd className="truncate font-mono" title={runtime.url}>{runtime.url || 'Not published'}</dd>
-        <dt className="text-muted-foreground">Started</dt>
-        <dd>{formatTimestamp(runtime.started_at)}</dd>
-        <dt className="text-muted-foreground">Stopped</dt>
-        <dd>{formatTimestamp(runtime.stopped_at)}</dd>
+        {runtime.started_at && <><dt className="text-muted-foreground">Started</dt><dd>{formatTimestamp(runtime.started_at)}</dd></>}
+        {runtime.stopped_at && <><dt className="text-muted-foreground">Stopped</dt><dd>{formatTimestamp(runtime.stopped_at)}</dd></>}
       </dl>
       {runtime.error ? <p role="alert" className="mt-3 rounded-md bg-destructive/10 px-2 py-1.5 text-xs text-destructive">{runtime.error}</p> : null}
     </section>
@@ -434,7 +429,7 @@ function RuntimePanel({ status }: { status: HostStatus }) {
 
 function ServicesPanel({ status }: { status: HostStatus }) {
   return (
-    <section className="rounded-lg border border-border/80 bg-background/72 p-4 shadow-sm" aria-labelledby="host-services-heading">
+    <section className="bg-background/72" aria-labelledby="host-services-heading">
       <div className="flex items-center justify-between gap-2">
         <h3 id="host-services-heading" className="text-sm font-semibold">Services</h3>
         <span className="text-xs text-muted-foreground">{(status.services ?? []).length}</span>
@@ -442,9 +437,9 @@ function ServicesPanel({ status }: { status: HostStatus }) {
       {(status.services ?? []).length === 0 ? (
         <p className="mt-3 text-xs text-muted-foreground">No services have been loaded.</p>
       ) : (
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        <div className="mt-2 divide-y divide-border/70">
           {(status.services ?? []).map((service) => (
-            <article key={service.name} className="rounded-lg border border-border/70 bg-background/50 p-3">
+            <article key={service.name} className="py-2">
               <div className="flex items-center justify-between gap-2">
                 <strong className="truncate text-sm">{service.name}</strong>
                 <ServiceStateBadge state={service.status} />

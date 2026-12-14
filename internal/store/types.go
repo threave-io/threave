@@ -53,6 +53,8 @@ const (
 )
 
 type Session struct {
+	Muted                    bool
+	MuteSeq                  int64
 	ID                       string
 	ParentSessionID          string
 	SpawnedByRunID           string
@@ -384,15 +386,19 @@ type ListSessionsParams struct {
 }
 
 type AppendEventParams struct {
-	SessionID string
-	Seq       int64
-	Type      string
-	Role      string
-	Status    EventStatus
-	Payload   json.RawMessage
+	SessionID     string
+	Seq           int64
+	Type          string
+	Role          string
+	Status        EventStatus
+	Payload       json.RawMessage
+	SessionAction *SessionActionMutation
 }
 
 type EnqueueMessageParams struct {
+	Web                bool
+	TelegramBinding    string
+	TelegramUpdate     int64
 	ClientSubmissionID string
 	SessionID          string
 	Content            string

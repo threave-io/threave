@@ -106,7 +106,7 @@ export function RunHealthRail({
     if (contentMode === 'blocks') setBlocksMounted(true)
   }, [contentMode])
   const latestEvent = events.at(-1)
-  const tokenUsage = latestTokenUsage(events)
+  const tokenUsage = latestTokenUsage(activityEvents)
   const providerCumulativeTokenCount = tokenUsage?.kind === 'context' ? 0 : (tokenUsage?.total.totalTokens ?? 0)
   const cumulativeTokenCount = Math.max(
     session?.token_count ?? 0,

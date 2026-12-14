@@ -52,12 +52,12 @@ test('creates a guided daily schedule', async () => {
   })))
 })
 
-test('renders the empty state as a regular card', async () => {
-  render(<SessionSchedules session={session} />)
-
-  const emptyState = (await screen.findByText('No scheduled tasks')).closest('div')
-  expect(emptyState).toHaveClass('border', 'border-border/80', 'bg-background/72', 'shadow-sm')
-  expect(emptyState).not.toHaveClass('border-dashed')
-  expect(emptyState?.parentElement).toHaveClass('w-full', 'flex-1')
-  expect(emptyState?.parentElement).not.toHaveClass('max-w-5xl')
+test('embedded list keeps the action and moves help out of the empty state', async () => {
+  const user = userEvent.setup()
+  render(<SessionSchedules session={session} embedded />)
+  const emptyState = await screen.findByText('No scheduled tasks')
+  expect(emptyState.parentElement).toHaveClass('w-full')
+  expect(screen.queryByRole('heading', { name: 'Scheduled tasks' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Scheduled tasks help' }))
+  expect(screen.getByRole('dialog')).toBeVisible()
 })

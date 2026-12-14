@@ -164,7 +164,9 @@ func (s *Store) GetSession(ctx context.Context, id string) (Session, error) {
 		`SELECT id, title, agent_type, status, provider_session_id, workspace_path, agent_options_json,
 		        durable_event_count, last_durable_event_seq, materialized_tool_count, materialized_token_count,
 		        pending_input_count, pending_permission_count,
-		        COALESCE((SELECT seq FROM notification_attention WHERE notification_attention.session_id = sessions.id), 0) AS notification_attention_seq,
+		        COALESCE((SELECT muted FROM session_mutes WHERE session_id = sessions.id), 0),
+                COALESCE((SELECT seq FROM session_mutes WHERE session_id = sessions.id), 0),
+                COALESCE((SELECT seq FROM notification_attention WHERE notification_attention.session_id = sessions.id), 0) AS notification_attention_seq,
 		        created_at, updated_at, last_activity_at, completed_at, archived_at, pinned_at,
 		        parent_session_id, spawned_by_run_id, lineage_depth,
 		        (SELECT COUNT(*) FROM sessions children WHERE children.parent_session_id = sessions.id AND children.archived_at IS NULL) AS child_count
@@ -190,7 +192,9 @@ func (s *Store) ListSessions(ctx context.Context, params ListSessionsParams) ([]
 	query := `SELECT id, title, agent_type, status, provider_session_id, workspace_path, agent_options_json,
 		        durable_event_count, last_durable_event_seq, materialized_tool_count, materialized_token_count,
 		        pending_input_count, pending_permission_count,
-		        COALESCE((SELECT seq FROM notification_attention WHERE notification_attention.session_id = sessions.id), 0) AS notification_attention_seq,
+		        COALESCE((SELECT muted FROM session_mutes WHERE session_id = sessions.id), 0),
+                COALESCE((SELECT seq FROM session_mutes WHERE session_id = sessions.id), 0),
+                COALESCE((SELECT seq FROM notification_attention WHERE notification_attention.session_id = sessions.id), 0) AS notification_attention_seq,
 		        created_at, updated_at, last_activity_at, completed_at, archived_at, pinned_at,
 		        parent_session_id, spawned_by_run_id, lineage_depth,
 		        (SELECT COUNT(*) FROM sessions children WHERE children.parent_session_id = sessions.id AND children.archived_at IS NULL) AS child_count
@@ -822,6 +826,24 @@ func (s *Store) AppendEvent(ctx context.Context, params AppendEventParams) (Even
 			return Event{}, err
 		}
 	}
+	if event.Type == "session.mute.updated" {
+		var change struct {
+			Muted *bool `json:"muted"`
+		}
+		if json.Unmarshal(event.Payload, &change) != nil || change.Muted == nil {
+			return Event{}, fmt.Errorf("%w: missing mute state", ErrInvalidArgument)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO session_mutes(session_id,muted,seq) VALUES(?,?,?)
+ ON CONFLICT(session_id) DO UPDATE SET muted=excluded.muted,seq=excluded.seq`, event.SessionID, *change.Muted, event.Seq); err != nil {
+			return Event{}, fmt.Errorf("save session mute: %w", err)
+		}
+	}
+	if params.SessionAction != nil {
+		if err := applySessionAction(ctx, tx, event, *params.SessionAction); err != nil {
+			return Event{}, fmt.Errorf("apply session action: %w", err)
+		}
+	}
+
 	if err := updateSessionEventSummary(ctx, tx, event, sessionTotalTokens); err != nil {
 		return Event{}, err
 	}
@@ -1065,7 +1087,7 @@ func (s *Store) EnqueueMessage(ctx context.Context, params EnqueueMessageParams)
 		var pendingCount int
 		if err := tx.QueryRowContext(
 			ctx,
-			`SELECT COUNT(*) FROM queued_messages WHERE session_id = ? AND status = ? AND source_kind = 'manual'`,
+			`SELECT COUNT(*) FROM queued_messages WHERE session_id = ? AND status = ? AND source_kind IN ('manual','telegram')`,
 			sessionID,
 			string(QueuedMessageStatusPending),
 		).Scan(&pendingCount); err != nil {
@@ -1104,6 +1126,13 @@ func (s *Store) EnqueueMessage(ctx context.Context, params EnqueueMessageParams)
 		UpdatedAt:    now,
 	}
 
+	if params.TelegramBinding != "" {
+		if err := advanceUpdate(ctx, tx, params.TelegramBinding, params.TelegramUpdate); err != nil {
+			return QueuedMessage{}, err
+		}
+		queued.SourceKind = "telegram"
+		queued.SourceID = params.TelegramBinding
+	}
 	if _, err := tx.ExecContext(
 		ctx,
 		`INSERT INTO queued_messages (id, session_id, seq, status, content, agent_options_json, skills_json, source_kind, source_id, created_at, updated_at)
@@ -1122,6 +1151,13 @@ func (s *Store) EnqueueMessage(ctx context.Context, params EnqueueMessageParams)
 	); err != nil {
 		return QueuedMessage{}, fmt.Errorf("insert queued message: %w", err)
 	}
+	if params.Web && queued.SourceKind == "manual" {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO telegram_web_queue(queue_id,binding_id,mode)
+ SELECT ?,binding_id,mode FROM telegram_bindings JOIN telegram_mirroring USING(binding_id)
+ WHERE session_id=? AND mode!='off' AND json_extract(config,'$.state')='connected'`, queued.ID, sessionID); err != nil {
+			return QueuedMessage{}, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return QueuedMessage{}, fmt.Errorf("commit enqueue message: %w", err)
 	}
@@ -1139,7 +1175,7 @@ func (s *Store) ListQueuedMessages(ctx context.Context, sessionID string) ([]Que
 		ctx,
 		`SELECT id, session_id, seq, status, content, agent_options_json, skills_json, source_kind, source_id, created_at, updated_at
 		 FROM queued_messages
-		 WHERE session_id = ? AND status = ? AND source_kind = 'manual'
+		 WHERE session_id = ? AND status = ? AND source_kind IN ('manual','telegram')
 		 ORDER BY seq ASC`,
 		sessionID,
 		string(QueuedMessageStatusPending),
@@ -1185,7 +1221,7 @@ func (s *Store) ClaimNextQueuedMessage(ctx context.Context, sessionID string) (Q
 		`SELECT id, session_id, seq, status, content, agent_options_json, skills_json, source_kind, source_id, created_at, updated_at
 		 FROM queued_messages
 		 WHERE session_id = ? AND status = ?
-		 ORDER BY CASE source_kind WHEN 'manual' THEN 0 ELSE 1 END, seq ASC
+		 ORDER BY CASE WHEN source_kind IN ('manual','telegram') THEN 0 ELSE 1 END, seq ASC
 		 LIMIT 1`,
 		sessionID,
 		string(QueuedMessageStatusPending),
@@ -1800,7 +1836,7 @@ func scanSession(row rowScanner) (Session, error) {
 		&tokenCount,
 		&pendingInputCount,
 		&pendingPermissionCount,
-		&notificationAttentionSeq,
+		&session.Muted, &session.MuteSeq, &notificationAttentionSeq,
 		&createdAt,
 		&updatedAt,
 		&lastActivityAt,

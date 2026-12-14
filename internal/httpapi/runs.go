@@ -251,6 +251,14 @@ func (api API) createRunHandler(w http.ResponseWriter, r *http.Request) {
 		api.replayRunSubmission(w, r, persistence, originalRequest, submission, session)
 		return
 	}
+	defer api.lockSessionStart(session.ID)()
+	session, err = api.store.GetSession(r.Context(), session.ID)
+	if err != nil || session.ArchivedAt != nil || session.Status == store.SessionStatusRunning {
+		_ = persistence.UpdateRunSubmission(context.Background(), submission.RunID, "failed", "session unavailable")
+		writeError(w, http.StatusConflict, "session unavailable")
+		return
+	}
+
 	if session.ParentSessionID != "" {
 		payload := map[string]any{"parent_session_id": session.ParentSessionID, "child_session_id": session.ID,
 			"child_run_id": submission.RunID, "agent_type": session.AgentType, "workspace_path": session.WorkspacePath}

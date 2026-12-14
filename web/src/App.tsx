@@ -44,9 +44,11 @@ import {
   restoreSession,
   sessionActivityStreamURL,
   submitMessage,
+  type SessionContextAction,
   updateSessionAgentOptions,
   updateSessionParent,
   updateSessionPin,
+  updateSessionMute,
   updateSessionRuntimeAgentOptions,
   updateSessionTitle,
   updateSessionWorkspace,
@@ -153,7 +155,6 @@ type PaneWidths = {
   left: number
   right: number
 }
-type SessionContextAction = 'clear' | 'compact'
 type AppView = SessionRouteView
 type PendingSessionAction = {
   action: SessionContextAction
@@ -215,6 +216,7 @@ function App() {
   const [showDebugEvents, setShowDebugEvents] = useState(false)
   const [archivingSessionID, setArchivingSessionID] = useState<string | null>(null)
   const [creatingChildSessionIDs, setCreatingChildSessionIDs] = useState<ReadonlySet<string>>(() => new Set())
+  const [mutingSessionIDs, setMutingSessionIDs] = useState<ReadonlySet<string>>(() => new Set())
   const [pinningSessionIDs, setPinningSessionIDs] = useState<ReadonlySet<string>>(() => new Set())
   const [confirmArchiveSessionID, setConfirmArchiveSessionID] = useState<string | null>(null)
   const [confirmSessionAction, setConfirmSessionAction] = useState<PendingSessionAction | null>(null)
@@ -423,8 +425,11 @@ function App() {
   }, [])
 
   const applySession = useCallback((session: Session) => {
-    void writePersistentCachedSession(session)
     setSessions((current) => {
+      const existing = current.find((item) => item.id === session.id)
+      if (latestSessionSeq(existing ?? null) > latestSessionSeq(session)) return current
+      const updated = preserveSessionActivity(session, existing)
+      void writePersistentCachedSession(updated)
       let next: Session[]
       if (
         session.archived_at &&
@@ -433,7 +438,7 @@ function App() {
       ) {
         next = current.filter((item) => item.id !== session.id)
       } else {
-        next = sortSessions([preserveSessionActivity(session, current.find((item) => item.id === session.id)), ...current.filter((item) => item.id !== session.id)])
+        next = sortSessions([updated, ...current.filter((item) => item.id !== session.id)])
       }
       sessionsRef.current = next
       return next
@@ -836,7 +841,7 @@ function App() {
       if (selected) selectedEventsRef.current = appendEvent(selectedEventsRef.current, event)
       if (selected && document.visibilityState === 'visible') {
         if (event.type === 'agent.permission.requested') void acknowledgeSessionNotification(event)
-      } else {
+      } else if (!knownSession?.muted && event.seq > (knownSession?.mute_seq ?? 0)) {
         playSessionStopSound(event)
       }
       if (shouldRefreshWorkspaceFilesForEvent(event) && selected) {
@@ -881,6 +886,7 @@ function App() {
         return
       }
       if (ingestClientEvent(event)) applyIngestedSessionEvent(event)
+      else if (event.type === 'session.action.completed') applySessionActivityEvent(event)
     },
     [applyIngestedSessionEvent, applySessionActivityEvent, scheduleDashboardRefresh],
   )
@@ -1018,7 +1024,6 @@ function App() {
         const mergedSessions = (await includeSelectedSession(nextSessions, selectedID)).filter(
           (session) => showArchivedSessions || !session.archived_at,
         )
-        void writePersistentCachedSessions(mergedSessions)
         const route = selectedSessionRouteFromLocation()
         const routeSelectedID = resolveSessionRouteSessionID(route, mergedSessions)
         const preferredRouteSelectedID = preferredSessionIDForRouteSlug(route, mergedSessions, selectedID)
@@ -1036,6 +1041,7 @@ function App() {
                   : (nextSessions[0]?.id ?? mergedSessions[0]?.id ?? null)
 
         const sortedSessions = sortSessions(preferFresherSessionSnapshots(mergedSessions, sessionsRef.current))
+        void writePersistentCachedSessions(sortedSessions)
         sessionsRef.current = sortedSessions
         setSessions(sortedSessions)
         setActivityCursorReady(true)
@@ -1377,6 +1383,7 @@ function App() {
     if (!selectedSessionID) {
       throw new Error('Select a session first.')
     }
+    const requestSeq = latestSessionSeq(sessionsRef.current.find((session) => session.id === selectedSessionID) ?? null)
     const response = await submitMessage(
       selectedSessionID,
       content,
@@ -1390,21 +1397,37 @@ function App() {
     // A steer can be acknowledged just as the run ends. SSE owns its status;
     // never turn an already-completed session back to "running" here.
     if (steerRunID) return response
-    setSessions((current) =>
-      current.map((session) => {
-        if (session.id !== selectedSessionID) {
-          return session
-        }
-        const updatedSession = {
-          ...session,
-          status: response.status,
-          completed_at: response.status === 'running' ? null : session.completed_at,
-        }
-        void writePersistentCachedSession(updatedSession)
-        return updatedSession
-      }),
-    )
+    if (response.accepted_as !== 'queued') {
+      const action = response.accepted_as === 'action' ? response.action : undefined
+      applySubmissionAcknowledgement(selectedSessionID, response.status, requestSeq, action)
+      if (action === 'clear') {
+        void refreshSession(selectedSessionID).catch(() => undefined)
+      }
+    }
     return response
+  }
+
+  function applySubmissionAcknowledgement(
+    sessionID: string,
+    status: Session['status'],
+    requestSeq: number,
+    action?: SessionContextAction,
+  ) {
+    setSessions((current) => {
+      const next = current.map((session) => {
+        if (session.id !== sessionID || latestSessionSeq(session) > requestSeq) return session
+        const updated = {
+          ...session,
+          status,
+          ...(action === 'clear' ? { provider_session_id: undefined } : {}),
+          completed_at: status === 'running' || action === 'clear' ? null : session.completed_at,
+        }
+        void writePersistentCachedSession(updated)
+        return updated
+      })
+      sessionsRef.current = next
+      return next
+    })
   }
 
   async function handleCancel() {
@@ -1471,6 +1494,18 @@ function App() {
     setFileRefreshKey((value) => value + 1)
     if (appViewRef.current === 'files') {
       writeSelectedSessionRoute(selectedSessionID, 'replace', 'files', sessionsRef.current)
+    }
+  }
+
+  async function handleMuteSession(sessionID: string, muted: boolean) {
+    if (mutingSessionIDs.has(sessionID)) return
+    setMutingSessionIDs(current => addSetValue(current, sessionID))
+    try {
+      applySession(await updateSessionMute(sessionID, muted))
+    } catch (error) {
+      setError(messageFromError(error))
+    } finally {
+      setMutingSessionIDs(current => removeSetValue(current, sessionID))
     }
   }
 
@@ -1600,24 +1635,11 @@ function App() {
     setPendingSessionAction({ action, sessionID })
     setError('')
     try {
+      const requestSeq = latestSessionSeq(sessionsRef.current.find((session) => session.id === sessionID) ?? null)
       const response = action === 'clear' ? await clearSession(sessionID) : await compactSession(sessionID)
-      setSessions((current) =>
-        current.map((session) => {
-          if (session.id !== sessionID) {
-            return session
-          }
-          const updatedSession = {
-            ...session,
-            status: response.status,
-            provider_session_id: action === 'clear' ? undefined : session.provider_session_id,
-            completed_at: response.status === 'running' ? null : session.completed_at,
-          }
-          void writePersistentCachedSession(updatedSession)
-          return updatedSession
-        }),
-      )
+      applySubmissionAcknowledgement(sessionID, response.status, requestSeq, action)
       if (action === 'clear') {
-        await refreshSession(sessionID)
+        void refreshSession(sessionID).catch(() => undefined)
       }
       setConfirmSessionAction(null)
     } catch (actionError) {
@@ -1834,6 +1856,8 @@ function App() {
     loading: loadingSessions || refreshingSessions,
     onSelect: (sessionID: string) => requestSessionSelection(sessionID, 'push'),
     pinningSessionIDs,
+    mutingSessionIDs,
+    onMuteChange: serverReachable ? handleMuteSession : undefined,
     onPinChange: serverReachable
       ? (sessionID: string, pinned: boolean) => void handlePinSession(sessionID, pinned)
       : undefined,
@@ -2000,8 +2024,10 @@ function App() {
               </div>
               <SessionSettingsPage
                 section={displayedAppView}
+                onMuteChange={handleMuteSession}
+                muteDisabled={!serverReachable || mutingSessionIDs.has(selectedSessionID ?? '')}
                 onSelectSection={selectAppView}
-                scheduleRefreshKey={events.filter((event) => event.type.startsWith('schedule.')).length}
+                scheduleRefreshKey={lastSeq(liveEvents.filter((event) => event.type.startsWith('schedule.')))}
                 onOpenFile={(path) => void handleOpenWorkspacePath(path)}
                 mobileSessionOverview={(
                   <RunHealthRail

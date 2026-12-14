@@ -85,6 +85,7 @@ type Props = {
   hasPendingUserInput?: boolean
   latestTerminalEvent?: AgentEvent | null
   queueEvents?: AgentEvent[]
+  queueRefreshKey?: number
   latestQueueEvent?: AgentEvent | null
   disabled: boolean
   disabledReason: string
@@ -177,6 +178,7 @@ export function PromptComposer({
   steeringRunID = '',
   hasPendingUserInput = false,
   queueEvents = noQueueEvents,
+  queueRefreshKey = 0,
   latestQueueEvent = null,
   disabled,
   disabledReason,
@@ -698,19 +700,18 @@ export function PromptComposer({
 
   useEffect(() => {
     removedQueueIDsRef.current.clear()
+    queueEventsRef.current.clear()
   }, [sessionID])
 
   useEffect(() => {
     if (!sessionID) {
-      queueEventsRef.current.clear()
       setQueuedMessages([])
       return
     }
     if (offline) return
 
-    queueEventsRef.current.clear()
     let cancelled = false
-    void fetchQueuedMessages(sessionID)
+    void fetchQueuedMessages(sessionID, true)
       .then((response) => {
         if (!cancelled) {
           const messages = Array.isArray(response.messages) ? response.messages : []
@@ -724,7 +725,7 @@ export function PromptComposer({
     return () => {
       cancelled = true
     }
-  }, [commitQueuedMessages, offline, sessionID, onError])
+  }, [commitQueuedMessages, offline, sessionID, onError, queueRefreshKey])
 
   useEffect(() => {
     if (!sessionID) return
@@ -732,7 +733,10 @@ export function PromptComposer({
     for (const event of incoming) {
       if (event.session_id !== sessionID) continue
       const queueItemID = queuedMessageID(event)
-      if (queueItemID) queueEventsRef.current.set(queueItemID, event)
+      const previous = queueEventsRef.current.get(queueItemID)
+      if (queueItemID && (!previous || event.seq > previous.seq)) {
+        queueEventsRef.current.set(queueItemID, event)
+      }
     }
     commitQueuedMessages((current) => reconcileQueuedMessages(current, queueEventsRef.current.values()))
   }, [commitQueuedMessages, latestQueueEvent, queueEvents, sessionID])
@@ -842,7 +846,9 @@ export function PromptComposer({
         : await submitText(submittedContent.trim(), submitAttachments, false, prepareBeforeClear ? clearPreparedDraft : undefined)
       if (response?.queued_message) {
         const queuedMessage = response.queued_message
-        commitQueuedMessages((current) => upsertQueuedMessage(current, queuedMessage))
+        commitQueuedMessages((current) => reconcileQueuedMessages(
+          upsertQueuedMessage(current, queuedMessage), queueEventsRef.current.values(),
+        ))
       }
     } catch (submitError) {
       setContent(submittedContent)
@@ -1128,10 +1134,12 @@ export function PromptComposer({
       setSkillTypeahead(null)
       if (response?.queued_message) {
         const queuedMessage = response.queued_message
-        commitQueuedMessages((current) => upsertQueuedMessage(current, queuedMessage))
+        commitQueuedMessages((current) => reconcileQueuedMessages(
+          upsertQueuedMessage(current, queuedMessage), queueEventsRef.current.values(),
+        ))
       } else if (sessionID) {
         const response = await fetchQueuedMessages(sessionID, true)
-        commitQueuedMessages(Array.isArray(response.messages) ? response.messages : [])
+        commitQueuedMessages(reconcileQueuedMessages(response.messages, queueEventsRef.current.values()))
       }
     } catch (queueError) {
       onError?.(queueError instanceof Error ? queueError.message : 'Failed to queue prompt')

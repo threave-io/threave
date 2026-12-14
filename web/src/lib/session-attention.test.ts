@@ -42,3 +42,10 @@ test('latest session seq handles empty sessions and falls back to event count', 
   expect(latestSessionSeq(null)).toBe(0)
   expect(latestSessionSeq({ ...baseSession, last_event_seq: undefined, event_count: 7 })).toBe(7)
 })
+
+test('mute suppresses alerts and unmute does not badge previous turns', () => {
+  expect(sessionAttention({ ...baseSession, muted: true, pending_permission_count: 1 }, {})).toBeNull()
+  expect(sessionAttention({ ...baseSession, muted: true, pending_input: true }, {})).toBeNull()
+  expect(sessionAttention({ ...baseSession, mute_seq: 4 }, {})).toBeNull()
+  expect(sessionAttention({ ...baseSession, mute_seq: 4, last_event_seq: 5 }, {})).toBe('unseen-idle')
+})

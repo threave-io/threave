@@ -424,3 +424,23 @@ func (s *memoryStore) GetEvent(_ context.Context, sessionID string, seq int64) (
 	}
 	return store.Event{}, store.ErrNotFound
 }
+
+func TestSessionMuteSuppressesAlertsUntilNewActivity(t *testing.T) {
+	db := &memoryStore{session: store.Session{ID: "sess", Muted: true}, keys: store.NotificationKeys{PublicKey: "public", PrivateKey: "private"}, subscriptions: []store.PushSubscription{{Endpoint: "endpoint"}}}
+	sender := &recordingSender{}
+	service := NewService(db, WithSender(sender))
+	service.foregroundGrace = 0
+	ctx := context.Background()
+	service.notifyTerminalEvent(ctx, store.Event{SessionID: "sess", Type: "agent.run.failed", Seq: 2})
+	service.notifyPermissionEvent(ctx, store.Event{SessionID: "sess", Type: "agent.permission.requested", Seq: 3})
+	db.session.Muted = false
+	db.session.MuteSeq = 4
+	service.notifyTerminalEvent(ctx, store.Event{SessionID: "sess", Type: "agent.run.completed", Seq: 3})
+	if len(sender.payloads) != 0 || len(db.attention) != 0 {
+		t.Fatal("muted session generated an alert")
+	}
+	service.notifyTerminalEvent(ctx, store.Event{SessionID: "sess", Type: "agent.run.completed", Seq: 5})
+	if len(sender.payloads) != 1 {
+		t.Fatal("unmute did not restore alerts")
+	}
+}

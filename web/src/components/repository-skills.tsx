@@ -1,5 +1,6 @@
+import { SettingsAction, SettingsActions, SettingsEmptyState, SettingsField as Field, SettingsInfo, SettingsPanel, SettingsToolbar } from './settings-ui'
 import { AlertTriangle, BookOpen, Check, FileCode2, Link2, Menu, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   createRepositorySkill,
   createUserSkill,
@@ -183,22 +184,29 @@ export function RepositorySkills({
 
   return (
     <div className={userScope ? 'h-full overflow-y-auto bg-background' : `${embedded ? '' : 'repository-skills-body px-3 pb-3 '}flex h-full min-h-0 flex-col overflow-y-auto`}>
-      <div className={userScope ? 'dashboard-overview-content mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 pb-16 sm:px-6 lg:px-8' : `flex min-h-0 w-full flex-1 flex-col gap-3 pb-16${embedded ? ' p-4' : ''}`}>
-        <section className={embedded ? 'shrink-0' : 'shrink-0 rounded-lg border border-border/80 bg-background/72 p-4 shadow-sm'} aria-labelledby="repository-skills-heading">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                {userScope && onOpenSessions ? <Button type="button" size="icon" variant="ghost" aria-label="Open sessions" onClick={onOpenSessions} className="-ml-2 shrink-0 lg:hidden"><Menu /></Button> : null}
-                <BookOpen className="size-5 text-primary" aria-hidden="true" />
-                <h1 id="repository-skills-heading" className="text-base font-semibold">{title}</h1>
-                <Badge variant="secondary">{skills.length}</Badge>
+      <SettingsPanel className={userScope ? 'dashboard-overview-content mx-auto max-w-5xl px-4 sm:px-6 lg:px-8' : embedded ? undefined : 'px-0 pt-0'}>
+        <section className={embedded ? 'shrink-0' : 'shrink-0 rounded-lg border border-border/80 bg-background/72 p-4 shadow-sm'} aria-label={embedded ? "Repository skills" : undefined} aria-labelledby={embedded ? undefined : "repository-skills-heading"}>
+          <SettingsToolbar>
+            {embedded ? (
+              <div className="flex items-center gap-1">
+                <span className="text-xs text-muted-foreground">{skills.length} {skills.length === 1 ? 'skill' : 'skills'}</span>
+                <SettingsInfo label="Repository skills"><p className="font-mono text-xs">{skillPath}</p><p>Claude bridges link repository skills into the Claude skills directory. Repair restores missing links.</p></SettingsInfo>
               </div>
-              <p className="mt-1 truncate text-xs text-muted-foreground" title={skillPath}>
-                {skillPath}
-              </p>
-            </div>
+            ) : (
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  {userScope && onOpenSessions ? <Button type="button" size="icon" variant="ghost" aria-label="Open sessions" onClick={onOpenSessions} className="-ml-2 shrink-0 lg:hidden"><Menu /></Button> : null}
+                  <BookOpen className="size-5 text-primary" aria-hidden="true" />
+                  <h1 id="repository-skills-heading" className="text-base font-semibold">{title}</h1>
+                  <Badge variant="secondary">{skills.length}</Badge>
+                </div>
+                <p className="mt-1 truncate text-xs text-muted-foreground" title={skillPath}>
+                  {skillPath}
+                </p>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
-              <Button
+              {(!embedded || missingBridges > 0) && <Button
                 size="sm"
                 variant="outline"
                 disabled={Boolean(busy) || missingBridges === 0}
@@ -210,12 +218,12 @@ export function RepositorySkills({
                 })}
               >
                 <RefreshCw />Repair Claude bridges
-              </Button>
+              </Button>}
               <Button size="sm" disabled={Boolean(busy) || Boolean(form)} onClick={() => setForm(emptyForm())}>
                 <Plus />New skill
               </Button>
             </div>
-          </div>
+          </SettingsToolbar>
           {bridgeConflicts > 0 ? (
             <div className="mt-4 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
               {bridgeConflicts} Claude {bridgeConflicts === 1 ? 'path has a conflict' : 'paths have conflicts'}. Existing entries were left untouched.
@@ -228,31 +236,29 @@ export function RepositorySkills({
         {form ? <SkillEditor form={form} setForm={setForm} saving={busy === 'save'} onSave={() => void save()} onCancel={() => setForm(null)} /> : null}
 
         {!loading && skills.length === 0 && !form ? (
-          <div className="rounded-lg border border-border/80 bg-background/72 p-10 text-center shadow-sm">
-            <FileCode2 className="mx-auto mb-3 size-7 text-muted-foreground" />
-            <p className="font-medium">No {userScope ? 'user' : 'repository'} skills</p>
-            <p className="mt-1 text-sm text-muted-foreground">Create one to add a reusable instruction bundle to {userScope ? 'your account' : 'this workspace'}.</p>
-          </div>
+          <SettingsEmptyState>No {userScope ? 'user' : 'repository'} skills</SettingsEmptyState>
         ) : null}
         {loading && skills.length === 0 ? <div className="rounded-lg border border-border/80 bg-card p-8 text-center text-sm text-muted-foreground shadow-sm">Loading repository skills…</div> : null}
 
         {skills.map((skill) => {
           const conflictIgnored = skill.claude_bridge.status === 'conflict' && ignoredConflicts.includes(skill.directory_name)
-          return <section key={skill.directory_name} className="rounded-lg border border-border/80 bg-card p-4 shadow-sm">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+          return <section key={skill.directory_name} className="border-t border-border/70 pt-4">
+            <div className="flex items-start gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="font-semibold">{skill.name || skill.directory_name}</h2>
-                  {skill.validation_errors.length === 0 ? <Badge variant="success">Valid</Badge> : <Badge variant="warning">Needs repair</Badge>}
-                  <BridgeBadge skill={skill} ignored={conflictIgnored} />
-                  {skill.linked ? <Badge variant="outline">Linked bundle</Badge> : null}
-                </div>
-                {skill.description ? <p className="mt-1 text-sm text-muted-foreground">{skill.description}</p> : null}
-                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  {skill.validation_errors.length > 0 && <Badge variant="warning">Needs repair</Badge>}
+                  <SettingsInfo label={skill.name || skill.directory_name}>
+                <div className="grid gap-2 text-xs text-muted-foreground">
                   <span className="font-mono">{skill.path}</span>
                   <span>{skill.resource_count} supporting {skill.resource_count === 1 ? 'file' : 'files'}</span>
                   {skill.modified_at ? <span>Updated {formatDate(skill.modified_at)}</span> : null}
                 </div>
+                  </SettingsInfo>
+                  <BridgeBadge skill={skill} ignored={conflictIgnored} />
+                  {skill.linked ? <Badge variant="outline">Linked bundle</Badge> : null}
+                </div>
+                {skill.description ? <p className="mt-1 text-sm text-muted-foreground">{skill.description}</p> : null}
                 {skill.validation_errors.length > 0 ? (
                   <div className="mt-3 flex gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
                     <AlertTriangle className="mt-0.5 size-4 shrink-0" />
@@ -261,7 +267,7 @@ export function RepositorySkills({
                 ) : null}
                 {skill.claude_bridge.message && !conflictIgnored ? <p className="mt-2 text-xs text-muted-foreground">Claude: {skill.claude_bridge.message}</p> : null}
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex max-w-[45%] flex-wrap justify-end gap-2">
                 {!skill.editable && onOpenFile ? <Button size="sm" variant="outline" onClick={() => onOpenFile(skill.path)}><FileCode2 />Open SKILL.md</Button> : null}
                 {skill.claude_bridge.status === 'missing' ? (
                   <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void perform(
@@ -292,13 +298,11 @@ export function RepositorySkills({
                     ><Link2 />Replace with bridge</Button>
                   </>
                 ) : null}
-                <Button size="icon" variant="ghost" aria-label={`Edit ${skill.name}`} disabled={!skill.editable || Boolean(busy) || Boolean(form)} onClick={() => void edit(skill)}><Pencil /></Button>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={`Delete ${skill.name || skill.directory_name}`}
+                <SettingsActions name={skill.name || skill.directory_name}>
+                <SettingsAction disabled={!skill.editable || Boolean(busy) || Boolean(form)} onSelect={() => void edit(skill)}><Pencil />Edit</SettingsAction>
+                <SettingsAction
                   disabled={Boolean(busy)}
-                  onClick={() => {
+                  onSelect={() => {
                     const resources = skill.resource_count ? ` and ${skill.resource_count} supporting ${skill.resource_count === 1 ? 'file' : 'files'}` : ''
                     if (window.confirm(`Delete “${skill.directory_name}”${resources}? This removes the entire bundle.`)) {
                       void perform(
@@ -308,12 +312,13 @@ export function RepositorySkills({
                       )
                     }
                   }}
-                ><Trash2 /></Button>
+                ><Trash2 />Delete</SettingsAction>
+                </SettingsActions>
               </div>
             </div>
           </section>
         })}
-      </div>
+      </SettingsPanel>
     </div>
   )
 }
@@ -324,11 +329,11 @@ function SkillEditor({ form, setForm, saving, onSave, onCancel }: { form: FormSt
   return (
     <section className="rounded-lg border border-border/80 bg-card p-4 shadow-sm" aria-labelledby="skill-editor-heading">
       <div className="mb-4 flex items-center justify-between">
-        <div><h2 id="skill-editor-heading" className="font-semibold">{form.currentName ? 'Edit repository skill' : 'New repository skill'}</h2><p className="mt-1 text-xs text-muted-foreground">Supporting files in this bundle are preserved when you edit or rename it.</p></div>
+        <div><h2 id="skill-editor-heading" className="font-semibold">{form.currentName ? 'Edit repository skill' : 'New repository skill'}</h2></div>
         <Button size="icon" variant="ghost" aria-label="Close skill editor" onClick={onCancel}><X /></Button>
       </div>
-      <div className="grid gap-4 md:grid-cols-2">
-        <Field label="Name" htmlFor="repository-skill-name"><Input id="repository-skill-name" value={form.name} maxLength={64} placeholder="review-pull-request" onChange={(event) => change('name', event.target.value)} /><p className="mt-1 text-xs text-muted-foreground">Lowercase letters, numbers, and hyphens.</p></Field>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <Field label="Name" help="Use lowercase letters, numbers and single hyphens. Renaming preserves supporting files." htmlFor="repository-skill-name"><Input id="repository-skill-name" value={form.name} maxLength={64} placeholder="review-pull-request" onChange={(event) => change('name', event.target.value)} /></Field>
         <Field label="Description" htmlFor="repository-skill-description"><Textarea id="repository-skill-description" className="min-h-20 resize-y" value={form.description} maxLength={1024} placeholder="Review a pull request for correctness and regressions." onChange={(event) => change('description', event.target.value)} /></Field>
         <div className="md:col-span-2"><Field label="Instructions (Markdown)" htmlFor="repository-skill-instructions"><Textarea id="repository-skill-instructions" className="min-h-72 resize-y font-mono text-sm" value={form.instructions} placeholder="# Workflow&#10;&#10;1. Inspect the changes…" onChange={(event) => change('instructions', event.target.value)} /></Field></div>
       </div>
@@ -337,14 +342,11 @@ function SkillEditor({ form, setForm, saving, onSave, onCancel }: { form: FormSt
   )
 }
 
-function Field({ label, htmlFor, children }: { label: string; htmlFor: string; children: ReactNode }) {
-  return <div><label className="mb-1.5 block text-xs font-medium" htmlFor={htmlFor}>{label}</label>{children}</div>
-}
-
 function BridgeBadge({ skill, ignored = false }: { skill: RepositorySkill; ignored?: boolean }) {
   if (ignored) return <Badge variant="outline">Claude kept existing</Badge>
   const status = skill.claude_bridge.status
-  const variant: BadgeProps['variant'] = status === 'linked' ? 'success' : status === 'missing' ? 'outline' : 'warning'
+  if (status === 'linked') return null
+  const variant: BadgeProps['variant'] = status === 'missing' ? 'outline' : 'warning'
   return <Badge variant={variant}>Claude {status}</Badge>
 }
 

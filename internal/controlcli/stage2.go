@@ -788,6 +788,7 @@ func (c CLI) sessions(ctx context.Context, args []string) error {
 		RunID         string `json:"run_id"`
 		Status        string `json:"status"`
 		AcceptedAs    string `json:"accepted_as"`
+		Action        string `json:"action,omitempty"`
 		QueuedMessage any    `json:"queued_message,omitempty"`
 	}
 	if err := c.doJSON(ctx, http.MethodPost, server+"/api/sessions/"+url.PathEscape(sessionID)+"/messages", body, &response); err != nil {
