@@ -60,10 +60,14 @@ func TestPrivateSession(t *testing.T) {
 				result = []fields{}
 			}
 		case "sendMessage":
+			if req["text"] == "simulate failure" {
+				http.Error(w, r.URL.Path, 500)
+				return
+			}
 			if req["chat_id"] != float64(9) {
 				t.Errorf("wrong chat %v", req)
 			}
-			if req["text"] == "answer" && req["disable_notification"] != true {
+			if (req["text"] == "answer" || req["text"] == "scheduled notice") && req["disable_notification"] != true {
 				t.Error("muted reply was not silent")
 			}
 			if req["text"] == "web answer" && req["disable_notification"] == true {
@@ -90,7 +94,15 @@ func TestPrivateSession(t *testing.T) {
 	update := func(id, user int, kind, text string) fields {
 		return fields{"update_id": id, "message": fields{"date": time.Now().Unix() + 1, "chat": fields{"type": kind, "id": 9}, "from": fields{"id": user}, "text": text}}
 	}
+	rejectSend := func() {
+		t.Helper()
+		if err := s.Send(ctx, sess.ID, "must not send"); err != ErrNotConnected {
+			t.Fatalf("expected inactive chat, got %v", err)
+		}
+	}
+	rejectSend()
 	st := manage("connect")
+	rejectSend()
 	if st.State != "pairing" || st.Code == "" {
 		t.Fatal(st)
 	}
@@ -108,13 +120,31 @@ func TestPrivateSession(t *testing.T) {
 	}
 	notice("Send the pairing code")
 	notice("Confirm chat")
-	for deadline := time.Now().Add(2 * time.Second); manage("").State != "matched"; time.Sleep(time.Millisecond * 10) {
+	// The mock observes a request before the receipt is stored. Confirming
+	// immediately can cancel that receipt and create a second uncertain send.
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond * 10) {
+		if state := manage(""); state.State == "matched" && state.Uncertain == 0 {
+			break
+		}
 		if time.Now().After(deadline) {
 			t.Fatal(manage(""))
 		}
 	}
+	rejectSend()
 	manage("confirm")
 	notice("Connected to Threave")
+	if err := s.Send(ctx, sess.ID, "simulate failure"); err == nil || !strings.Contains(err.Error(), "unconfirmed") || strings.Contains(err.Error(), "private") {
+		t.Fatalf("unexpected send error: %v", err)
+	}
+	if st := manage(""); st.State != "connected" || st.Uncertain != 1 {
+		t.Fatalf("failed send state: %+v", st)
+	}
+	if err := s.Send(ctx, sess.ID, "  "); err == nil {
+		t.Fatal("accepted blank message")
+	}
+	if err := s.Send(ctx, "another-session", "hello"); err != ErrNotConnected {
+		t.Fatal("wrong session", err)
+	}
 	batch <- []fields{update(5, 8, "private", "wrong"), update(6, 9, "private", "hello"), update(6, 9, "private", "duplicate")}
 	var q store.QueuedMessage
 	select {
@@ -133,6 +163,10 @@ func TestPrivateSession(t *testing.T) {
 		}
 	}
 	emit("session.mute.updated", fields{"muted": true})
+	if err := s.Send(ctx, sess.ID, "scheduled notice"); err != nil {
+		t.Fatal(err)
+	}
+	notice("scheduled notice")
 	emit("user.message.completed", fields{"telegram_binding": q.SourceID, "run_id": "chat"})
 	emit("agent.message.completed", fields{"run_id": "web", "text": "private"})
 	emit("agent.thinking.completed", fields{"run_id": "chat", "text": "hidden"})
@@ -174,6 +208,7 @@ func TestPrivateSession(t *testing.T) {
 		}
 	}
 	manage("pause")
+	rejectSend()
 	manage("resume")
 	batch <- []fields{update(6, 9, "private", "duplicate"), update(7, 9, "private", "next")}
 	select {
@@ -185,6 +220,7 @@ func TestPrivateSession(t *testing.T) {
 		t.Fatal(manage(""))
 	}
 	manage("disconnect")
+	rejectSend()
 	if len(sent) != 0 || len(queued) != 0 {
 		t.Fatal("duplicate delivery")
 	}

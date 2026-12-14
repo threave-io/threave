@@ -1294,6 +1294,44 @@ test('primary navigation has four views and only the active Settings section loa
   expect(FakeEventSource.instances.filter((source) => !source.closed)).toHaveLength(1)
 })
 
+test('settings arrow keys follow the card layout without activating a focused tab on resize', async () => {
+  const observers = new Map<Element, () => void>()
+  vi.stubGlobal('ResizeObserver', class {
+    private callback: () => void
+    constructor(callback: () => void) { this.callback = callback }
+    disconnect() {}
+    observe(target: Element) {
+      observers.set(target, this.callback)
+    }
+  })
+  window.history.replaceState({}, '', '/sessions/inspect-repo/settings')
+  const user = userEvent.setup()
+  render(<App />)
+  const card = await screen.findByRole('region', { name: 'Session settings' })
+  const tabs = within(card).getByRole('tablist')
+  const general = within(tabs).getByRole('tab', { name: 'General' })
+  const schedules = within(tabs).getByRole('tab', { name: 'Scheduled tasks' })
+  // jsdom does not perform container queries. Simulate their computed layout.
+  function resize(direction: 'row' | 'column') {
+    tabs.style.flexDirection = direction
+    act(() => observers.get(tabs)!())
+  }
+
+  resize('column')
+  expect(tabs).toHaveAttribute('aria-orientation', 'vertical')
+  general.focus()
+  await user.keyboard('{ArrowRight}')
+  expect(general).toHaveFocus()
+  await user.keyboard('{ArrowDown}')
+  expect(schedules).toHaveFocus()
+  resize('row')
+  expect(tabs).toHaveAttribute('aria-orientation', 'horizontal')
+  expect(schedules).toHaveFocus()
+  expect(general).toHaveAttribute('aria-selected', 'true')
+  await user.keyboard('{ArrowLeft}')
+  expect(general).toHaveFocus()
+})
+
 test('Settings sections support keyboard selection, browser history, and debug URLs', async () => {
   window.history.replaceState({}, '', '/sessions/inspect-repo/settings?debug=1')
   const user = userEvent.setup()

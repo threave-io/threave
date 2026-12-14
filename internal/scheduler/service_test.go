@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -25,7 +26,11 @@ func TestProcessDueMaterializesOnceAndDispatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item, err := service.Create(ctx, session.ID, Input{Prompt: "Inspect", Cadence: Cadence{Kind: "interval", Every: 1, Unit: "hours"}, Timezone: "UTC", Enabled: true})
+	if err := database.CreateTelegramBinding(ctx, store.TelegramBinding{ID: "binding", SessionID: session.ID, BotID: 1, Config: json.RawMessage(`{"state":"connected"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	mode := store.TelegramDeliveryFull
+	item, err := service.Create(ctx, session.ID, Input{Prompt: "Inspect", TelegramDelivery: &mode, Cadence: Cadence{Kind: "interval", Every: 1, Unit: "hours"}, Timezone: "UTC", Enabled: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +50,8 @@ func TestProcessDueMaterializesOnceAndDispatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(occurrences) != 1 || occurrences[0].Status != "queued" {
+	if len(occurrences) != 1 || occurrences[0].Status != "queued" || occurrences[0].Trigger != "scheduled" ||
+		occurrences[0].TelegramDelivery != mode || occurrences[0].TelegramScheduleBinding != "binding" {
 		t.Fatalf("occurrences=%#v", occurrences)
 	}
 	mu.Lock()

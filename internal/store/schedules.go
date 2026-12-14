@@ -10,8 +10,24 @@ import (
 	"time"
 )
 
+const (
+	TelegramDeliveryExplicit = "explicit"
+	TelegramDeliverySilent   = "silent"
+	TelegramDeliveryFinal    = "final"
+	TelegramDeliveryFull     = "full"
+)
+
+func validateScheduleTelegramDelivery(mode string) error {
+	switch mode {
+	case TelegramDeliveryExplicit, TelegramDeliverySilent, TelegramDeliveryFinal, TelegramDeliveryFull:
+		return nil
+	default:
+		return fmt.Errorf("%w: telegram_delivery must be explicit, silent, final, or full", ErrInvalidArgument)
+	}
+}
+
 const scheduleSelect = `
-	SELECT s.id, s.session_id, s.name, s.prompt, s.cadence_json, s.timezone,
+	SELECT s.id, s.session_id, s.name, s.prompt, s.cadence_json, s.timezone, s.telegram_delivery,
 	       s.enabled, s.next_run_at, s.deleted_at, s.created_at, s.updated_at,
 	       (SELECT COUNT(*) FROM schedule_occurrences o WHERE o.schedule_id = s.id AND o.status = 'queued'),
 	       COALESCE((SELECT o.status FROM schedule_occurrences o WHERE o.schedule_id = s.id ORDER BY o.created_at DESC LIMIT 1), ''),
@@ -25,6 +41,13 @@ func (s *Store) CreateSchedule(ctx context.Context, params CreateScheduleParams)
 	if !json.Valid(params.Cadence) {
 		return SessionSchedule{}, fmt.Errorf("%w: cadence must be valid JSON", ErrInvalidArgument)
 	}
+	mode := TelegramDeliveryExplicit
+	if params.TelegramDelivery != nil {
+		mode = *params.TelegramDelivery
+	}
+	if err := validateScheduleTelegramDelivery(mode); err != nil {
+		return SessionSchedule{}, err
+	}
 	id, err := newPrefixedUUID("sched_")
 	if err != nil {
 		return SessionSchedule{}, err
@@ -32,10 +55,10 @@ func (s *Store) CreateSchedule(ctx context.Context, params CreateScheduleParams)
 	now := s.now()
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO session_schedules
-			(id, session_id, name, prompt, cadence_json, timezone, enabled, next_run_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			(id, session_id, name, prompt, cadence_json, timezone, telegram_delivery, enabled, next_run_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, params.SessionID, strings.TrimSpace(params.Name), strings.TrimSpace(params.Prompt), string(params.Cadence),
-		params.Timezone, boolInt(params.Enabled), nullableTime(params.NextRunAt), formatTime(now), formatTime(now))
+		params.Timezone, mode, boolInt(params.Enabled), nullableTime(params.NextRunAt), formatTime(now), formatTime(now))
 	if err != nil {
 		if strings.Contains(err.Error(), "FOREIGN KEY") {
 			return SessionSchedule{}, fmt.Errorf("%w: session %s", ErrNotFound, params.SessionID)
@@ -71,11 +94,17 @@ func (s *Store) UpdateSchedule(ctx context.Context, params UpdateScheduleParams)
 	if strings.TrimSpace(params.Prompt) == "" || !json.Valid(params.Cadence) {
 		return SessionSchedule{}, fmt.Errorf("%w: prompt and valid cadence are required", ErrInvalidArgument)
 	}
+	if params.TelegramDelivery != nil {
+		if err := validateScheduleTelegramDelivery(*params.TelegramDelivery); err != nil {
+			return SessionSchedule{}, err
+		}
+	}
 	result, err := s.db.ExecContext(ctx, `
 		UPDATE session_schedules
-		SET name = ?, prompt = ?, cadence_json = ?, timezone = ?, enabled = ?, next_run_at = ?, updated_at = ?
+		SET name = ?, prompt = ?, cadence_json = ?, timezone = ?, telegram_delivery = COALESCE(?, telegram_delivery),
+		    enabled = ?, next_run_at = ?, updated_at = ?
 		WHERE session_id = ? AND id = ? AND deleted_at IS NULL`,
-		strings.TrimSpace(params.Name), strings.TrimSpace(params.Prompt), string(params.Cadence), params.Timezone,
+		strings.TrimSpace(params.Name), strings.TrimSpace(params.Prompt), string(params.Cadence), params.Timezone, params.TelegramDelivery,
 		boolInt(params.Enabled), nullableTime(params.NextRunAt), formatTime(s.now()), params.SessionID, params.ID)
 	if err != nil {
 		return SessionSchedule{}, fmt.Errorf("update schedule: %w", err)
@@ -178,23 +207,39 @@ func (s *Store) MaterializeScheduleOccurrence(ctx context.Context, params Materi
 		return ScheduleOccurrence{}, err
 	}
 	defer rollback(tx)
-	var exists int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM session_schedules WHERE id = ? AND session_id = ? AND deleted_at IS NULL`, params.ScheduleID, params.SessionID).Scan(&exists); err != nil || exists == 0 {
-		if err != nil {
-			return ScheduleOccurrence{}, err
-		}
+	occurrence := ScheduleOccurrence{
+		ID: occurrenceID, ScheduleID: params.ScheduleID, SessionID: params.SessionID,
+		QueueMessageID: queueID, Trigger: params.Trigger, ScheduledFor: params.ScheduledFor.UTC(),
+		Status: "queued", CreatedAt: s.now(),
+	}
+	// Capture delivery policy and the connected binding in the same transaction as the queue entry.
+	var prompt string
+	err = tx.QueryRowContext(ctx, `
+		SELECT s.prompt, s.telegram_delivery, COALESCE(b.binding_id, '')
+		FROM session_schedules s
+		LEFT JOIN telegram_bindings b ON b.session_id = s.session_id AND json_extract(b.config, '$.state') = 'connected'
+		WHERE s.id = ? AND s.session_id = ? AND s.deleted_at IS NULL
+		  AND (? = 0 OR (s.enabled = 1 AND s.next_run_at = ?))`,
+		params.ScheduleID, params.SessionID, boolInt(params.Advance), formatTime(occurrence.ScheduledFor)).
+		Scan(&prompt, &occurrence.TelegramDelivery, &occurrence.TelegramScheduleBinding)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ScheduleOccurrence{}, fmt.Errorf("%w: schedule %s", ErrNotFound, params.ScheduleID)
+	}
+	if err != nil {
+		return ScheduleOccurrence{}, fmt.Errorf("snapshot schedule delivery: %w", err)
 	}
 	var seq int64
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) + 1 FROM queued_messages WHERE session_id = ?`, params.SessionID).Scan(&seq); err != nil {
 		return ScheduleOccurrence{}, err
 	}
-	now := s.now()
-	occurrence := ScheduleOccurrence{ID: occurrenceID, ScheduleID: params.ScheduleID, SessionID: params.SessionID, QueueMessageID: queueID, Trigger: params.Trigger, ScheduledFor: params.ScheduledFor.UTC(), Status: "queued", CreatedAt: now}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO queued_messages (id, session_id, seq, status, content, agent_options_json, skills_json, source_kind, source_id, created_at, updated_at) VALUES (?, ?, ?, 'pending', ?, '{}', '[]', 'schedule', ?, ?, ?)`, queueID, params.SessionID, seq, strings.TrimSpace(params.Prompt), occurrence.ID, formatTime(now), formatTime(now)); err != nil {
+	now := occurrence.CreatedAt
+	if _, err := tx.ExecContext(ctx, `INSERT INTO queued_messages (id, session_id, seq, status, content, agent_options_json, skills_json, source_kind, source_id, created_at, updated_at) VALUES (?, ?, ?, 'pending', ?, '{}', '[]', 'schedule', ?, ?, ?)`, queueID, params.SessionID, seq, prompt, occurrence.ID, formatTime(now), formatTime(now)); err != nil {
 		return ScheduleOccurrence{}, fmt.Errorf("insert scheduled queue message: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO schedule_occurrences (id, schedule_id, session_id, queue_message_id, trigger, scheduled_for, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?)`, occurrence.ID, occurrence.ScheduleID, occurrence.SessionID, occurrence.QueueMessageID, occurrence.Trigger, formatTime(occurrence.ScheduledFor), formatTime(now)); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO schedule_occurrences (id, schedule_id, session_id, queue_message_id, trigger, scheduled_for, status, created_at, telegram_delivery, telegram_schedule_binding)
+		VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)`,
+		occurrence.ID, occurrence.ScheduleID, occurrence.SessionID, occurrence.QueueMessageID, occurrence.Trigger,
+		formatTime(occurrence.ScheduledFor), formatTime(now), occurrence.TelegramDelivery, occurrence.TelegramScheduleBinding); err != nil {
 		return ScheduleOccurrence{}, fmt.Errorf("insert schedule occurrence: %w", err)
 	}
 	if params.Advance {
@@ -208,11 +253,16 @@ func (s *Store) MaterializeScheduleOccurrence(ctx context.Context, params Materi
 	return occurrence, nil
 }
 
+const occurrenceSelect = `
+	SELECT id, schedule_id, session_id, queue_message_id, trigger, scheduled_for, status, run_id, error, created_at, started_at, completed_at,
+	       telegram_delivery, telegram_schedule_binding
+	FROM schedule_occurrences`
+
 func (s *Store) ListScheduleOccurrences(ctx context.Context, sessionID, scheduleID string, limit int) ([]ScheduleOccurrence, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 25
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, schedule_id, session_id, queue_message_id, trigger, scheduled_for, status, run_id, error, created_at, started_at, completed_at FROM schedule_occurrences WHERE session_id = ? AND schedule_id = ? ORDER BY created_at DESC LIMIT ?`, sessionID, scheduleID, limit)
+	rows, err := s.db.QueryContext(ctx, occurrenceSelect+` WHERE session_id = ? AND schedule_id = ? ORDER BY created_at DESC LIMIT ?`, sessionID, scheduleID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +279,7 @@ func (s *Store) ListScheduleOccurrences(ctx context.Context, sessionID, schedule
 }
 
 func (s *Store) GetScheduleOccurrence(ctx context.Context, occurrenceID string) (ScheduleOccurrence, error) {
-	return scanOccurrence(s.db.QueryRowContext(ctx, `SELECT id, schedule_id, session_id, queue_message_id, trigger, scheduled_for, status, run_id, error, created_at, started_at, completed_at FROM schedule_occurrences WHERE id = ?`, occurrenceID))
+	return scanOccurrence(s.db.QueryRowContext(ctx, occurrenceSelect+` WHERE id = ?`, occurrenceID))
 }
 
 func (s *Store) CancelScheduleOccurrence(ctx context.Context, sessionID, scheduleID, occurrenceID string) (ScheduleOccurrence, error) {
@@ -238,7 +288,7 @@ func (s *Store) CancelScheduleOccurrence(ctx context.Context, sessionID, schedul
 		return ScheduleOccurrence{}, err
 	}
 	defer rollback(tx)
-	item, err := scanOccurrence(tx.QueryRowContext(ctx, `SELECT id, schedule_id, session_id, queue_message_id, trigger, scheduled_for, status, run_id, error, created_at, started_at, completed_at FROM schedule_occurrences WHERE session_id = ? AND schedule_id = ? AND id = ?`, sessionID, scheduleID, occurrenceID))
+	item, err := scanOccurrence(tx.QueryRowContext(ctx, occurrenceSelect+` WHERE session_id = ? AND schedule_id = ? AND id = ?`, sessionID, scheduleID, occurrenceID))
 	if err != nil {
 		return ScheduleOccurrence{}, err
 	}
@@ -310,7 +360,7 @@ func scanSchedule(row rowScanner) (SessionSchedule, error) {
 	var item SessionSchedule
 	var cadence, next, deleted, created, updated, lastScheduled sql.NullString
 	var enabled int
-	if err := row.Scan(&item.ID, &item.SessionID, &item.Name, &item.Prompt, &cadence, &item.Timezone, &enabled, &next, &deleted, &created, &updated, &item.PendingCount, &item.LastStatus, &lastScheduled); err != nil {
+	if err := row.Scan(&item.ID, &item.SessionID, &item.Name, &item.Prompt, &cadence, &item.Timezone, &item.TelegramDelivery, &enabled, &next, &deleted, &created, &updated, &item.PendingCount, &item.LastStatus, &lastScheduled); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return SessionSchedule{}, fmt.Errorf("%w: schedule", ErrNotFound)
 		}
@@ -347,7 +397,7 @@ func scanOccurrence(row rowScanner) (ScheduleOccurrence, error) {
 	var item ScheduleOccurrence
 	var scheduled, created string
 	var started, completed sql.NullString
-	if err := row.Scan(&item.ID, &item.ScheduleID, &item.SessionID, &item.QueueMessageID, &item.Trigger, &scheduled, &item.Status, &item.RunID, &item.Error, &created, &started, &completed); err != nil {
+	if err := row.Scan(&item.ID, &item.ScheduleID, &item.SessionID, &item.QueueMessageID, &item.Trigger, &scheduled, &item.Status, &item.RunID, &item.Error, &created, &started, &completed, &item.TelegramDelivery, &item.TelegramScheduleBinding); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ScheduleOccurrence{}, fmt.Errorf("%w: occurrence", ErrNotFound)
 		}
@@ -385,4 +435,35 @@ func boolInt(value bool) int {
 		return 1
 	}
 	return 0
+}
+
+// TelegramRunDelivery returns the immutable Telegram routing for a scheduled run.
+// An empty mode identifies a nonscheduled run. An empty binding identifies a
+// scheduled occurrence that had no connected destination when queued.
+func (s *Store) TelegramRunDelivery(ctx context.Context, sessionID, runID string) (mode, bindingID string, err error) {
+	if sessionID == "" || runID == "" {
+		return "", "", nil
+	}
+	err = s.db.QueryRowContext(ctx, `
+		SELECT json_extract(payload_json, '$.telegram_delivery'),
+		       json_extract(payload_json, '$.telegram_schedule_binding')
+		FROM events
+		WHERE session_id = ? AND type IN ('user.message.completed', 'session.action.completed')
+		  AND json_extract(payload_json, '$.run_trigger') = 'schedule'
+		  AND json_extract(payload_json, '$.run_id') = ?
+		  AND json_extract(payload_json, '$.telegram_delivery') IS NOT NULL
+		ORDER BY seq DESC LIMIT 1`, sessionID, runID).Scan(&mode, &bindingID)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Older scheduled turns did not persist delivery metadata with the prompt.
+		err = s.db.QueryRowContext(ctx, `
+			SELECT telegram_delivery, telegram_schedule_binding FROM schedule_occurrences
+			WHERE session_id = ? AND run_id = ? AND run_id <> ''`, sessionID, runID).Scan(&mode, &bindingID)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("load scheduled Telegram delivery: %w", err)
+	}
+	return mode, bindingID, nil
 }

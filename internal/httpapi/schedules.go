@@ -17,6 +17,7 @@ type schedulesResponse struct {
 }
 
 type scheduleResponse struct {
+	TelegramDelivery string            `json:"telegram_delivery"`
 	ID               string            `json:"id"`
 	SessionID        string            `json:"session_id"`
 	Name             string            `json:"name"`
@@ -182,7 +183,7 @@ func writeScheduleError(w http.ResponseWriter, err error) bool {
 func scheduleToResponse(item store.SessionSchedule) scheduleResponse {
 	var cadence scheduler.Cadence
 	_ = json.Unmarshal(item.Cadence, &cadence)
-	return scheduleResponse{ID: item.ID, SessionID: item.SessionID, Name: item.Name, Prompt: item.Prompt, Cadence: cadence, Timezone: item.Timezone, Enabled: item.Enabled, NextRunAt: stringTime(item.NextRunAt), PendingCount: item.PendingCount, LastStatus: item.LastStatus, LastScheduledFor: stringTime(item.LastScheduledFor), CreatedAt: item.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: item.UpdatedAt.UTC().Format(time.RFC3339Nano)}
+	return scheduleResponse{ID: item.ID, SessionID: item.SessionID, Name: item.Name, Prompt: item.Prompt, Cadence: cadence, Timezone: item.Timezone, TelegramDelivery: item.TelegramDelivery, Enabled: item.Enabled, NextRunAt: stringTime(item.NextRunAt), PendingCount: item.PendingCount, LastStatus: item.LastStatus, LastScheduledFor: stringTime(item.LastScheduledFor), CreatedAt: item.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: item.UpdatedAt.UTC().Format(time.RFC3339Nano)}
 }
 
 func occurrenceToResponse(item store.ScheduleOccurrence) occurrenceResponse {
@@ -195,4 +196,25 @@ func stringTime(value *time.Time) *string {
 	}
 	formatted := value.UTC().Format(time.RFC3339Nano)
 	return &formatted
+}
+
+func scheduledTelegramContext(metadata map[string]any) string {
+	switch metadata["telegram_delivery"] {
+	case store.TelegramDeliverySilent:
+		return "\nThis scheduled run keeps its output in Threave. Do not send Telegram notifications."
+	case store.TelegramDeliveryExplicit, store.TelegramDeliveryFinal, store.TelegramDeliveryFull:
+		if metadata["telegram_schedule_binding"] == "" {
+			return "\nThis scheduled run had no connected Telegram chat when queued. Keep its output in Threave."
+		}
+	}
+	switch metadata["telegram_delivery"] {
+	case store.TelegramDeliveryExplicit:
+		return "\nThis scheduled run only sends Telegram notifications you deliberately request. Send one only when the task calls for it."
+	case store.TelegramDeliveryFinal:
+		return "\nThreave automatically delivers the final reply from this scheduled run to its bound Telegram chat. Do not send Telegram notifications separately."
+	case store.TelegramDeliveryFull:
+		return "\nThreave automatically delivers commentary and the final reply from this scheduled run to its bound Telegram chat. Do not send Telegram notifications separately."
+	default:
+		return ""
+	}
 }

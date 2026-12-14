@@ -50,6 +50,13 @@ type flagSpec struct {
 }
 
 var commandSpecs = []commandSpec{
+	{Command: "telegram send [--session ID] [--key KEY] <text|--stdin>", Description: "Send plain text directly to the session’s connected Telegram chat. Defaults to THREAVE_SESSION_ID. Check the chat before retrying an uncertain send.", RequiresService: true, Output: "JSON delivery confirmation", Examples: []string{`threave telegram send --key meeting-42-reminder "Meeting in 15 minutes."`, `threave telegram send --session sess_example --stdin < notice.txt`}, Flags: []flagSpec{
+		{Name: "session", Type: "session-id", Description: "Session with a confirmed Telegram chat"},
+		{Name: "key", Type: "string", Description: "Stable notification identifier for deduplication across runs in this paired chat"},
+		{Name: "stdin", Type: "boolean", Description: "Read message text from standard input"},
+		{Name: "server", Type: "url", Description: "Threave API base URL"},
+		{Name: "json", Type: "boolean", Description: "Return a JSON delivery receipt (default)"},
+	}},
 	{Command: "commands --json", Description: "Print this machine-readable command catalog without contacting the service.", Output: "command catalog JSON"},
 	{Command: "help [command]", Description: "Show human-readable CLI help without contacting the service.", Output: "text"},
 	{Command: "agents list", Description: "List registered agent providers.", RequiresService: true, Output: "provider catalog JSON"},
@@ -188,6 +195,8 @@ func (c CLI) Run(ctx context.Context, args []string) error {
 		return c.help(args)
 	}
 	switch args[0] {
+	case "telegram":
+		return c.telegram(ctx, args[1:])
 	case "commands":
 		return c.commands(args[1:])
 	case "agents":
@@ -334,6 +343,7 @@ Agent control commands:
   sessions archive <session>     archive an idle session
   sessions restore <session>     restore an archived session
   sessions send <session-id>     send, queue, or steer a follow-up
+  telegram send <text>           send to the current session’s Telegram chat
   requests <command>             inspect or answer agent requests
 
 Server and preview commands:

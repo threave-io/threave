@@ -118,7 +118,7 @@ func (api API) executeSessionAction(ctx context.Context, session store.Session, 
 		return submitMessageResponse{}, http.StatusBadRequest, err.Error()
 	}
 	metadata["agent_action"] = string(action)
-	for _, key := range []string{"run_trigger", "schedule_id", "occurrence_id", "scheduled_for"} {
+	for _, key := range []string{"run_trigger", "schedule_id", "occurrence_id", "scheduled_for", "telegram_delivery", "telegram_schedule_binding"} {
 		if value, ok := source[key]; ok {
 			metadata[key] = value
 		}
@@ -221,6 +221,7 @@ func queueScheduleMetadata(occurrence *store.ScheduleOccurrence) map[string]any 
 	return map[string]any{
 		"run_trigger": "schedule", "schedule_id": occurrence.ScheduleID,
 		"occurrence_id": occurrence.ID, "scheduled_for": occurrence.ScheduledFor.UTC().Format(time.RFC3339Nano),
+		"telegram_delivery": occurrence.TelegramDelivery, "telegram_schedule_binding": occurrence.TelegramScheduleBinding,
 	}
 }
 

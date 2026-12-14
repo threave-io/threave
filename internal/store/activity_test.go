@@ -85,7 +85,7 @@ func TestSessionActivityMigrationBackfillsExistingHistory(t *testing.T) {
 	for _, query := range []string{
 		"DROP INDEX idx_sessions_activity",
 		"ALTER TABLE sessions DROP COLUMN last_activity_at",
-		"DELETE FROM schema_migrations WHERE version >= 27",
+		"DELETE FROM schema_migrations WHERE version IN (27, 28)",
 	} {
 		if _, err := database.db.ExecContext(ctx, query); err != nil {
 			t.Fatal(err)

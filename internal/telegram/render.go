@@ -8,7 +8,6 @@ import (
 	"hash/crc32"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/threave-io/threave/internal/store"
 )
@@ -24,15 +23,8 @@ func (w *worker) send(ctx context.Context, key, text string) error {
 			case <-time.After(delay):
 			}
 		}
-		n := len(text)
-		if n > 3800 {
-			n = 3800
-			for !utf8.RuneStart(text[n]) {
-				n--
-			}
-		}
-		part := text[:n]
-		text = text[n:]
+		part := telegramChunk(text)
+		text = text[len(part):]
 		k := fmt.Sprintf("%s-%d", key, i)
 		muted, err := w.db.SessionMuted(ctx, w.binding.SessionID)
 		if err != nil {
@@ -63,15 +55,18 @@ func (w *worker) send(ctx context.Context, key, text string) error {
 }
 
 type payload struct {
-	WebBinding string `json:"telegram_web_binding"`
-	WebMode    string `json:"telegram_web_mode"`
-	Run        string `json:"run_id"`
-	Binding    string `json:"telegram_binding"`
-	Kind       string `json:"item_type"`
-	Tool       string `json:"tool"`
-	Item       string `json:"item_id"`
-	Text       string
-	Action     string
+	Trigger         string `json:"run_trigger"`
+	ScheduleBinding string `json:"telegram_schedule_binding"`
+	Delivery        string `json:"telegram_delivery"`
+	WebBinding      string `json:"telegram_web_binding"`
+	WebMode         string `json:"telegram_web_mode"`
+	Run             string `json:"run_id"`
+	Binding         string `json:"telegram_binding"`
+	Kind            string `json:"item_type"`
+	Tool            string `json:"tool"`
+	Item            string `json:"item_id"`
+	Text            string
+	Action          string
 }
 type display struct {
 	*worker
@@ -99,9 +94,9 @@ func (w *worker) render(ctx context.Context) error {
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-tick.C:
-				if err := d.preview(ctx); err != nil {
-					return err
-				}
+				previewCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+				_ = d.preview(previewCtx)
+				cancel()
 				break live
 			case e, ok := <-ch:
 				if !ok {
@@ -236,6 +231,16 @@ func (d *display) apply(ctx context.Context, e store.Event) error {
 		return nil
 	}
 	key := fmt.Sprintf("event-%d", e.Seq)
+	if p.Trigger == "schedule" && (e.Type == "user.message.completed" || e.Type == "session.action.completed") {
+		if p.Delivery == store.TelegramDeliveryFull && p.ScheduleBinding != "" && p.ScheduleBinding == d.binding.ID && p.Run != "" {
+			d.run, d.draft, d.item = p.Run, "", ""
+			d.dirty, d.tools = false, nil
+		}
+		return nil
+	}
+	if e.Type == "agent.run.completed" && p.Run != "" && p.Run != d.run {
+		return d.scheduledFinal(ctx, p.Run, key, e.Seq)
+	}
 	if e.Type == "user.message.completed" && p.WebBinding == d.binding.ID && p.Run != "" {
 		d.run = p.Run
 		d.draft = ""
@@ -243,7 +248,7 @@ func (d *display) apply(ctx context.Context, e store.Event) error {
 		d.dirty = false
 		d.tools = nil
 		if p.WebMode == "conversation" && p.Text != "" {
-			return d.send(ctx, key, "You · Web\n"+p.Text)
+			return d.enqueue(ctx, key, "You · Web\n"+p.Text)
 		}
 		return nil
 	}
@@ -257,15 +262,15 @@ func (d *display) apply(ctx context.Context, e store.Event) error {
 			d.tools = nil
 		case "session.action.completed":
 			if p.Action == "clear" {
-				return d.send(ctx, key, "Context cleared.")
+				return d.enqueue(ctx, key, "Context cleared.")
 			}
 			d.run = p.Run
 			d.draft = ""
 			d.item = ""
 			d.dirty = false
-			return d.send(ctx, key, "Compacting context…")
+			return d.enqueue(ctx, key, "Compacting context…")
 		case "session.action.failed":
-			return d.send(ctx, key, "Session command failed. See Threave for details.")
+			return d.enqueue(ctx, key, "Session command failed. See Threave for details.")
 		}
 	}
 	if d.run == "" || p.Run != d.run {
@@ -278,26 +283,26 @@ func (d *display) apply(ctx context.Context, e store.Event) error {
 		d.item = ""
 		d.dirty = false
 		if e.Role == "assistant" {
-			return d.send(ctx, key, p.Text)
+			return d.enqueue(ctx, key, p.Text)
 		}
 	case "agent.tool.started", "tool.call.started", "agent.tool.completed", "tool.call.completed", "file.change.started", "file.change.completed":
 		d.tool(p, e)
 	case "agent.input.requested", "agent.permission.requested":
 		if d.runs.ActiveRun(e.SessionID, d.run) {
-			return d.send(ctx, key, "Your input is needed. Open this session in Threave to respond.")
+			return d.enqueue(ctx, key, "Your input is needed. Open this session in Threave to respond.")
 		}
 	case "agent.compaction.completed":
-		return d.send(ctx, key, "Context compacted.")
+		return d.enqueue(ctx, key, "Context compacted.")
 	case "agent.run.failed", "agent.run.cancelled", "agent.run.completed":
 		d.run = ""
 		d.item = ""
 		d.draft = ""
 		d.dirty = false
 		if e.Type == "agent.run.failed" {
-			return d.send(ctx, key, "Turn failed. See Threave for details.")
+			return d.enqueue(ctx, key, "Turn failed. See Threave for details.")
 		}
 		if e.Type == "agent.run.cancelled" {
-			return d.send(ctx, key, "Turn cancelled.")
+			return d.enqueue(ctx, key, "Turn cancelled.")
 		}
 	}
 	return nil

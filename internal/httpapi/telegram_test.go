@@ -109,7 +109,23 @@ func TestTelegramDispatchAndCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := telegram.New(ctx, db, stream, runs)
-	NewRouter(Dependencies{Store: db, Events: stream, Runs: runs, Agents: reg, Telegram: service, Workdir: t.TempDir()})
+	router := NewRouter(Dependencies{Store: db, Events: stream, Runs: runs, Agents: reg, Telegram: service, Workdir: t.TempDir()})
+	for _, tc := range []struct {
+		media, body string
+		code        int
+	}{
+		{"text/plain", `{"text":"hello"}`, 415},
+		{"application/json", `{"text":" "}`, 400},
+		{"application/json", `{"text":"hello"}`, 409},
+	} {
+		req := httptest.NewRequest("POST", "/api/sessions/"+sess.ID+"/telegram/send", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", tc.media)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != tc.code {
+			t.Fatalf("got %d: %s", rec.Code, rec.Body.String())
+		}
+	}
 	if err = db.CreateTelegramBinding(ctx, store.TelegramBinding{ID: "binding", SessionID: sess.ID, BotID: 123, Config: json.RawMessage(`{"state":"connected"}`)}); err != nil {
 		t.Fatal(err)
 	}

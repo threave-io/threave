@@ -66,7 +66,7 @@ export function SessionSettings({
     <div className={cn(!embedded && 'session-settings-body px-3 pb-3', 'flex h-full min-h-0 flex-col overflow-y-auto')}>
       <SettingsPanel className={embedded ? undefined : 'px-0 pt-0'}>
         <section className={cn(!embedded && 'rounded-lg border border-border/80 bg-background/72 p-4 shadow-sm')} aria-label="Session configuration">
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-2">
             <div className="md:col-span-2">
               <SessionRenameForm key={`${session.id}:${session.title}`} title={session.title} onSave={onUpdateTitle} />
             </div>

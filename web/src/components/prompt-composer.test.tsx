@@ -1465,3 +1465,36 @@ test('Claude can return to Default and then save another model when the server o
   expect(screen.getByRole('button', { name: 'Model' })).toHaveTextContent('Sonnet')
   expect(onUpdate).toHaveBeenCalledTimes(2)
 })
+
+test.each(['idle', 'running'] as const)('sends /telegram directly while %s', async (sessionStatus) => {
+  const onSubmit = vi.fn()
+  const fetch = vi.fn(async (url: string) => Response.json(url.endsWith('/telegram/send') ? { sent: true } : { messages: [] }))
+  vi.stubGlobal('fetch', fetch)
+  render(<PromptComposer sessionID="sess_1" sessionStatus={sessionStatus} disabled={sessionStatus === 'running'} disabledReason="" onCancel={vi.fn()} onSubmit={onSubmit} />)
+  const prompt = screen.getByLabelText('Prompt')
+  fireEvent.change(prompt, { target: { value: '/telegram First line\nsecond line' } })
+  expect(screen.getByRole('button', { name: 'Send to Telegram' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: /Queue message/ })).toBeDisabled()
+  fireEvent.keyDown(prompt, { key: 'Enter' })
+  expect(await screen.findByText('Sent to Telegram')).toBeVisible()
+  expect(fetch).toHaveBeenCalledWith('/api/sessions/sess_1/telegram/send', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ text: 'First line\nsecond line' }),
+  }))
+  expect(onSubmit).not.toHaveBeenCalled()
+  expect(prompt).toHaveValue('')
+})
+
+test('keeps a failed Telegram draft and never sends it to the agent', async () => {
+  const onSubmit = vi.fn()
+  const onError = vi.fn()
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/telegram/send')
+    ? Response.json({ error: 'Connect Telegram first' }, { status: 409 })
+    : Response.json({ messages: [] })))
+  render(<PromptComposer sessionID="sess_1" disabled={false} disabledReason="" onSubmit={onSubmit} onError={onError} />)
+  const prompt = screen.getByLabelText('Prompt')
+  fireEvent.change(prompt, { target: { value: '/telegram hello' } })
+  fireEvent.keyDown(prompt, { key: 'Enter' })
+  await waitFor(() => expect(onError).toHaveBeenCalledWith('Connect Telegram first'))
+  expect(prompt).toHaveValue('/telegram hello')
+  expect(onSubmit).not.toHaveBeenCalled()
+})

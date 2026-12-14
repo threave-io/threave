@@ -2071,9 +2071,8 @@ func (api API) dispatchQueuedMessage(ctx context.Context, sessionID string) (sta
 	if queued.SourceKind == "manual" {
 		api.markWebTurn(ctx, session.ID, queued.ID, runID, sourceMetadata)
 	}
-	if queued.SourceKind == "telegram" {
+	if queued.SourceKind == "telegram" || scheduledOccurrence != nil {
 		sourceMetadata["run_id"] = runID
-		metadata["run_trigger"] = "telegram"
 	}
 	if err := api.appendUserMessage(ctx, session.ID, queued.Content, nil, skills, eventOptions, sourceMetadata, queued.ID); err != nil {
 		cleanup()
@@ -2537,6 +2536,9 @@ func (api API) runAgent(
 	runtimeContext := api.agentRuntimeContext(session, runID)
 	if metadata["run_trigger"] == "telegram" {
 		runtimeContext += "\nThis turn came from Telegram. Threave delivers your commentary and final reply automatically. Do not send them separately."
+	}
+	if metadata["run_trigger"] == "schedule" {
+		runtimeContext += scheduledTelegramContext(metadata)
 	}
 	err := agent.Run(ctx, agents.AgentInput{
 		SessionID:         session.ID,

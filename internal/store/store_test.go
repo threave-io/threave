@@ -942,7 +942,7 @@ func TestManualQueuedMessageClaimsBeforeScheduledOccurrence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.MaterializeScheduleOccurrence(ctx, MaterializeScheduleOccurrenceParams{ScheduleID: schedule.ID, SessionID: session.ID, Prompt: "Scheduled", Trigger: "manual", ScheduledFor: time.Now()}); err != nil {
+	if _, err := database.MaterializeScheduleOccurrence(ctx, MaterializeScheduleOccurrenceParams{ScheduleID: schedule.ID, SessionID: session.ID, Trigger: "manual", ScheduledFor: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	manual, err := database.EnqueueMessage(ctx, EnqueueMessageParams{SessionID: session.ID, Content: "Manual", MaxPending: 5})

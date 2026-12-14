@@ -1,9 +1,14 @@
 import userEvent from '@testing-library/user-event'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import TelegramSettings from './telegram-settings'
+import { SessionSettingsPage } from './session-settings-page'
 import { sessionPath, sessionRouteFromPathname } from '@/lib/routes'
+import type { TelegramStatus } from '@/lib/api'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 test('Telegram settings change mirroring for the selected session', async () => {
   const path = sessionPath('sess_123', 'telegram')
@@ -45,4 +50,95 @@ test('setup instructions open without submitting the connection form', async () 
   await user.click(screen.getByRole('button', { name: 'Server bot name help' }))
   expect(screen.getByText(/BotFather/)).toBeVisible()
   expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+test('shows connection health and allows retry, pause and resume while reconnecting', async () => {
+  const user = userEvent.setup()
+  const now = Math.floor(Date.now() / 1000)
+  const posts: string[] = []
+  let state: TelegramStatus['state'] = 'reconnecting'
+  const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+    if (init.method === 'POST') {
+      expect(new Headers(init.headers).get('X-Threave-Telegram')).toBe('settings')
+      const { action } = JSON.parse(String(init.body))
+      posts.push(action)
+      if (action === 'pause') state = 'paused'
+      if (action === 'resume') state = 'connected'
+    }
+    return Response.json({
+      state, username: 'test_bot', sender_id: 123, mode: 'replies',
+      last_poll: now - 30, last_received: now - 20, last_delivered: now - 10,
+      pending: 4, failed: 2, uncertain: 1,
+      next_retry: state === 'reconnecting' && !posts.includes('retry') ? now + 60 : undefined,
+    })
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<TelegramSettings sessionID="sess_123" />)
+
+  const health = within(await screen.findByRole('region', { name: 'Connection health' }))
+  for (const [label, value] of [
+    ['Last poll', new Date((now - 30) * 1000).toLocaleString()],
+    ['Last received', new Date((now - 20) * 1000).toLocaleString()],
+    ['Last delivered', new Date((now - 10) * 1000).toLocaleString()],
+    ['Pending', '4'], ['Failed', '2'], ['Uncertain', '1'],
+  ]) {
+    expect(health.getByText(label).nextElementSibling).toHaveTextContent(value)
+  }
+  expect(health.getByText(/Next retry in \d+s/)).toBeVisible()
+  expect(screen.getByRole('combobox', { name: 'Web activity in Telegram' })).toHaveValue('replies')
+  await user.click(screen.getByRole('button', { name: 'Retry now' }))
+  await waitFor(() => expect(health.queryByText(/Next retry in/)).not.toBeInTheDocument())
+  await user.click(screen.getByRole('button', { name: 'Pause' }))
+  await user.click(await screen.findByRole('button', { name: 'Resume' }))
+  await screen.findByText('connected', { exact: true })
+  expect(posts).toEqual(['retry', 'pause', 'resume'])
+})
+
+test('counts down and refreshes connection health while reconnecting', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-09-01T12:00:00Z'))
+  const nextRetry = Date.now() / 1000 + 5
+  const fetch = vi.fn()
+    .mockImplementationOnce(async () => Response.json({ state: 'reconnecting', next_retry: nextRetry }))
+    .mockImplementation(async () => Response.json({ state: 'connected' }))
+  vi.stubGlobal('fetch', fetch)
+
+  await act(async () => { render(<TelegramSettings sessionID="sess_123" />) })
+  expect(screen.getByText('Next retry in 5s')).toBeVisible()
+  await act(() => vi.advanceTimersByTimeAsync(1000))
+  expect(screen.getByText('Next retry in 4s')).toBeVisible()
+  await act(() => vi.advanceTimersByTimeAsync(1000))
+  expect(screen.getByText('connected', { exact: true })).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Retry now' })).not.toBeInTheDocument()
+})
+
+test('loads Telegram settings only when its tab is active', async () => {
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    disconnect() {}
+  })
+  const fetch = vi.fn(async () => Response.json({ state: 'disconnected' }))
+  vi.stubGlobal('fetch', fetch)
+  const props = {
+    session: {
+      id: 'sess_123', title: 'Session', agent_type: 'fake' as const, status: 'idle' as const,
+      workspace_path: '/repo', event_count: 0, tool_count: 0, created_at: '2026-09-01T12:00:00Z',
+      updated_at: '2026-09-01T12:00:00Z', completed_at: null, archived_at: null,
+    },
+    showDebugEvents: false,
+    onShowDebugEventsChange: vi.fn(),
+    onUpdateTitle: vi.fn(),
+    onUpdateWorkspace: vi.fn(),
+    onUpdateAgentOptions: vi.fn(),
+    onSelectSection: vi.fn(),
+    scheduleRefreshKey: 0,
+    onOpenFile: vi.fn(),
+    mobileSessionOverview: null,
+  }
+  const { rerender } = render(<SessionSettingsPage {...props} section="settings" />)
+  await screen.findByRole('region', { name: 'Session configuration' })
+  expect(fetch).not.toHaveBeenCalled()
+  rerender(<SessionSettingsPage {...props} section="telegram" />)
+  await screen.findByLabelText('Server bot name')
+  expect(fetch).toHaveBeenCalledWith('/api/sessions/sess_123/telegram', expect.anything())
 })

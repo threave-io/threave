@@ -19,11 +19,12 @@ type EventAppender interface {
 }
 
 type Input struct {
-	Name     string  `json:"name"`
-	Prompt   string  `json:"prompt"`
-	Cadence  Cadence `json:"cadence"`
-	Timezone string  `json:"timezone"`
-	Enabled  bool    `json:"enabled"`
+	TelegramDelivery *string `json:"telegram_delivery"`
+	Name             string  `json:"name"`
+	Prompt           string  `json:"prompt"`
+	Cadence          Cadence `json:"cadence"`
+	Timezone         string  `json:"timezone"`
+	Enabled          bool    `json:"enabled"`
 }
 
 type Service struct {
@@ -96,7 +97,7 @@ func (s *Service) Create(ctx context.Context, sessionID string, input Input) (st
 	if err != nil {
 		return store.SessionSchedule{}, err
 	}
-	item, err := s.store.CreateSchedule(ctx, store.CreateScheduleParams{SessionID: sessionID, Name: normalized.Name, Prompt: normalized.Prompt, Cadence: cadenceJSON, Timezone: normalized.Timezone, Enabled: normalized.Enabled, NextRunAt: next})
+	item, err := s.store.CreateSchedule(ctx, store.CreateScheduleParams{SessionID: sessionID, Name: normalized.Name, Prompt: normalized.Prompt, Cadence: cadenceJSON, Timezone: normalized.Timezone, Enabled: normalized.Enabled, NextRunAt: next, TelegramDelivery: normalized.TelegramDelivery})
 	if err != nil {
 		return store.SessionSchedule{}, err
 	}
@@ -114,7 +115,7 @@ func (s *Service) Update(ctx context.Context, sessionID, id string, input Input)
 	if err != nil {
 		return store.SessionSchedule{}, err
 	}
-	item, err := s.store.UpdateSchedule(ctx, store.UpdateScheduleParams{SessionID: sessionID, ID: id, Name: normalized.Name, Prompt: normalized.Prompt, Cadence: cadenceJSON, Timezone: normalized.Timezone, Enabled: normalized.Enabled, NextRunAt: next})
+	item, err := s.store.UpdateSchedule(ctx, store.UpdateScheduleParams{SessionID: sessionID, ID: id, Name: normalized.Name, Prompt: normalized.Prompt, Cadence: cadenceJSON, Timezone: normalized.Timezone, Enabled: normalized.Enabled, NextRunAt: next, TelegramDelivery: normalized.TelegramDelivery})
 	if err != nil {
 		return store.SessionSchedule{}, err
 	}
@@ -149,10 +150,6 @@ func (s *Service) PauseForArchive(ctx context.Context, sessionID string) error {
 }
 
 func (s *Service) RunNow(ctx context.Context, sessionID, id string) (store.ScheduleOccurrence, error) {
-	item, err := s.store.GetSchedule(ctx, sessionID, id)
-	if err != nil {
-		return store.ScheduleOccurrence{}, err
-	}
 	session, err := s.store.GetSession(ctx, sessionID)
 	if err != nil {
 		return store.ScheduleOccurrence{}, err
@@ -161,7 +158,7 @@ func (s *Service) RunNow(ctx context.Context, sessionID, id string) (store.Sched
 		return store.ScheduleOccurrence{}, fmt.Errorf("%w: session is archived", store.ErrInvalidArgument)
 	}
 	now := s.now()
-	occurrence, err := s.store.MaterializeScheduleOccurrence(ctx, store.MaterializeScheduleOccurrenceParams{ScheduleID: id, SessionID: sessionID, Prompt: item.Prompt, Trigger: "manual", ScheduledFor: now})
+	occurrence, err := s.store.MaterializeScheduleOccurrence(ctx, store.MaterializeScheduleOccurrenceParams{ScheduleID: id, SessionID: sessionID, Trigger: "manual", ScheduledFor: now})
 	if err != nil {
 		return store.ScheduleOccurrence{}, err
 	}
@@ -305,7 +302,7 @@ func (s *Service) processDue(ctx context.Context) {
 				continue
 			}
 		}
-		occurrence, err := s.store.MaterializeScheduleOccurrence(ctx, store.MaterializeScheduleOccurrenceParams{ScheduleID: item.ID, SessionID: item.SessionID, Prompt: item.Prompt, Trigger: "scheduled", ScheduledFor: *item.NextRunAt, NextRunAt: &next, Advance: true})
+		occurrence, err := s.store.MaterializeScheduleOccurrence(ctx, store.MaterializeScheduleOccurrenceParams{ScheduleID: item.ID, SessionID: item.SessionID, Trigger: "scheduled", ScheduledFor: *item.NextRunAt, NextRunAt: &next, Advance: true})
 		if err != nil {
 			if !errors.Is(err, store.ErrNotFound) {
 				log.Printf("materialize scheduled occurrence failed: schedule_id=%s error=%v", item.ID, err)

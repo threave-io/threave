@@ -202,6 +202,7 @@ type QueuedMessage struct {
 }
 
 type SessionSchedule struct {
+	TelegramDelivery string
 	ID               string
 	SessionID        string
 	Name             string
@@ -219,18 +220,20 @@ type SessionSchedule struct {
 }
 
 type ScheduleOccurrence struct {
-	ID             string
-	ScheduleID     string
-	SessionID      string
-	QueueMessageID string
-	Trigger        string
-	ScheduledFor   time.Time
-	Status         string
-	RunID          string
-	Error          string
-	CreatedAt      time.Time
-	StartedAt      *time.Time
-	CompletedAt    *time.Time
+	TelegramDelivery        string
+	TelegramScheduleBinding string
+	ID                      string
+	ScheduleID              string
+	SessionID               string
+	QueueMessageID          string
+	Trigger                 string
+	ScheduledFor            time.Time
+	Status                  string
+	RunID                   string
+	Error                   string
+	CreatedAt               time.Time
+	StartedAt               *time.Time
+	CompletedAt             *time.Time
 }
 
 // HostRuntime is the durable control-plane snapshot for one session preview.
@@ -428,30 +431,31 @@ type QueueMessageIDParams struct {
 }
 
 type CreateScheduleParams struct {
-	SessionID string
-	Name      string
-	Prompt    string
-	Cadence   json.RawMessage
-	Timezone  string
-	Enabled   bool
-	NextRunAt *time.Time
+	TelegramDelivery *string
+	SessionID        string
+	Name             string
+	Prompt           string
+	Cadence          json.RawMessage
+	Timezone         string
+	Enabled          bool
+	NextRunAt        *time.Time
 }
 
 type UpdateScheduleParams struct {
-	SessionID string
-	ID        string
-	Name      string
-	Prompt    string
-	Cadence   json.RawMessage
-	Timezone  string
-	Enabled   bool
-	NextRunAt *time.Time
+	TelegramDelivery *string
+	SessionID        string
+	ID               string
+	Name             string
+	Prompt           string
+	Cadence          json.RawMessage
+	Timezone         string
+	Enabled          bool
+	NextRunAt        *time.Time
 }
 
 type MaterializeScheduleOccurrenceParams struct {
 	ScheduleID   string
 	SessionID    string
-	Prompt       string
 	Trigger      string
 	ScheduledFor time.Time
 	NextRunAt    *time.Time

@@ -18,6 +18,8 @@ export type ScheduleCadence =
   | { kind: 'weekly'; time: string; weekdays: string[] }
   | { kind: 'cron'; expression: string }
 
+export type ScheduleTelegramDelivery = 'silent' | 'explicit' | 'final' | 'full'
+
 export type SessionSchedule = {
   id: string
   session_id: string
@@ -25,6 +27,7 @@ export type SessionSchedule = {
   prompt: string
   cadence: ScheduleCadence
   timezone: string
+  telegram_delivery?: ScheduleTelegramDelivery
   enabled: boolean
   next_run_at: string | null
   pending_count: number
@@ -52,6 +55,7 @@ export type ScheduleInput = {
   prompt: string
   cadence: ScheduleCadence
   timezone: string
+  telegram_delivery?: ScheduleTelegramDelivery
   enabled: boolean
 }
 
@@ -1770,14 +1774,32 @@ export async function markNotificationSeen(sessionID: string, seq: number) {
 
 export type TelegramStatus = {
   mode?: 'off' | 'replies' | 'conversation'
-  state: 'disconnected' | 'pairing' | 'matched' | 'connected' | 'paused' | 'expired' | 'failed'
+  state: 'disconnected' | 'pairing' | 'matched' | 'connected' | 'reconnecting' | 'paused' | 'expired' | 'failed'
   username?: string
   sender_id?: number
   code?: string
   expires?: number
   error?: string
   uncertain?: number
+  pending?: number
+  failed?: number
   last_poll?: number
+  last_received?: number
+  last_delivered?: number
+  next_retry?: number
+}
+
+export async function sendSessionTelegram(sessionID: string, text: string) {
+  try {
+    const receipt = await requestJSON<{ sent: boolean }>(`/api/sessions/${encodeURIComponent(sessionID)}/telegram/send`, {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    })
+    if (!receipt.sent) throw new Error()
+  } catch (error) {
+    if (error instanceof APIError) throw error
+    throw new Error('Telegram delivery unconfirmed. Check the chat before resending.', { cause: error })
+  }
 }
 
 export function sessionTelegram(sessionID: string, action?: string, name?: string) {

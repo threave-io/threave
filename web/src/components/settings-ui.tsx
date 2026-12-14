@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 
 export function SettingsPanel({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cn('flex w-full min-w-0 flex-1 flex-col gap-4 p-4 pb-16 text-sm [overflow-wrap:anywhere] [&>*]:shrink-0', className)}>
+    <div className={cn('flex w-full min-w-0 flex-1 flex-col gap-3 p-3 pb-16 text-sm [overflow-wrap:anywhere] [&>*]:shrink-0', className)}>
       {children}
     </div>
   )

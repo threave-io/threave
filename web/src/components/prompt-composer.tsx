@@ -34,6 +34,7 @@ import {
   type AgentEvent,
   fetchAgentOptions,
   fetchSessionSkills,
+  sendSessionTelegram,
   fetchQueuedMessages,
   type AgentType,
   type AgentSkill,
@@ -270,11 +271,19 @@ export function PromptComposer({
   const hasAttachments = attachments.length > 0
   const hasSelectedSkills = selectedSkills.length > 0
   const shouldLoadSkills = hasSelectedSkills || skillsOpen || skillTypeahead !== null
-  const canSubmit = !submissionBlocked && !offline && !disabled && !submitting && !cancelling && !queueActionPending && (content.trim().length > 0 || hasAttachments || hasSelectedSkills)
-  const showSendNow = (agentType === 'codex' || agentType === 'claude') && sessionStatus === 'running'
+  const telegramCommand = /^\s*\/telegram(?:\s|$)/.test(content)
+  const [telegramSent, setTelegramSent] = useState(false)
+  useEffect(() => {
+    if (!telegramSent) return
+    const timer = window.setTimeout(() => setTelegramSent(false), 3500)
+    return () => window.clearTimeout(timer)
+  }, [telegramSent])
+  const canSubmit = !submissionBlocked && !offline && (!disabled || (telegramCommand && sessionStatus === 'running')) && !submitting && !cancelling && !queueActionPending && (content.trim().length > 0 || hasAttachments || hasSelectedSkills)
+  const showSendNow = !telegramCommand && (agentType === 'codex' || agentType === 'claude') && sessionStatus === 'running'
   const canSendNow = showSendNow && Boolean(steeringRunID) && !hasPendingUserInput && !submissionBlocked && !offline && !submitting && !cancelling && !queueActionPending && (content.trim().length > 0 || hasAttachments || hasSelectedSkills)
   const queueBlockedByAttachments = hasAttachments
   const canQueue =
+    !telegramCommand &&
     !submissionBlocked &&
     !offline &&
     !submitting &&
@@ -833,8 +842,18 @@ export function PromptComposer({
       setSelectedSkills([])
       setSkillTypeahead(null)
     }
-    if (!prepareBeforeClear) clearPreparedDraft()
+    if (!prepareBeforeClear && !telegramCommand) clearPreparedDraft()
     try {
+      setTelegramSent(false)
+      if (telegramCommand) {
+        const text = submittedContent.trim().slice('/telegram'.length).trim()
+        if (!sessionID || !text) throw new Error('Use /telegram followed by your message in a session.')
+        if (submittedAttachments.length || submittedSkills.length) throw new Error('Telegram accepts plain text only. Remove images and selected skills.')
+        await sendSessionTelegram(sessionID, text)
+        clearPreparedDraft()
+        setTelegramSent(true)
+        return
+      }
       const submitAttachments = submittedAttachments.map((attachment) => ({
         name: attachment.name,
         media_type: attachment.media_type,
@@ -911,7 +930,7 @@ export function PromptComposer({
       insertTextareaNewline(event.currentTarget, setContent)
       return
     }
-    if (sessionStatus === 'running') {
+    if (!telegramCommand && sessionStatus === 'running') {
       event.preventDefault()
       void enqueueDraft(true)
       return
@@ -1108,6 +1127,10 @@ export function PromptComposer({
   }
 
   async function enqueueDraft(forceRestoreFocus = false) {
+    if (telegramCommand) {
+      onError?.('Telegram messages send directly. Use Enter to send.')
+      return
+    }
     if (offline || submissionBlocked || submitting || submitActionRef.current || queueActionRef.current) return
     const trimmed = content.trim()
     if (!trimmed && selectedSkills.length === 0) {
@@ -1255,6 +1278,7 @@ export function PromptComposer({
 
   return (
     <form onSubmit={(event) => void handleSubmit(event)} className="prompt-composer-shell relative shrink-0 px-3 pb-3">
+      {telegramSent && !content && <p role="status" className="mb-2 text-xs text-muted-foreground">Sent to Telegram</p>}
       {draftStorageError ? <p role="alert" className="mb-2 text-xs text-destructive">{draftStorageError}</p> : null}
       {queuedMessages.length > 0 ? (
         <div className="pointer-events-auto relative z-0 mx-3 -mb-3 rounded-t-[20px] border border-border/85 border-b-0 bg-surface-muted/75 px-4 pb-4 pt-2 shadow-[0_10px_24px_hsl(var(--foreground)/0.08)] backdrop-blur">
@@ -1554,17 +1578,18 @@ export function PromptComposer({
               >
                 <Square />
               </Button>
-            ) : (
+            ) : null}
+            {!canCancel || telegramCommand ? (
               <Button
                 type="submit"
                 disabled={!canSubmit}
-                aria-label="Submit prompt"
+                aria-label={telegramCommand ? 'Send to Telegram' : 'Submit prompt'}
                 className="h-8 px-2.5 text-sm"
               >
                 <Send />
-                <span className="composer-wide-label">{submitting ? 'Sending' : 'Send'}</span>
+                <span className={telegramCommand ? undefined : 'composer-wide-label'}>{submitting ? 'Sending' : telegramCommand ? 'Telegram' : 'Send'}</span>
               </Button>
-            )}
+            ) : null}
           </div>
         </div>
       </div>

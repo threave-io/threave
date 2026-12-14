@@ -391,3 +391,57 @@ func TestRunPreferredDirectWorker(t *testing.T) {
 		t.Fatal(body)
 	}
 }
+
+func TestTelegramSend(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		var body map[string]string
+		if r.Method != "POST" || r.URL.Path != "/api/sessions/sess_test/telegram/send" || r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&body) != nil || len(body) != 1 || body["text"] != "test\nnotice" {
+			t.Errorf("unexpected request %s %v", r.URL, body)
+		}
+		fmt.Fprint(w, `{"sent":true}`)
+	}))
+	defer server.Close()
+	var stdout bytes.Buffer
+	cli := CLI{Stdout: &stdout, Stdin: strings.NewReader("test\nnotice"), Getenv: func(key string) string {
+		return map[string]string{"THREAVE_API_URL": server.URL, "THREAVE_SESSION_ID": "sess_test"}[key]
+	}}
+	for _, arg := range []string{"test\nnotice", "--stdin"} {
+		if err := cli.Run(context.Background(), []string{"telegram", "send", arg}); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(stdout.String(), `"sent": true`) {
+			t.Fatal(stdout.String())
+		}
+		stdout.Reset()
+	}
+	for _, args := range [][]string{{"telegram", "send", "  "}, {"telegram", "send", "--session", "", "oops"}, {"telegram", "send", "--stdin", "oops"}} {
+		if err := cli.Run(context.Background(), args); err == nil {
+			t.Fatal(args)
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatal(calls.Load())
+	}
+}
+
+func TestTelegramKeyedScheduledSend(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["text"] != "message" || body["key"] != "daily-1" || body["run_id"] != "run_1" {
+			t.Errorf("unexpected request: %v %v", body, err)
+		}
+		fmt.Fprint(w, `{"sent":true}`)
+	}))
+	defer server.Close()
+	cli := CLI{Stdout: &bytes.Buffer{}, Getenv: func(k string) string {
+		return map[string]string{"THREAVE_API_URL": server.URL, "THREAVE_SESSION_ID": "sess_test", "THREAVE_RUN_ID": "run_1"}[k]
+	}}
+	if err := cli.Run(context.Background(), []string{"telegram", "send", "--key", "daily-1", "message"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cli.Run(context.Background(), []string{"telegram", "send", "--key", strings.Repeat("x", 201), "message"}); err == nil {
+		t.Fatal("oversized key accepted")
+	}
+}

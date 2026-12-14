@@ -6,11 +6,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"math"
+	"math/rand/v2"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"time"
 )
 
@@ -44,41 +49,106 @@ type bot struct{ base string }
 
 var client = &http.Client{Timeout: 35 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 var unreachable = errors.New("Telegram request failed. Check the connection and bot token.")
+var dialFailure = fmt.Errorf("Connection could not be established. %w", unreachable)
 var unsupported = errors.New("Telegram rejected this request.")
+
+type floodWait struct{ delay time.Duration }
+
+func (*floodWait) Error() string { return "Telegram rate limit reached." }
+
+type requestRejected struct{ reason error }
+
+func (e *requestRejected) Error() string { return e.reason.Error() }
+func (e *requestRejected) Unwrap() error { return e.reason }
+
+func sendRejected(err error) bool {
+	var rejected *requestRejected
+	return errors.As(err, &rejected)
+}
+
+func retryDelay(err error, attempt int) (time.Duration, bool) {
+	var flood *floodWait
+	if errors.As(err, &flood) && flood.delay > 0 {
+		return flood.delay, true
+	}
+	if flood == nil && !errors.Is(err, unreachable) {
+		return 0, false
+	}
+	// Equal jitter keeps retries spread out while keeping a minimum delay.
+	limit := min(30*time.Second, 500*time.Millisecond<<min(attempt, 6))
+	return limit/2 + rand.N(limit/2), true
+}
+
+func safeSendRetry(err error) bool {
+	var flood *floodWait
+	return errors.As(err, &flood)
+}
 
 type fields = map[string]any
 
 func (b bot) call(ctx context.Context, method string, data fields, out any) error {
 	body, err := json.Marshal(data)
 	if err != nil {
-		return unreachable
+		return unsupported
 	}
 	req, err := http.NewRequestWithContext(ctx, "POST", b.base+method, bytes.NewReader(body))
 	if err != nil {
-		return unreachable
+		return invalidConfig
 	}
 	req.Header.Set("Content-Type", "application/json")
 	res, err := client.Do(req)
 	if err != nil {
+		// A failed dial happens before any request bytes reach Telegram.
+		// Discard the original URL because it contains the bot token.
+		var op *net.OpError
+		if errors.As(err, &op) && op.Op == "dial" {
+			return dialFailure
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return unreachable
 	}
 	defer res.Body.Close()
-	switch res.StatusCode {
-	case 409:
-		return errors.New("Another poller or webhook owns this bot.")
-	case 429:
-		return errors.New("Telegram rate limit reached. Wait before resuming.")
-	case 400, 404:
-		return unsupported
-	}
 	var envelope struct {
-		OK     bool
-		Result json.RawMessage
+		OK         *bool
+		Result     json.RawMessage
+		ErrorCode  int `json:"error_code"`
+		Parameters struct {
+			RetryAfter int64 `json:"retry_after"`
+		}
 	}
-	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&envelope) != nil || !envelope.OK {
+	decodeErr := json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&envelope)
+	code := res.StatusCode
+	if code == http.StatusOK && decodeErr == nil && envelope.OK != nil && !*envelope.OK {
+		code = envelope.ErrorCode
+	}
+	switch code {
+	case 409:
+		return &requestRejected{errors.New("Another poller or webhook owns this bot.")}
+	case 429:
+		seconds, _ := strconv.ParseInt(res.Header.Get("Retry-After"), 10, 64)
+		seconds = max(seconds, envelope.Parameters.RetryAfter)
+		delay := time.Duration(min(max(seconds, 0), math.MaxInt64/int64(time.Second))) * time.Second
+		if date, err := http.ParseTime(res.Header.Get("Retry-After")); err == nil {
+			delay = max(delay, time.Until(date))
+		}
+		return &floodWait{delay: delay}
+	case 401, 403:
+		return &requestRejected{errors.New("Telegram rejected the bot credentials or access.")}
+	case 408:
 		return unreachable
 	}
-	if out != nil && json.Unmarshal(envelope.Result, out) != nil {
+	if code >= 400 && code < 500 {
+		return &requestRejected{unsupported}
+	}
+	if res.StatusCode >= 300 && res.StatusCode < 400 {
+		return unsupported
+	}
+	if res.StatusCode != http.StatusOK || decodeErr != nil || envelope.OK == nil || !*envelope.OK {
+		return unreachable
+	}
+	if out != nil && (bytes.Equal(envelope.Result, []byte("null")) || json.Unmarshal(envelope.Result, out) != nil) {
 		return unreachable
 	}
 	return nil
