@@ -238,8 +238,10 @@ func (s *Store) MarkNotificationAttention(ctx context.Context, params MarkNotifi
 	if _, err := s.db.ExecContext(
 		ctx,
 		`INSERT INTO notification_attention (session_id, seq, event_type, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?)
-		 ON CONFLICT(session_id) DO UPDATE SET
+		 SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (
+             SELECT 1 FROM sessions WHERE id = ? AND read_seq >= ?
+         )
+         ON CONFLICT(session_id) DO UPDATE SET
 		   seq = CASE WHEN excluded.seq > notification_attention.seq THEN excluded.seq ELSE notification_attention.seq END,
 		   event_type = CASE WHEN excluded.seq >= notification_attention.seq THEN excluded.event_type ELSE notification_attention.event_type END,
 		   updated_at = excluded.updated_at`,
@@ -247,7 +249,7 @@ func (s *Store) MarkNotificationAttention(ctx context.Context, params MarkNotifi
 		params.Seq,
 		strings.TrimSpace(params.EventType),
 		formatTime(now),
-		formatTime(now),
+		formatTime(now), sessionID, params.Seq,
 	); err != nil {
 		return fmt.Errorf("mark notification attention: %w", err)
 	}

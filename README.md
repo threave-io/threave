@@ -98,6 +98,8 @@ Inside a managed session, the lead can use the same CLI. This command creates a 
 "$THREAVE_BIN" run --title "Draft regression tests" --prompt-file task.md --detach --json
 ```
 
+Use `threave sessions read <session-id>` to mark a session read or `threave sessions read --all` for all unarchived sessions. Read positions are shared by clients on the same server. Open clients refresh unread indicators on focus and every ten seconds while visible. New results still appear as unread. Pending input and approval requests stay open.
+
 Use `threave help` for commands or `threave commands --json` for the machine-readable interface.
 
 ## Access from your phone

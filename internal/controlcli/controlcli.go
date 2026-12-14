@@ -125,6 +125,7 @@ var commandSpecs = []commandSpec{
 	{Command: "sessions children <session-id>", Description: "List direct children or all descendants.", RequiresService: true, Output: "session lineage JSON", Flags: []flagSpec{
 		{Name: "recursive", Type: "boolean", Description: "include all descendants"},
 	}},
+	{Command: "sessions read <session-id>|--all", Description: "Mark one session or all unarchived sessions as read across devices.", RequiresService: true, Output: "session read positions JSON"},
 	{Command: "sessions archive <session-id>", Description: "Archive an idle session without deleting its lineage.", RequiresService: true, Output: "updated session JSON"},
 	{Command: "sessions restore <session-id>", Description: "Restore an archived session to the active session list.", RequiresService: true, Output: "updated session JSON"},
 	{Command: "requests list <run-id>", Description: "List unresolved questions and permissions for a run.", RequiresService: true, Output: "request list JSON"},
@@ -340,6 +341,7 @@ Agent control commands:
   sessions list                  list sessions and lineage
   sessions show <session>        inspect a session
   sessions children <session>    list child sessions
+  sessions read <session>|--all mark session results as read across devices
   sessions archive <session>     archive an idle session
   sessions restore <session>     restore an archived session
   sessions send <session-id>     send, queue, or steer a follow-up

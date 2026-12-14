@@ -72,6 +72,7 @@ type Session struct {
 	TokenCount               int64
 	PendingInputCount        int64
 	PendingPermissionCount   int64
+	ReadSeq                  int64
 	NotificationAttentionSeq int64
 	CreatedAt                time.Time
 	UpdatedAt                time.Time

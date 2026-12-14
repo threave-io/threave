@@ -55,6 +55,8 @@ export function useViewedCompletion(
       attempted = true
       if (attemptedRef.current.size >= 128) attemptedRef.current.clear()
       attemptedRef.current.add(key)
+      // Recheck shared read state if an overlay was covering the result.
+      window.dispatchEvent(new Event('threave:completion-viewed'))
       void markNotificationSeen(sessionID, seq).catch(() => {
         // Best effort only: failure leaves normal notifications enabled.
       })

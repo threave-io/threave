@@ -1,3 +1,4 @@
+import { useReadSync, useSessionReads, withServerReads } from '@/hooks/use-session-reads'
 import { Folder, Menu, MessageSquare, MoreHorizontal, Plus, RefreshCw, Settings, Square, Terminal, WifiOff, X } from 'lucide-react'
 import {
   lazy,
@@ -34,8 +35,6 @@ import {
   archiveSession,
   cancelSession,
   clearSession,
-  clearAllSessionNotificationAttention,
-  clearSessionNotificationAttention,
   compactSession,
   createSession,
   getSession,
@@ -277,9 +276,10 @@ function App() {
     () => mergeNotificationAttentionSeqs(serverNotificationAttentionSeqBySession, notificationAttentionSeqBySession),
     [notificationAttentionSeqBySession, serverNotificationAttentionSeqBySession],
   )
+  const { positions, markRead, readAll, sync } = useSessionReads()
   const effectiveLastSeenSeqBySession = useMemo(
-    () => applyNotificationAttentionSeqs(lastSeenSeqBySession, effectiveNotificationAttentionSeqBySession),
-    [effectiveNotificationAttentionSeqBySession, lastSeenSeqBySession],
+    () => withServerReads(applyNotificationAttentionSeqs(lastSeenSeqBySession, effectiveNotificationAttentionSeqBySession), positions, sessions),
+    [effectiveNotificationAttentionSeqBySession, lastSeenSeqBySession, positions, sessions],
   )
   const hasFaviconAttention = useMemo(
     () => hasSessionAttention(sessions, effectiveLastSeenSeqBySession),
@@ -300,6 +300,7 @@ function App() {
       ),
     [effectiveLastSeenSeqBySession, sessions],
   )
+  useReadSync(serverReachable && dismissibleNotifications.length > 0, sync)
   const theme = useTheme()
   const railContent = useRailContentPreference()
   const release = useReleaseUpdate()
@@ -407,22 +408,9 @@ function App() {
       }
       return next
     })
-    void clearSessionNotificationAttention(sessionID)
-      .then((updatedSession) => {
-        setSessions((current) => {
-          if (!current.some((session) => session.id === updatedSession.id)) {
-            return current
-          }
-          const next = sortSessions(
-            current.map((session) => (session.id === updatedSession.id ? preserveSessionActivity(updatedSession, session) : session)),
-          )
-          sessionsRef.current = next
-          void writePersistentCachedSession(updatedSession)
-          return next
-        })
-      })
-      .catch(() => undefined)
-  }, [])
+    const session = sessionsRef.current.find(item => item.id === sessionID)
+    markRead(sessionID, latestSessionSeq(session ?? null))
+  }, [markRead])
 
   const applySession = useCallback((session: Session) => {
     setSessions((current) => {
@@ -553,6 +541,7 @@ function App() {
   }, [])
 
   const handleComposerFocus = useCallback(() => {
+    if (document.visibilityState !== 'visible' || !document.hasFocus() || appViewRef.current !== 'session') return
     const sessionID = selectedSessionIDRef.current
     if (!sessionID) return
 
@@ -832,6 +821,9 @@ function App() {
     }
   }, [])
 
+  // A notification restored at launch stays held until interaction. For a
+  // completion arriving in an open chat, checking focus and the tail is enough.
+  const liveCompletion = useRef<{ sessionID: string, seq: number } | null>(null)
   const applyIngestedSessionEvent = useCallback(
     (event: AgentEvent) => {
       const knownSession = sessionsRef.current.find((session) => session.id === event.session_id)
@@ -839,7 +831,8 @@ function App() {
       const archivedSelectedSession = selected && event.type === 'session.archived'
       applySessionActivityEvent(event)
       if (selected) selectedEventsRef.current = appendEvent(selectedEventsRef.current, event)
-      if (selected && document.visibilityState === 'visible') {
+      if (selected && isTerminalEvent(event.type)) liveCompletion.current = { sessionID: event.session_id, seq: event.seq }
+      if (selected && document.visibilityState === 'visible' && document.hasFocus() && appViewRef.current === 'session') {
         if (event.type === 'agent.permission.requested') void acknowledgeSessionNotification(event)
       } else if (!knownSession?.muted && event.seq > (knownSession?.mute_seq ?? 0)) {
         playSessionStopSound(event)
@@ -977,24 +970,38 @@ function App() {
     selectedEventsRef.current = liveEvents
   }, [liveEvents])
 
+  const [detachedSession, setDetachedSession] = useState<string | null>(null)
+  const handleFollowingTail = useCallback((following: boolean) => {
+    setFollowingTail(following)
+    setDetachedSession(following ? null : selectedSessionIDRef.current)
+  }, [setFollowingTail])
+
+  const latestSeq = Math.max(lastSeq(liveEvents), latestSessionSeq(selectedSession))
+  const heldSeq = selectedSessionID ? effectiveNotificationAttentionSeqBySession[selectedSessionID] ?? 0 : 0
+  const sharedSeq = Math.max(selectedSession?.read_seq ?? 0, positions[selectedSessionID ?? ''] ?? 0)
   useEffect(() => {
-    if (!selectedSessionID || !notificationAttentionRestored) {
-      return
+    if (!selectedSessionID || !notificationAttentionRestored || appView !== 'session' ||
+        mobileListOpen || hasNewerEvents || detachedSession === selectedSessionID || !latestSeq) return
+    const id = selectedSessionID
+    function check() {
+      if (document.visibilityState !== 'visible' || !document.hasFocus() ||
+          document.querySelector('[role="dialog"][data-state="open"], [aria-modal="true"]')) return
+      const live = liveCompletion.current
+      if (heldSeq >= latestSeq && sharedSeq < heldSeq && (live?.sessionID !== id || live.seq !== heldSeq)) return
+      markSessionSeen(id, latestSeq)
+      if (serverReachable && latestSeq > sharedSeq && selectedSession?.status === 'idle') markRead(id, latestSeq)
     }
-    const latestSeq = Math.max(lastSeq(liveEvents), latestSessionSeq(selectedSession))
-    const heldAttentionSeq = effectiveNotificationAttentionSeqBySession[selectedSessionID] ?? 0
-    if (heldAttentionSeq > 0 && latestSeq <= heldAttentionSeq) {
-      return
+    check()
+    window.addEventListener('focus', check)
+    window.addEventListener('threave:completion-viewed', check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      window.removeEventListener('focus', check)
+      window.removeEventListener('threave:completion-viewed', check)
+      document.removeEventListener('visibilitychange', check)
     }
-    markSessionSeen(selectedSessionID, latestSeq)
-  }, [
-    effectiveNotificationAttentionSeqBySession,
-    liveEvents,
-    markSessionSeen,
-    notificationAttentionRestored,
-    selectedSession,
-    selectedSessionID,
-  ])
+  }, [appView, detachedSession, hasNewerEvents, heldSeq, latestSeq, markRead, markSessionSeen,
+    mobileListOpen, notificationAttentionRestored, selectedSessionID, selectedSession?.status, serverReachable, sharedSeq])
 
   const loadSessions = useCallback(
     async (options: { showLoading?: boolean; resyncStream?: boolean } = {}) => {
@@ -1115,7 +1122,7 @@ function App() {
 
     try {
       await Promise.all([
-        clearAllSessionNotificationAttention(),
+        readAll(),
         ...notificationSessionIDs.map((sessionID) => clearNotificationAttention(sessionID)),
       ])
     } catch (dismissError) {
@@ -1126,6 +1133,7 @@ function App() {
     }
   }, [
     dismissingNotifications,
+    readAll,
     effectiveNotificationAttentionSeqBySession,
     lastSeenSeqBySession,
     loadSessions,
@@ -2201,7 +2209,7 @@ function App() {
               onLoadOlderEvents={loadOlderEvents}
               onLoadNewerEvents={loadNewerEvents}
               onJumpToLatest={handleJumpToLatest}
-              onFollowingTailChange={setFollowingTail}
+              onFollowingTailChange={handleFollowingTail}
               errorMessage={chatErrorMessage}
               showDebugEvents={showDebugEvents}
               onSubmitPrompt={handleSubmitPrompt}

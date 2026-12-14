@@ -593,7 +593,7 @@ func (c CLI) sessions(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(rest) == 0 {
-		return usageError("usage: threave sessions list|show|children|archive|restore|send")
+		return usageError("usage: threave sessions list|show|children|read|archive|restore|send")
 	}
 	switch rest[0] {
 	case "list":
@@ -628,6 +628,19 @@ func (c CLI) sessions(ctx context.Context, args []string) error {
 			return err
 		}
 		return c.renderValue(format, "children", value)
+	case "read":
+		if len(rest) != 2 || strings.TrimSpace(rest[1]) == "" || (strings.HasPrefix(rest[1], "-") && rest[1] != "--all") {
+			return usageError("usage: threave sessions read <session-id>|--all")
+		}
+		body := map[string]any{"session_id": rest[1]}
+		if rest[1] == "--all" {
+			body = map[string]any{"all": true}
+		}
+		var value any
+		if err := c.doJSON(ctx, http.MethodPost, server+"/api/sessions/read", body, &value); err != nil {
+			return err
+		}
+		return c.renderValue(format, "reads", value)
 	case "archive", "restore":
 		if len(rest) != 2 {
 			return usageError("sessions %s requires one session ID", rest[0])

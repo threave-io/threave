@@ -114,6 +114,7 @@ export type Session = {
   last_event_seq?: number
   tool_count: number
   token_count?: number
+  read_seq?: number
   notification_attention_seq?: number
   pending_input?: boolean
   pending_permission_count?: number
@@ -986,16 +987,10 @@ function dashboardTimeZone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 }
 
-export async function clearSessionNotificationAttention(sessionID: string) {
-  return requestJSON<Session>(`/api/sessions/${encodeURIComponent(sessionID)}/notification-attention/clear`, {
-    method: 'POST',
-  })
-}
-
-export async function clearAllSessionNotificationAttention() {
-  return requestJSON<{ cleared: boolean }>('/api/sessions/notification-attention/clear', {
-    method: 'POST',
-  })
+export function sessionReads(request?: { session_id: string, seq: number } | { all: true }) {
+  return requestJSON<{ reads: Record<string, number> }>('/api/sessions/read', request
+    ? { method: 'POST', body: JSON.stringify(request) }
+    : {})
 }
 
 export async function createSession(params: {

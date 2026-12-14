@@ -410,6 +410,8 @@ func NewRouter(deps ...Dependencies) http.Handler {
 	}
 	if api.store != nil {
 		r.Get("/api/sessions", api.listSessionsHandler)
+		r.Get("/api/sessions/read", api.sessionReadsHandler)
+		r.Post("/api/sessions/read", api.sessionReadsHandler)
 		r.Post("/api/sessions/notification-attention/clear", api.clearAllSessionNotificationAttentionHandler)
 		r.Get("/api/sessions/{sessionId}", api.getSessionHandler)
 		r.Get("/api/sessions/{sessionId}/children", api.listSessionChildrenHandler)

@@ -1,0 +1,1 @@
+ALTER TABLE sessions ADD COLUMN read_seq INTEGER NOT NULL DEFAULT 0 CHECK (read_seq >= 0);

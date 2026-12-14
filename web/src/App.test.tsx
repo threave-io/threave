@@ -46,6 +46,7 @@ const firstSession = session('sess_1', 'Inspect repo', '2026-06-12T16:02:00Z')
 const secondSession = session('sess_2', 'Write docs', '2026-06-12T16:01:00Z')
 
 beforeEach(() => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 })
   window.history.replaceState({}, '', '/sessions/sess_1')
@@ -765,7 +766,7 @@ test('server notification attention survives app launch for the selected session
 
   await waitFor(() =>
     expect(fetch).toHaveBeenCalledWith(
-      '/api/sessions/sess_1/notification-attention/clear',
+      '/api/sessions/read',
       expect.objectContaining({ method: 'POST', headers: expect.objectContaining({ Accept: 'application/json' }) }),
     ),
   )
@@ -794,7 +795,7 @@ test('focusing the composer clears finished-turn notification attention', async 
 
   await waitFor(() =>
     expect(fetch).toHaveBeenCalledWith(
-      '/api/sessions/sess_1/notification-attention/clear',
+      '/api/sessions/read',
       expect.objectContaining({ method: 'POST', headers: expect.objectContaining({ Accept: 'application/json' }) }),
     ),
   )
@@ -823,8 +824,8 @@ test('dismiss all notifications clears every unseen session without opening them
 
   await waitFor(() =>
     expect(fetch).toHaveBeenCalledWith(
-      '/api/sessions/notification-attention/clear',
-      expect.objectContaining({ method: 'POST', headers: expect.objectContaining({ Accept: 'application/json' }) }),
+      '/api/sessions/read',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ all: true }), headers: expect.objectContaining({ Accept: 'application/json' }) }),
     ),
   )
   expect(screen.queryByRole('img', { name: 'Session has unseen results' })).not.toBeInTheDocument()
@@ -833,6 +834,7 @@ test('dismiss all notifications clears every unseen session without opening them
 })
 
 afterEach(() => {
+  vi.mocked(document.hasFocus).mockRestore()
   vi.unstubAllGlobals()
 })
 
@@ -2170,12 +2172,13 @@ test('session order stays stable during a turn and updates when it finishes', as
   })
   await waitFor(() => expect(rowIDs()).toEqual(['sess_2', 'sess_1']))
 
-  // Opening the finished session fetches an older durable snapshot; keep its turn activity.
+  // A read receipt must preserve the finished turn's position.
   await user.click(screen.getByRole('button', { name: secondSession.title }))
-  await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/sessions/sess_2/notification-attention/clear', expect.anything()))
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/sessions/read',
+    expect.objectContaining({ body: JSON.stringify({ session_id: secondSession.id, seq: 3 }) })))
   expect(rowIDs()).toEqual(['sess_2', 'sess_1'])
   await user.click(screen.getByRole('button', { name: firstSession.title }))
-  await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/sessions/sess_1/notification-attention/clear', expect.anything()))
+  await waitFor(() => expect(window.location.pathname).toBe('/sessions/inspect-repo'))
   expect(rowIDs()).toEqual(['sess_2', 'sess_1'])
 })
 
@@ -2337,6 +2340,72 @@ test('global pin activity moves a background session above newer recent activity
     expect(rows[0]).toHaveAttribute('data-session-id', 'sess_2')
     expect(rows[0]).toHaveAttribute('data-pinned', 'true')
   })
+})
+
+test('a session finishing behind settings stays unread', async () => {
+  window.history.replaceState({}, '', '/sessions/inspect-repo/settings')
+  const fetch = fetchMock({ sessions: [{ ...firstSession, status: 'running' }] })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  const source = await findEventSource('/api/sessions/activity/stream')
+  act(() => source.emit(event(1, 'agent.run.completed', {})))
+  expect(await screen.findByRole('img', { name: 'Session has unseen results' })).toBeInTheDocument()
+  expect(fetch).not.toHaveBeenCalledWith('/api/sessions/read', expect.objectContaining({ method: 'POST' }))
+})
+
+test('watching a selected run finish marks its result read without a click', async () => {
+  const fetch = fetchMock({ sessions: [{ ...firstSession, status: 'running' }] })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  const source = await findEventSource('/api/sessions/activity/stream')
+  act(() => {
+    source.emit(event(1, 'agent.run.started', {}))
+    source.emit(event(2, 'agent.message.completed', { text: 'Done' }))
+    source.emit(event(3, 'agent.run.completed', {}))
+  })
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/sessions/read',
+    expect.objectContaining({ method: 'POST', body: JSON.stringify({ session_id: firstSession.id, seq: 3 }) })))
+  expect(screen.queryByRole('img', { name: 'Session has unseen results' })).not.toBeInTheDocument()
+})
+
+test.each(['hidden', 'blurred'])('a %s session stays unread until returning to the chat', async (reason) => {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  try {
+    const fetch = fetchMock({ sessions: [{ ...firstSession, status: 'running' }] })
+    vi.stubGlobal('fetch', fetch)
+    render(<App />)
+    const source = await findEventSource('/api/sessions/activity/stream')
+    if (reason === 'hidden') visibility.mockReturnValue('hidden')
+    else vi.mocked(document.hasFocus).mockReturnValue(false)
+    act(() => source.emit(event(1, 'agent.run.completed', {})))
+    expect(await screen.findByRole('button', { name: 'Notifications, 1 unread' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Session has unseen results' })).toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalledWith('/api/sessions/read', expect.objectContaining({ method: 'POST' }))
+    visibility.mockReturnValue('visible')
+    vi.mocked(document.hasFocus).mockReturnValue(true)
+    act(() => { window.dispatchEvent(new Event('focus')) })
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/sessions/read',
+      expect.objectContaining({ body: JSON.stringify({ session_id: firstSession.id, seq: 1 }) })))
+    expect(screen.queryByRole('img', { name: 'Session has unseen results' })).not.toBeInTheDocument()
+  } finally {
+    visibility.mockRestore()
+  }
+})
+
+test('a shared cursor clears stale attention but leaves the next result unread', async () => {
+  const fetch = fetchMock({ sessions: [firstSession, { ...secondSession, last_event_seq: 2, notification_attention_seq: 2 }] })
+  const original = fetch.getMockImplementation()!
+  fetch.mockImplementation(async (url, init) => String(url) === '/api/sessions/read' && !init?.method
+    ? jsonResponse({ reads: { sess_2: 2 } })
+    : original(url, init))
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  const source = await findEventSource('/api/sessions/activity/stream')
+  expect(await screen.findByRole('img', { name: 'Session has unseen results' })).toBeInTheDocument()
+  act(() => { window.dispatchEvent(new Event('focus')) })
+  await waitFor(() => expect(screen.queryByRole('img', { name: 'Session has unseen results' })).not.toBeInTheDocument())
+  act(() => source.emit(event(3, 'agent.run.completed', {}, 'sess_2')))
+  expect(await screen.findByRole('img', { name: 'Session has unseen results' })).toBeInTheDocument()
 })
 
 test('global activity stream marks finished unselected sessions as unseen until selected', async () => {
@@ -2950,6 +3019,11 @@ function fetchMock({
           })),
       })
     }
+    if (path.endsWith('/queued-messages') && !init?.method) return jsonResponse({ messages: [] })
+    if (path === '/api/sessions/read') {
+      const body = JSON.parse(String(init?.body ?? '{}'))
+      return jsonResponse({ reads: body.session_id ? { [body.session_id]: body.seq } : {} })
+    }
     const sessionMatch = path.match(/^\/api\/sessions\/([^/?]+)$/)
     if (sessionMatch) {
       const matchedSessionIndex = sessions.findIndex((session) => session.id === decodeURIComponent(sessionMatch[1]))
@@ -2976,16 +3050,6 @@ function fetchMock({
 				}
         return jsonResponse(matchedSession)
       }
-    }
-    const attentionClearMatch = path.match(/^\/api\/sessions\/([^/?]+)\/notification-attention\/clear$/)
-    if (attentionClearMatch && init?.method === 'POST') {
-      const matchedSession = sessions.find((session) => session.id === decodeURIComponent(attentionClearMatch[1]))
-      if (matchedSession) {
-        return jsonResponse({ ...matchedSession, notification_attention_seq: undefined })
-      }
-    }
-    if (path === '/api/sessions/notification-attention/clear' && init?.method === 'POST') {
-      return jsonResponse({ cleared: true })
     }
     if (path === '/api/sessions/sess_1/clear' && init?.method === 'POST') {
       return jsonResponse({ session_id: 'sess_1', status: 'running' })

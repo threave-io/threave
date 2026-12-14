@@ -148,6 +148,7 @@ type sessionResponse struct {
 	LastEventSeq             int64   `json:"last_event_seq"`
 	ToolCount                int64   `json:"tool_count"`
 	TokenCount               int64   `json:"token_count"`
+	ReadSeq                  int64   `json:"read_seq"`
 	NotificationAttentionSeq int64   `json:"notification_attention_seq,omitempty"`
 	PendingInput             bool    `json:"pending_input"`
 	PendingPermissionCount   int     `json:"pending_permission_count"`
@@ -998,6 +999,7 @@ func sessionResponseFromStore(session store.Session, pendingInput bool, pendingP
 		LastEventSeq:             session.LastEventSeq,
 		ToolCount:                session.ToolCount,
 		TokenCount:               session.TokenCount,
+		ReadSeq:                  session.ReadSeq,
 		NotificationAttentionSeq: session.NotificationAttentionSeq,
 		PendingInput:             pendingInput,
 		PendingPermissionCount:   pendingPermissionCount,

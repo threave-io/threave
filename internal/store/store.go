@@ -166,7 +166,7 @@ func (s *Store) GetSession(ctx context.Context, id string) (Session, error) {
 		        pending_input_count, pending_permission_count,
 		        COALESCE((SELECT muted FROM session_mutes WHERE session_id = sessions.id), 0),
                 COALESCE((SELECT seq FROM session_mutes WHERE session_id = sessions.id), 0),
-                COALESCE((SELECT seq FROM notification_attention WHERE notification_attention.session_id = sessions.id), 0) AS notification_attention_seq,
+                sessions.read_seq, COALESCE((SELECT seq FROM notification_attention WHERE notification_attention.session_id = sessions.id), 0) AS notification_attention_seq,
 		        created_at, updated_at, last_activity_at, completed_at, archived_at, pinned_at,
 		        parent_session_id, spawned_by_run_id, lineage_depth,
 		        (SELECT COUNT(*) FROM sessions children WHERE children.parent_session_id = sessions.id AND children.archived_at IS NULL) AS child_count
@@ -194,7 +194,7 @@ func (s *Store) ListSessions(ctx context.Context, params ListSessionsParams) ([]
 		        pending_input_count, pending_permission_count,
 		        COALESCE((SELECT muted FROM session_mutes WHERE session_id = sessions.id), 0),
                 COALESCE((SELECT seq FROM session_mutes WHERE session_id = sessions.id), 0),
-                COALESCE((SELECT seq FROM notification_attention WHERE notification_attention.session_id = sessions.id), 0) AS notification_attention_seq,
+                sessions.read_seq, COALESCE((SELECT seq FROM notification_attention WHERE notification_attention.session_id = sessions.id), 0) AS notification_attention_seq,
 		        created_at, updated_at, last_activity_at, completed_at, archived_at, pinned_at,
 		        parent_session_id, spawned_by_run_id, lineage_depth,
 		        (SELECT COUNT(*) FROM sessions children WHERE children.parent_session_id = sessions.id AND children.archived_at IS NULL) AS child_count
@@ -1836,7 +1836,7 @@ func scanSession(row rowScanner) (Session, error) {
 		&tokenCount,
 		&pendingInputCount,
 		&pendingPermissionCount,
-		&session.Muted, &session.MuteSeq, &notificationAttentionSeq,
+		&session.Muted, &session.MuteSeq, &session.ReadSeq, &notificationAttentionSeq,
 		&createdAt,
 		&updatedAt,
 		&lastActivityAt,
