@@ -129,6 +129,7 @@ export function SessionDetail({
   const followUpSessionID = session?.id
   const {
     instructions,
+    pendingSeq,
     disabled: instructionActionsDisabled,
     loadError: instructionsLoadError,
     changeError: instructionsChangeError,
@@ -483,7 +484,7 @@ export function SessionDetail({
           onFollowingTailChange={onFollowingTailChange}
           onOpenFilePath={onOpenFilePath}
           onFollowUp={handleFollowUp}
-          instructionActions={{ pinnedMessageSeqs, disabled: instructionActionsDisabled, onChange: changeInstruction }}
+          instructionActions={{ pinnedMessageSeqs, pendingSeq, disabled: instructionActionsDisabled, onChange: changeInstruction }}
           focusSeq={focusedEventSeq}
           focusRequest={focusedEventRequest}
           onVisibleSequenceRangeChange={onVisibleSequenceRangeChange}
@@ -583,6 +584,7 @@ export function SessionDetail({
             <SessionInstructions
               key={`instructions-${session.id}`}
               instructions={instructions}
+              pendingSeq={pendingSeq}
               disabled={instructionActionsDisabled}
               onJump={onJumpToEvent}
               onRemove={(messageSeq) => void changeInstruction(messageSeq, false)}

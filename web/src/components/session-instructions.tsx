@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronDown, Pin, X } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, Loader2, Pin, X } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import type { SessionInstruction } from '@/lib/api'
 import { formatTokenCount } from '@/lib/token-count'
@@ -6,12 +6,13 @@ import { cn } from '@/lib/utils'
 
 type Props = {
   instructions: SessionInstruction[]
+  pendingSeq?: number
   disabled: boolean
   onJump?: (messageSeq: number) => void
   onRemove: (messageSeq: number) => void
 }
 
-export function SessionInstructions({ instructions, disabled, onJump, onRemove }: Props) {
+export function SessionInstructions({ instructions, pendingSeq, disabled, onJump, onRemove }: Props) {
   const [expanded, setExpanded] = useState(false)
   const toggleRef = useRef<HTMLButtonElement>(null)
   const listID = useId()
@@ -22,7 +23,7 @@ export function SessionInstructions({ instructions, disabled, onJump, onRemove }
     sum + Math.ceil(instruction.text.length / 4), 0))
 
   return (
-    <section aria-label="Pinned instructions" className="mx-3 shrink-0 rounded-lg border border-border/85 bg-background/95 shadow-sm">
+    <section aria-label="Pinned instructions" className="mx-3 shrink-0 rounded-lg border border-border/85 bg-surface/95 shadow-sm backdrop-blur">
       <button
         ref={toggleRef}
         type="button"
@@ -68,10 +69,15 @@ export function SessionInstructions({ instructions, disabled, onJump, onRemove }
                   aria-label={`Remove pinned instruction from message ${instruction.message_seq}`}
                   title="Remove pinned instruction"
                   className={actionClassName}
+                  aria-busy={pendingSeq === instruction.message_seq}
                   disabled={disabled}
                   onClick={() => onRemove(instruction.message_seq)}
                 >
-                  <X className="size-4" aria-hidden="true" />
+                  {pendingSeq === instruction.message_seq ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <X className="size-4" aria-hidden="true" />
+                  )}
                 </button>
               </div>
             </li>

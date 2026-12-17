@@ -11,20 +11,26 @@ type InstructionsError = {
   message: string
 }
 
+type InstructionChange = {
+  sessionID: string
+  messageSeq: number
+  pinned: boolean
+}
+
 const emptyInstructions: SessionInstruction[] = []
 
 export function useSessionInstructions(sessionID: string | undefined, revision: number, offline: boolean) {
   const [snapshot, setSnapshot] = useState<InstructionsSnapshot | null>(null)
   const [loadError, setLoadError] = useState<InstructionsError | null>(null)
-  const [changeError, setChangeError] = useState<InstructionsError | null>(null)
-  const [changingSessionID, setChangingSessionID] = useState<string | null>(null)
+  const [changeError, setChangeError] = useState<(InstructionsError & InstructionChange) | null>(null)
+  const [pending, setPending] = useState<InstructionChange | null>(null)
   const [retryCount, setRetryCount] = useState(0)
   const refreshRequest = useRef<AbortController | null>(null)
   const changeRequest = useRef<AbortController | null>(null)
-  const changing = changingSessionID === sessionID
+  const changing = pending !== null && pending.sessionID === sessionID
 
   useEffect(() => {
-    setChangingSessionID(null)
+    setPending(null)
     return () => {
       changeRequest.current?.abort()
       changeRequest.current = null
@@ -39,6 +45,11 @@ export function useSessionInstructions(sessionID: string | undefined, revision: 
       if (controller.signal.aborted) return
       setSnapshot({ sessionID, instructions })
       setLoadError(null)
+      // A write can succeed even when its response is lost.
+      setChangeError((error) => {
+        if (!error || error.sessionID !== sessionID) return error
+        return instructions.some((pin) => pin.message_seq === error.messageSeq) === error.pinned ? null : error
+      })
     }).catch((error: unknown) => {
       if (controller.signal.aborted) return
       setLoadError({ sessionID, message: error instanceof Error ? error.message : 'Request failed.' })
@@ -52,7 +63,7 @@ export function useSessionInstructions(sessionID: string | undefined, revision: 
     refreshRequest.current?.abort()
     const controller = new AbortController()
     changeRequest.current = controller
-    setChangingSessionID(sessionID)
+    setPending({ sessionID, messageSeq, pinned })
     setChangeError(null)
     try {
       const instructions = await updateSessionInstruction(sessionID, messageSeq, pinned, controller.signal)
@@ -61,17 +72,18 @@ export function useSessionInstructions(sessionID: string | undefined, revision: 
       setLoadError(null)
     } catch (error) {
       if (controller.signal.aborted) return
-      setChangeError({ sessionID, message: error instanceof Error ? error.message : 'Request failed.' })
+      setChangeError({ sessionID, messageSeq, pinned, message: error instanceof Error ? error.message : 'Request failed.' })
     } finally {
       if (changeRequest.current === controller) {
         changeRequest.current = null
-        setChangingSessionID(null)
+        setPending(null)
       }
     }
   }, [offline, sessionID])
 
   return {
     instructions: snapshot?.sessionID === sessionID ? snapshot?.instructions ?? emptyInstructions : emptyInstructions,
+    pendingSeq: changing ? pending.messageSeq : undefined,
     disabled: offline || changing || snapshot?.sessionID !== sessionID,
     loadError: loadError?.sessionID === sessionID ? loadError?.message : undefined,
     changeError: changeError?.sessionID === sessionID ? changeError?.message : undefined,

@@ -594,3 +594,29 @@ test('pinning a saved user message updates the composer and can jump back or unp
   await waitFor(() => expect(toggle).not.toBeInTheDocument())
   expect(pin).toHaveAttribute('aria-pressed', 'false')
 })
+
+test('a delayed unpin shows progress and reconciles a lost response with saved state', async () => {
+  const text = 'Keep it small.'
+  let saved = true
+  let rejectDelete!: (error: Error) => void
+  const deletion = new Promise<Response>((_, reject) => { rejectDelete = reject })
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === 'DELETE') return deletion
+    return Response.json({ instructions: saved ? [{ message_seq: 7, pin_seq: 10, text }] : [], messages: [] })
+  }))
+  renderDetail({ events: [{ ...event(7, 'user.message.completed', { text }), role: 'user' }] })
+  const toggle = await screen.findByRole('button', { name: 'Pinned instructions (1)' })
+  fireEvent.click(toggle)
+  const remove = screen.getByRole('button', { name: 'Remove pinned instruction from message 7' })
+  const pin = screen.getByRole('button', { name: 'Pin as session instruction' })
+  fireEvent.click(remove)
+  expect(remove).toBeDisabled()
+  expect(remove).toHaveAttribute('aria-busy', 'true')
+  expect(pin).toHaveAttribute('aria-busy', 'true')
+  saved = false
+  rejectDelete(new Error('Lost response'))
+  await waitFor(() => expect(toggle).not.toBeInTheDocument())
+  expect(pin).toBeEnabled()
+  expect(pin).toHaveAttribute('aria-pressed', 'false')
+  expect(screen.queryByText(/Couldn’t update pinned instructions/)).not.toBeInTheDocument()
+})

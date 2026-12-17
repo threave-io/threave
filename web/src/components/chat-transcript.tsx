@@ -64,8 +64,11 @@ const HISTORY_LOAD_EDGE_ROWS = 3
 
 type ChatActivityStatus = { kind: 'thinking' } | { kind: 'working' | 'compacting'; since: string }
 
+const messageActionClass = 'inline-flex size-4 items-center justify-center rounded text-muted-foreground/45 transition-colors hover:bg-muted/55 hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+
 type InstructionActions = {
   pinnedMessageSeqs: ReadonlySet<number>
+  pendingSeq?: number
   disabled: boolean
   onChange: (messageSeq: number, pinned: boolean) => void | Promise<void>
 }
@@ -1070,6 +1073,7 @@ function ChatMessageRow({
   const showMessageCopy = Boolean(message.text)
   const instructionMessageSeq = message.instructionMessageSeq
   const showInstructionPin = instructionMessageSeq !== undefined && instructionActions !== undefined
+  const instructionPending = showInstructionPin && instructionActions.pendingSeq === instructionMessageSeq
   const instructionPinned = showInstructionPin && instructionActions.pinnedMessageSeqs.has(instructionMessageSeq)
   const focusedTool = message.tools.find((tool) => focusSeq >= tool.startSeq && focusSeq <= tool.endSeq)
   const images = message.tools.flatMap((tool) => tool.content.filter((content) => content.kind === 'image'))
@@ -1159,7 +1163,7 @@ function ChatMessageRow({
                 aria-label="Copy message"
                 title={messageCopied ? 'Copied' : 'Copy message'}
                 onClick={() => void handleMessageCopy()}
-                className={cn('inline-flex size-4 items-center justify-center rounded text-muted-foreground/45 transition-colors hover:bg-muted/55 hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', showInstructionPin && 'size-6 pointer-coarse:size-10')}
+                className={cn(messageActionClass, showInstructionPin && 'size-6 pointer-coarse:size-10')}
               >
                 {messageCopied ? (
                   <Check className="size-3" aria-hidden="true" />
@@ -1173,15 +1177,17 @@ function ChatMessageRow({
                 type="button"
                 aria-label="Pin as session instruction"
                 aria-pressed={instructionPinned}
+                aria-busy={instructionPending}
                 title={instructionPinned ? 'Unpin session instruction' : 'Pin as session instruction'}
                 disabled={instructionActions.disabled}
                 onClick={() => void instructionActions.onChange(instructionMessageSeq, !instructionPinned)}
-                className={cn(
-                  'inline-flex size-6 items-center justify-center rounded transition-colors hover:bg-muted/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:size-10',
-                  instructionPinned ? 'text-primary' : 'text-muted-foreground',
-                )}
+                className={cn(messageActionClass, 'size-6 disabled:opacity-50 pointer-coarse:size-10')}
               >
-                <Pin className={cn('size-3.5', instructionPinned && 'fill-current')} aria-hidden="true" />
+                {instructionPending ? (
+                  <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Pin className={cn('size-3', instructionPinned && 'fill-current')} aria-hidden="true" />
+                )}
               </button>
             ) : null}
           </div>
