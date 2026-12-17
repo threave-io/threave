@@ -225,6 +225,7 @@ function App() {
   const [workspaceFileDirty, setWorkspaceFileDirty] = useState(false)
   const [fileRefreshKey, setFileRefreshKey] = useState(0)
   const [eventRefreshKey, setEventRefreshKey] = useState(0)
+  const [instructionsRevision, setInstructionsRevision] = useState(0)
   const [historySyncKey, setHistorySyncKey] = useState(0)
   const [dashboardRefreshKey, setDashboardRefreshKey] = useState(0)
   const [activityCursorReady, setActivityCursorReady] = useState(false)
@@ -867,6 +868,10 @@ function App() {
 
   const handleActivityEvent = useCallback(
     (event: AgentEvent) => {
+      if (event.session_id === selectedSessionIDRef.current &&
+        (event.type === 'session.instruction_pinned' || event.type === 'session.instruction_unpinned')) {
+        setInstructionsRevision((current) => current + 1)
+      }
       if (isDebugOnlyEvent(event)) {
         publishClientSessionEvent(event)
         applyIngestedSessionEvent(event)
@@ -1232,6 +1237,7 @@ function App() {
         debugTransport.openedAt = Date.now()
         setServerReachable(true)
         setActivityStreamState('connected')
+        setInstructionsRevision((current) => current + 1)
       }
       source.onerror = () => {
         if (closed || source !== connectedSource) return
@@ -2200,6 +2206,7 @@ function App() {
               resolvingSessionID={resolvingChatSessionID}
               events={events}
               liveEvents={liveEvents}
+              instructionsRevision={instructionsRevision}
               streamState={streamState}
               hasOlderEvents={hasOlderEvents}
               hasNewerEvents={hasNewerEvents}
@@ -2223,6 +2230,7 @@ function App() {
               onErrorMessageChange={setError}
               focusedEventSeq={focusedEventSeq}
               focusedEventRequest={focusedEventRequest}
+              onJumpToEvent={handleSelectConversationSeq}
               onVisibleSequenceRangeChange={setTranscriptVisibleRange}
               headerActions={viewToggle}
               mobileLeadingAction={openSessionsButton}

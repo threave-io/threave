@@ -2,7 +2,7 @@ import userEvent from '@testing-library/user-event'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import TelegramSettings from './telegram-settings'
 import { SessionSettingsPage } from './session-settings-page'
-import { sessionPath, sessionRouteFromPathname } from '@/lib/routes'
+import { sessionRouteFromPathname } from '@/lib/routes'
 import type { TelegramStatus } from '@/lib/api'
 
 afterEach(() => {
@@ -11,12 +11,9 @@ afterEach(() => {
 })
 
 test('Telegram settings change mirroring for the selected session', async () => {
-  const path = sessionPath('sess_123', 'telegram')
-  expect(path).toBe('/sessions/sess_123/settings/telegram')
-  expect(sessionRouteFromPathname(path).view).toBe('telegram')
   let mode = 'off'
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
-    expect(url).toBe('/api/sessions/sess_123/telegram')
+    expect(url).toBe('/api/sessions/sess_123/channels/telegram')
     if (init.method === 'POST') {
       const data = JSON.parse(String(init.body))
       expect(data.action).toBe('mirror')
@@ -52,6 +49,30 @@ test('setup instructions open without submitting the connection form', async () 
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
+test('pairs a Telegram chat and confirms the matched private user', async () => {
+  const user = userEvent.setup()
+  const posts: unknown[] = []
+  let state: TelegramStatus['state'] = 'disconnected'
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+    if (init.method === 'POST') {
+      const data = JSON.parse(String(init.body))
+      posts.push(data)
+      state = data.action === 'connect' ? 'pairing' : 'connected'
+    } else if (state === 'pairing') {
+      state = 'matched'
+    }
+    return Response.json({ state, code: 'synthetic-code', username: 'test_bot', sender_id: 123 })
+  }))
+  render(<TelegramSettings sessionID="sess_123" />)
+
+  await user.type(await screen.findByLabelText('Server bot name'), 'mybot')
+  await user.click(screen.getByRole('button', { name: 'Connect Telegram' }))
+  expect(await screen.findByText('Confirm that this user can access session history, tools and permissions.')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Confirm chat' }))
+  expect(await screen.findByText('connected', { exact: true })).toBeVisible()
+  expect(posts).toEqual([{ action: 'connect', name: 'mybot' }, { action: 'confirm' }])
+})
+
 test('shows connection health and allows retry, pause and resume while reconnecting', async () => {
   const user = userEvent.setup()
   const now = Math.floor(Date.now() / 1000)
@@ -59,7 +80,7 @@ test('shows connection health and allows retry, pause and resume while reconnect
   let state: TelegramStatus['state'] = 'reconnecting'
   const fetch = vi.fn(async (_url: string, init: RequestInit) => {
     if (init.method === 'POST') {
-      expect(new Headers(init.headers).get('X-Threave-Telegram')).toBe('settings')
+      expect(new Headers(init.headers).get('X-Threave-Channel')).toBe('settings')
       const { action } = JSON.parse(String(init.body))
       posts.push(action)
       if (action === 'pause') state = 'paused'
@@ -112,12 +133,12 @@ test('counts down and refreshes connection health while reconnecting', async () 
   expect(screen.queryByRole('button', { name: 'Retry now' })).not.toBeInTheDocument()
 })
 
-test('loads Telegram settings only when its tab is active', async () => {
+test('shows both channels from a legacy Telegram settings link and loads them only on the Channels tab', async () => {
   vi.stubGlobal('ResizeObserver', class {
     observe() {}
     disconnect() {}
   })
-  const fetch = vi.fn(async () => Response.json({ state: 'disconnected' }))
+  const fetch = vi.fn(async (url: string) => Response.json({ state: 'disconnected', available: url.endsWith('/twilio') }))
   vi.stubGlobal('fetch', fetch)
   const props = {
     session: {
@@ -138,7 +159,12 @@ test('loads Telegram settings only when its tab is active', async () => {
   const { rerender } = render(<SessionSettingsPage {...props} section="settings" />)
   await screen.findByRole('region', { name: 'Session configuration' })
   expect(fetch).not.toHaveBeenCalled()
-  rerender(<SessionSettingsPage {...props} section="telegram" />)
-  await screen.findByLabelText('Server bot name')
-  expect(fetch).toHaveBeenCalledWith('/api/sessions/sess_123/telegram', expect.anything())
+  const view = sessionRouteFromPathname('/sessions/sess_123/settings/telegram').view
+  expect(view).toBe('channels')
+  rerender(<SessionSettingsPage {...props} section="channels" />)
+  expect(screen.getByRole('tab', { name: 'Channels' })).toHaveAttribute('aria-selected', 'true')
+  expect(await screen.findByRole('button', { name: 'Connect Telegram' })).toBeVisible()
+  expect(await screen.findByRole('button', { name: 'Connect Twilio SMS' })).toBeVisible()
+  expect(fetch).toHaveBeenCalledWith('/api/sessions/sess_123/channels/telegram', expect.anything())
+  expect(fetch).toHaveBeenCalledWith('/api/sessions/sess_123/channels/twilio', expect.anything())
 })

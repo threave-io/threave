@@ -115,7 +115,7 @@ test('session route helpers parse and build session paths', () => {
 })
 
 test.each(['sess_123', 'gorchestra-ui'])('Settings sections round-trip for %s and retain legacy links', (key) => {
-  for (const [view, segment] of [['activity', 'activity'], ['schedules', 'schedules'], ['skills', 'skills'], ['host', 'hosting']] as const) {
+  for (const [view, segment] of [['activity', 'activity'], ['schedules', 'schedules'], ['channels', 'channels'], ['skills', 'skills'], ['host', 'hosting']] as const) {
     const canonical = `/sessions/${key}/settings/${segment}`
     expect(sessionPath(key, view)).toBe(canonical)
     expect(sessionSlugPath(key, view)).toBe(canonical)
@@ -125,6 +125,9 @@ test.each(['sess_123', 'gorchestra-ui'])('Settings sections round-trip for %s an
     expect(sessionRouteFromPathname(`/sessions/${key}/${view}`)).toEqual(route)
     expect(isSessionSettingsView(route.view)).toBe(true)
   }
+  const channelsRoute = sessionRouteFromPathname(`/sessions/${key}/settings/channels`)
+  expect(sessionRouteFromPathname(`/sessions/${key}/settings/telegram`)).toEqual(channelsRoute)
+  expect(sessionRouteFromPathname(`/sessions/${key}/telegram`)).toEqual(channelsRoute)
   expect(sessionRouteFromPathname(`/sessions/${key}/settings/unknown`).view).toBe('settings')
   expect(sessionRouteFromPathname(`/sessions/${key}/settings/constructor`).view).toBe('settings')
   expect(isSessionSettingsView('settings')).toBe(true)

@@ -106,6 +106,8 @@ Use `threave help` for commands or `threave commands --json` for the machine-rea
 
 Keep Threave on your machine and use [Tailscale Serve](https://threave.io/mobile/) to reach it over your private network. Add the HTTPS page to your home screen to reopen the same sessions on your phone.
 
+Use **Session settings → Channels** to pair a private Telegram chat or allow trusted SMS senders to start and resume work through Twilio. [Session channels](docs/channels.md)
+
 **Keep the API private.** Threave has no built-in authentication. Anyone who can reach it may be able to access files and run commands. Do not expose it to the public internet.
 
 <details>

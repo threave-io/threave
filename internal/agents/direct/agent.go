@@ -201,7 +201,9 @@ func (a *Agent) Run(ctx context.Context, input agents.AgentInput, emit agents.Em
 		return errors.New("direct: select a model or set THREAVE_DIRECT_MODEL")
 	}
 
-	prompt := input.Message
+	// Direct has no Threave runtime tools. Its system message describes its capabilities.
+	input.Context = ""
+	prompt := input.ProviderMessage()
 	if history, _ := input.Metadata["direct_history"].(string); strings.TrimSpace(history) != "" {
 		prompt = "<conversation_history>\n" + history + "\n</conversation_history>\n\n" + prompt
 	}

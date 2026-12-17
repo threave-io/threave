@@ -566,3 +566,31 @@ test('follow-ups remain editable while a run is active without submitting or ste
   await waitFor(() => expect(screen.getByLabelText('Prompt')).toHaveValue('Run the next check.'))
   expect(onSubmitPrompt).not.toHaveBeenCalled()
 })
+
+test('pinning a saved user message updates the composer and can jump back or unpin', async () => {
+  const text = 'Use Bun for scripts.'
+  const onJumpToEvent = vi.fn()
+  let pinned = false
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/sessions/sess_1/instructions/7') pinned = init?.method === 'PUT'
+    return Response.json({ instructions: pinned ? [{ message_seq: 7, pin_seq: 10, text }] : [], messages: [] })
+  }))
+  renderDetail({ onJumpToEvent, events: [
+    { ...event(7, 'user.message.completed', { text }), role: 'user' },
+    event(8, 'agent.message.completed', { text: 'Understood.' }),
+  ] })
+  const pin = screen.getByRole('button', { name: 'Pin as session instruction' })
+  await waitFor(() => expect(pin).toBeEnabled())
+  fireEvent.click(pin)
+  const toggle = await screen.findByRole('button', { name: 'Pinned instructions (1)' })
+  expect(pin).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(toggle)
+  fireEvent.click(screen.getByRole('button', { name: 'Jump to message 7' }))
+  expect(onJumpToEvent).toHaveBeenCalledWith(7)
+  fireEvent.click(toggle)
+  const remove = screen.getByRole('button', { name: 'Remove pinned instruction from message 7' })
+  await waitFor(() => expect(remove).toBeEnabled())
+  fireEvent.click(remove)
+  await waitFor(() => expect(toggle).not.toBeInTheDocument())
+  expect(pin).toHaveAttribute('aria-pressed', 'false')
+})

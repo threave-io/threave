@@ -9,25 +9,15 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/threave-io/threave/internal/store"
+	"github.com/threave-io/threave/internal/channels"
 	"github.com/threave-io/threave/internal/telegram"
 )
 
-func (api API) telegramRoutes(r chi.Router, t *telegram.Service) {
-	t.Dispatch = func(q store.QueuedMessage) error {
-		ctx := context.Background()
-		err := api.appendQueuedMessageQueued(ctx, q)
-		go api.startQueuedMessageRun(ctx, q.SessionID)
-		return err
-	}
+func (api API) telegramRoutes(r chi.Router, adapter channels.Adapter) {
 	path := "/api/sessions/{sessionId}/telegram"
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if t == nil {
-			writeError(w, 503, "Telegram unavailable")
-			return
-		}
-		var req struct{ Action, Name string }
+		var req channelSettingsRequest
 		if r.Method == http.MethodPost {
 			if r.Header.Get("X-Threave-Telegram") != "settings" {
 				writeError(w, 403, "Open session settings to manage Telegram.")
@@ -37,12 +27,13 @@ func (api API) telegramRoutes(r chi.Router, t *telegram.Service) {
 				return
 			}
 		}
-		st, err := t.Manage(r.Context(), chi.URLParam(r, "sessionId"), req.Action, req.Name)
-		if err != nil {
-			writeError(w, 400, err.Error())
-			return
-		}
-		writeJSON(w, 200, st)
+		writeChannelSettings(w, r, adapter, req)
+	}
+	r.Get(path, handler)
+	r.Post(path, handler)
+	sender, ok := adapter.(channels.RunSender)
+	if !ok {
+		return
 	}
 	r.Post(path+"/send", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -68,7 +59,7 @@ func (api API) telegramRoutes(r chi.Router, t *telegram.Service) {
 			writeError(w, 400, "Provide a nonblank Telegram delivery key of up to 200 bytes.")
 			return
 		}
-		if err := t.SendForRun(r.Context(), chi.URLParam(r, "sessionId"), req.Run, req.Text, req.Key); err != nil {
+		if err := sender.SendForRun(r.Context(), chi.URLParam(r, "sessionId"), req.Run, req.Text, req.Key); err != nil {
 			code := http.StatusBadGateway
 			switch {
 			case errors.Is(err, telegram.ErrDeliveryPolicy), errors.Is(err, telegram.ErrRunMismatch):
@@ -81,8 +72,6 @@ func (api API) telegramRoutes(r chi.Router, t *telegram.Service) {
 		}
 		writeJSON(w, 200, map[string]bool{"sent": true})
 	})
-	r.Get(path, handler)
-	r.Post(path, handler)
 }
 
 func (api API) markWebTurn(ctx context.Context, session, queue, run string, source map[string]any) {

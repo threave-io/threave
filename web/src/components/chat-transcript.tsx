@@ -10,6 +10,7 @@ import {
   Download,
   FileText,
   Loader2,
+  Pin,
 } from 'lucide-react'
 import {
   isValidElement,
@@ -63,6 +64,12 @@ const HISTORY_LOAD_EDGE_ROWS = 3
 
 type ChatActivityStatus = { kind: 'thinking' } | { kind: 'working' | 'compacting'; since: string }
 
+type InstructionActions = {
+  pinnedMessageSeqs: ReadonlySet<number>
+  disabled: boolean
+  onChange: (messageSeq: number, pinned: boolean) => void | Promise<void>
+}
+
 type Props = {
   events: AgentEvent[]
   optimisticUserMessages?: ChatTranscriptMessage[]
@@ -86,6 +93,7 @@ type Props = {
   onFollowingTailChange?: (following: boolean) => void
   onOpenFilePath?: (path: string) => Promise<void> | void
   onFollowUp?: (prompt: string) => void
+  instructionActions?: InstructionActions
   focusSeq?: number
   focusRequest?: number
   onVisibleSequenceRangeChange?: (range: TranscriptSequenceRange | null) => void
@@ -127,6 +135,7 @@ export function ChatTranscript({
   onFollowingTailChange,
   onOpenFilePath,
   onFollowUp,
+  instructionActions,
   focusSeq = 0,
   focusRequest = 0,
   onVisibleSequenceRangeChange,
@@ -797,6 +806,7 @@ export function ChatTranscript({
                 sessionID={sessionID}
                 onOpenFilePath={onOpenFilePath}
                 onFollowUp={onFollowUp}
+                instructionActions={instructionActions}
               />
               {completion?.rowID === item.id ? <div data-viewed-completion aria-hidden="true" className="h-px w-full" /> : null}
             </div>
@@ -974,6 +984,7 @@ function ChatTimelineRow({
   sessionID,
   onOpenFilePath,
   onFollowUp,
+  instructionActions,
   focusSeq,
 }: {
   item: ChatTimelineItem
@@ -981,6 +992,7 @@ function ChatTimelineRow({
   sessionID: string
   onOpenFilePath?: (path: string) => Promise<void> | void
   onFollowUp?: (prompt: string) => void
+  instructionActions?: InstructionActions
   focusSeq: number
 }) {
   if (item.kind === 'action') {
@@ -999,6 +1011,7 @@ function ChatTimelineRow({
       sessionID={sessionID}
       onOpenFilePath={onOpenFilePath}
       onFollowUp={onFollowUp}
+      instructionActions={instructionActions}
       focusSeq={focusSeq}
     />
   )
@@ -1032,6 +1045,7 @@ function ChatMessageRow({
   sessionID,
   onOpenFilePath,
   onFollowUp,
+  instructionActions,
   focusSeq,
 }: {
   message: ChatTranscriptMessage
@@ -1039,6 +1053,7 @@ function ChatMessageRow({
   sessionID: string
   onOpenFilePath?: (path: string) => Promise<void> | void
   onFollowUp?: (prompt: string) => void
+  instructionActions?: InstructionActions
   focusSeq: number
 }) {
   const user = message.role === 'user'
@@ -1053,6 +1068,9 @@ function ChatMessageRow({
   const timestamp = formatMessageTimestamp(timestampValue)
   const turnDuration = formatTurnDuration(message.durationMs)
   const showMessageCopy = Boolean(message.text)
+  const instructionMessageSeq = message.instructionMessageSeq
+  const showInstructionPin = instructionMessageSeq !== undefined && instructionActions !== undefined
+  const instructionPinned = showInstructionPin && instructionActions.pinnedMessageSeqs.has(instructionMessageSeq)
   const focusedTool = message.tools.find((tool) => focusSeq >= tool.startSeq && focusSeq <= tool.endSeq)
   const images = message.tools.flatMap((tool) => tool.content.filter((content) => content.kind === 'image'))
 
@@ -1115,7 +1133,7 @@ function ChatMessageRow({
           )}
         </div>
 
-        {timestamp ? (
+        {timestamp || showInstructionPin ? (
           <div className="mt-0.5 flex min-h-4 flex-wrap items-center justify-end gap-0.5 px-1 text-[10px] leading-none text-muted-foreground/55">
             {turnDuration ? (
               <>
@@ -1125,9 +1143,11 @@ function ChatMessageRow({
                 <span aria-hidden="true">·</span>
               </>
             ) : null}
-            <time className="font-normal tabular-nums" dateTime={timestampValue}>
-              {timestamp}
-            </time>
+            {timestamp ? (
+              <time className="font-normal tabular-nums" dateTime={timestampValue}>
+                {timestamp}
+              </time>
+            ) : null}
             {messageCopyFailed ? (
               <span role="alert" title={clipboardCopyErrorMessage} className="ml-1 whitespace-nowrap text-destructive">
                 Copy failed
@@ -1139,13 +1159,29 @@ function ChatMessageRow({
                 aria-label="Copy message"
                 title={messageCopied ? 'Copied' : 'Copy message'}
                 onClick={() => void handleMessageCopy()}
-                className="inline-flex size-4 items-center justify-center rounded text-muted-foreground/45 transition-colors hover:bg-muted/55 hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className={cn('inline-flex size-4 items-center justify-center rounded text-muted-foreground/45 transition-colors hover:bg-muted/55 hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', showInstructionPin && 'size-6 pointer-coarse:size-10')}
               >
                 {messageCopied ? (
                   <Check className="size-3" aria-hidden="true" />
                 ) : (
                   <Copy className="size-3" aria-hidden="true" />
                 )}
+              </button>
+            ) : null}
+            {showInstructionPin ? (
+              <button
+                type="button"
+                aria-label="Pin as session instruction"
+                aria-pressed={instructionPinned}
+                title={instructionPinned ? 'Unpin session instruction' : 'Pin as session instruction'}
+                disabled={instructionActions.disabled}
+                onClick={() => void instructionActions.onChange(instructionMessageSeq, !instructionPinned)}
+                className={cn(
+                  'inline-flex size-6 items-center justify-center rounded transition-colors hover:bg-muted/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:size-10',
+                  instructionPinned ? 'text-primary' : 'text-muted-foreground',
+                )}
+              >
+                <Pin className={cn('size-3.5', instructionPinned && 'fill-current')} aria-hidden="true" />
               </button>
             ) : null}
           </div>

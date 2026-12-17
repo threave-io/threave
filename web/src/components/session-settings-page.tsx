@@ -1,9 +1,9 @@
-import { Activity, BookOpen, CalendarClock, Loader2, Send, Server, SlidersHorizontal } from 'lucide-react'
+import { Activity, BookOpen, CalendarClock, Loader2, MessagesSquare, Server, SlidersHorizontal } from 'lucide-react'
 import { lazy, Suspense, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { isSessionSettingsView, type SessionSettingsSection } from '@/lib/routes'
 
-const TelegramSettings = lazy(() => import('./telegram-settings'))
+const ChannelsSettings = lazy(() => import('./channels-settings'))
 const GeneralSettings = lazy(() => import('./session-settings').then((module) => ({ default: module.SessionSettings })))
 const SessionSchedules = lazy(() => import('./session-schedules').then((module) => ({ default: module.SessionSchedules })))
 const RepositorySkills = lazy(() => import('./repository-skills').then((module) => ({ default: module.RepositorySkills })))
@@ -13,7 +13,7 @@ const sections = [
   { value: 'activity', label: 'Activity', icon: Activity, mobileOnly: true },
   { value: 'settings', label: 'General', icon: SlidersHorizontal, mobileOnly: false },
   { value: 'schedules', label: 'Scheduled tasks', icon: CalendarClock, mobileOnly: false },
-  { value: 'telegram', label: 'Telegram', icon: Send, mobileOnly: false },
+  { value: 'channels', label: 'Channels', icon: MessagesSquare, mobileOnly: false },
   { value: 'skills', label: 'Skills', icon: BookOpen, mobileOnly: false },
   { value: 'host', label: 'Hosting', icon: Server, mobileOnly: false },
 ] as const
@@ -67,7 +67,7 @@ export function SessionSettingsPage({ section, onSelectSection, scheduleRefreshK
               {value === 'activity' ? mobileSessionOverview
                 : value === 'settings' ? <GeneralSettings key={session?.id} {...generalProps} embedded />
                 : value === 'schedules' ? <SessionSchedules key={session?.id} {...panelProps} refreshKey={scheduleRefreshKey} />
-                  : value === 'telegram' ? <TelegramSettings key={session?.id} sessionID={session?.id} />
+                  : value === 'channels' ? <ChannelsSettings key={session?.id} sessionID={session?.id} />
                   : value === 'skills' ? <RepositorySkills key={session?.id} {...panelProps} onOpenFile={onOpenFile} />
                     : <HostPreview key={session?.id} {...panelProps} />}
             </Suspense>

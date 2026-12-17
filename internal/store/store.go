@@ -729,6 +729,18 @@ func (s *Store) AppendEvent(ctx context.Context, params AppendEventParams) (Even
 		return Event{}, fmt.Errorf("%w: payload must be valid JSON", ErrInvalidArgument)
 	}
 
+	var instructionChange instructionPinChange
+	isInstructionChange := params.Type == EventTypeInstructionPinned || params.Type == EventTypeInstructionUnpinned
+	if isInstructionChange {
+		if params.Role != "system" || params.Status != EventStatusCompleted {
+			return Event{}, fmt.Errorf("%w: instruction pin changes must be completed system events", ErrInvalidArgument)
+		}
+		if err := json.Unmarshal(params.Payload, &instructionChange); err != nil || instructionChange.MessageSeq <= 0 {
+			return Event{}, fmt.Errorf("%w: message_seq must be a positive integer", ErrInvalidArgument)
+		}
+		params.Payload, _ = json.Marshal(instructionChange)
+	}
+
 	if params.Seq <= 0 {
 		seq, err := s.ReserveEventSequences(ctx, params.SessionID, 1)
 		if err != nil {
@@ -775,9 +787,13 @@ func (s *Store) AppendEvent(ctx context.Context, params AppendEventParams) (Even
 	}
 
 	projectionPayload := append(json.RawMessage(nil), payload...)
-	compactPayload, blobs, err := prepareEventPayload(params.Type, payload)
-	if err != nil {
-		return Event{}, err
+	compactPayload := payload
+	var blobs []EventBlob
+	if !isInstructionChange {
+		compactPayload, blobs, err = prepareEventPayload(params.Type, payload)
+		if err != nil {
+			return Event{}, err
+		}
 	}
 	event := Event{
 		ID:        id,
@@ -804,6 +820,11 @@ func (s *Store) AppendEvent(ctx context.Context, params AppendEventParams) (Even
 		formatTime(event.CreatedAt),
 	); err != nil {
 		return Event{}, fmt.Errorf("insert event: %w", err)
+	}
+	if isInstructionChange {
+		if err := applyInstructionPinChange(ctx, tx, event, instructionChange); err != nil {
+			return Event{}, err
+		}
 	}
 	if !strings.HasSuffix(event.Type, ".delta") {
 		result, err := tx.ExecContext(
@@ -1220,7 +1241,7 @@ func (s *Store) ClaimNextQueuedMessage(ctx context.Context, sessionID string) (Q
 		ctx,
 		`SELECT id, session_id, seq, status, content, agent_options_json, skills_json, source_kind, source_id, created_at, updated_at
 		 FROM queued_messages
-		 WHERE session_id = ? AND status = ?
+		 WHERE session_id = ? AND status = ? AND source_kind != 'twilio'
 		 ORDER BY CASE WHEN source_kind IN ('manual','telegram') THEN 0 ELSE 1 END, seq ASC
 		 LIMIT 1`,
 		sessionID,

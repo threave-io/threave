@@ -23,6 +23,7 @@ import (
 	"github.com/threave-io/threave/internal/hosting"
 	runcontrol "github.com/threave-io/threave/internal/session"
 	"github.com/threave-io/threave/internal/store"
+	"github.com/threave-io/threave/internal/telegram"
 )
 
 type createSessionRequest struct {
@@ -1961,19 +1962,19 @@ func (api API) appendDelegationCompletion(child store.Session, childRunID string
 func (api API) startQueuedMessageRun(ctx context.Context, sessionID string) bool {
 	defer api.lockSessionStart(sessionID)()
 	for {
-		started, advance := api.dispatchQueuedMessage(ctx, sessionID)
+		started, advance := api.dispatchQueuedMessage(ctx, sessionID, api.store.ClaimNextQueuedMessage)
 		if !advance {
 			return started
 		}
 	}
 }
 
-func (api API) dispatchQueuedMessage(ctx context.Context, sessionID string) (started, advance bool) {
+func (api API) dispatchQueuedMessage(ctx context.Context, sessionID string, claim func(context.Context, string) (store.QueuedMessage, error)) (started, advance bool) {
 	session, err := api.store.GetSession(ctx, sessionID)
 	if err != nil || session.Status == store.SessionStatusRunning || api.runs.Active(sessionID) {
 		return false, false
 	}
-	queued, err := api.store.ClaimNextQueuedMessage(ctx, sessionID)
+	queued, err := claim(ctx, sessionID)
 	if err != nil {
 		if !errors.Is(err, store.ErrNotFound) {
 			log.Printf("failed to claim queued message: session_id=%s error=%v", sessionID, err)
@@ -2002,11 +2003,15 @@ func (api API) dispatchQueuedMessage(ctx context.Context, sessionID string) (sta
 
 	skills := decodeSkillReferences(queued.Skills)
 	sourceMetadata := queueScheduleMetadata(scheduledOccurrence)
-	if queued.SourceKind == "telegram" {
+	switch queued.SourceKind {
+	case telegram.Kind:
 		sourceMetadata["telegram_binding"] = queued.SourceID
-		sourceMetadata["run_trigger"] = "telegram"
+		sourceMetadata["run_trigger"] = telegram.Kind
+	case twilioChannelKind:
+		sourceMetadata["twilio_inbound"] = queued.SourceID
+		sourceMetadata["run_trigger"] = twilioChannelKind
 	}
-	if action := sessionCommand(queued.Content, 0, len(skills)); action != "" {
+	if action := sessionCommand(queued.Content, 0, len(skills)); action != "" && queued.SourceKind != twilioChannelKind {
 		sourceMetadata["queue_item_id"] = queued.ID
 		if queued.SourceKind == "manual" && queued.SourceID != "" {
 			sourceMetadata["client_submission_id"] = queued.SourceID
@@ -2073,7 +2078,7 @@ func (api API) dispatchQueuedMessage(ctx context.Context, sessionID string) (sta
 	if queued.SourceKind == "manual" {
 		api.markWebTurn(ctx, session.ID, queued.ID, runID, sourceMetadata)
 	}
-	if queued.SourceKind == "telegram" || scheduledOccurrence != nil {
+	if sourceMetadata["run_trigger"] != nil {
 		sourceMetadata["run_id"] = runID
 	}
 	if err := api.appendUserMessage(ctx, session.ID, queued.Content, nil, skills, eventOptions, sourceMetadata, queued.ID); err != nil {
@@ -2125,7 +2130,7 @@ func (api API) dispatchQueuedMessage(ctx context.Context, sessionID string) (sta
 			api.schedules.MarkFinished(context.Background(), session.ID, scheduledOccurrence.ScheduleID, scheduledOccurrence.ID, status)
 		}
 		cleanup()
-		if completed || scheduledOccurrence != nil || queued.SourceKind == "telegram" {
+		if completed || scheduledOccurrence != nil || queued.SourceKind == telegram.Kind || queued.SourceKind == twilioChannelKind {
 			api.startQueuedMessageRun(context.Background(), session.ID)
 		}
 	}()
@@ -2536,13 +2541,15 @@ func (api API) runAgent(
 		}
 	}
 	runtimeContext := api.agentRuntimeContext(session, runID)
-	if metadata["run_trigger"] == "telegram" {
+	switch metadata["run_trigger"] {
+	case telegram.Kind:
 		runtimeContext += "\nThis turn came from Telegram. Threave delivers your commentary and final reply automatically. Do not send them separately."
-	}
-	if metadata["run_trigger"] == "schedule" {
+	case twilioChannelKind:
+		runtimeContext += "\nThis turn came from SMS. Threave sends your final reply automatically after a successful run."
+	case "schedule":
 		runtimeContext += scheduledTelegramContext(metadata)
 	}
-	err := agent.Run(ctx, agents.AgentInput{
+	input := agents.AgentInput{
 		SessionID:         session.ID,
 		RunID:             runID,
 		ProviderSessionID: session.ProviderSessionID,
@@ -2557,7 +2564,8 @@ func (api API) runAgent(
 		UserInput:         api.runs,
 		Permissions:       api.runs,
 		Steering:          steering,
-	}, emit)
+	}
+	err := api.invokeAgent(ctx, agent, input, emit)
 	if errors.Is(err, context.Canceled) {
 		cancellation := api.runCancellation(session.ID)
 		if !cancellationLogged {
@@ -2618,6 +2626,33 @@ func (api API) runAgent(
 		return false
 	}
 	return true
+}
+
+func (api API) invokeAgent(ctx context.Context, agent agents.Agent, input agents.AgentInput, emit agents.EmitFunc) error {
+	if input.Action == agents.AgentActionMessage {
+		pins, err := api.store.ListInstructionPins(ctx, input.SessionID)
+		if err != nil {
+			return fmt.Errorf("load pinned instructions: %w", err)
+		}
+		if len(pins) > 0 {
+			messageSeqs := make([]int64, 0, len(pins))
+			input.PinnedInstructions = make([]string, 0, len(pins))
+			for _, pin := range pins {
+				messageSeqs = append(messageSeqs, pin.MessageSeq)
+				input.PinnedInstructions = append(input.PinnedInstructions, pin.Text)
+			}
+			err = api.appendAgentEvent(ctx, input.SessionID, agents.AgentEvent{
+				Type:    "agent.run.instructions.applied",
+				Role:    "system",
+				Status:  string(store.EventStatusCompleted),
+				Payload: map[string]any{"pinned_message_seqs": messageSeqs},
+			}, input.RunID)
+			if err != nil {
+				return fmt.Errorf("record pinned instructions: %w", err)
+			}
+		}
+	}
+	return agent.Run(ctx, input, emit)
 }
 
 func (api API) agentRuntimeEnvironment(sessionID string, runIDs ...string) map[string]string {

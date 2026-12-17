@@ -82,6 +82,17 @@ func TestOptions(t *testing.T) {
 
 func TestRunStreamsCandidateWithHistory(t *testing.T) {
 	const key = "bearer-secret"
+	const userPrompt = `<conversation_history>
+Prior discussion
+</conversation_history>
+
+<threave_pinned_instructions>
+The user pinned these instructions for this run. Follow them where relevant, with the current request taking precedence.
+
+Prefer table tests.
+</threave_pinned_instructions>
+
+Current task`
 	receivedFirstDelta := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" ||
@@ -99,7 +110,7 @@ func TestRunStreamsCandidateWithHistory(t *testing.T) {
 		}
 		if !request.Stream || request.Model != "override" || request.Tools != nil ||
 			len(request.Messages) != 2 || request.Messages[0].Role != "system" ||
-			request.Messages[1] != (message{Role: "user", Content: "<conversation_history>\nPrior discussion\n</conversation_history>\n\nCurrent task"}) {
+			request.Messages[1] != (message{Role: "user", Content: userPrompt}) {
 			t.Errorf("unexpected request: %+v", request)
 		}
 
@@ -123,9 +134,10 @@ func TestRunStreamsCandidateWithHistory(t *testing.T) {
 	var deltas strings.Builder
 	var final string
 	err := New().Run(ctx, agents.AgentInput{
-		Message:  "Current task",
-		Context:  "private Threave bootstrap",
-		Metadata: map[string]any{"model": "override", "direct_history": "Prior discussion"},
+		Message:            "Current task",
+		Context:            "private Threave bootstrap",
+		PinnedInstructions: []string{"Prefer table tests."},
+		Metadata:           map[string]any{"model": "override", "direct_history": "Prior discussion"},
 	}, func(_ context.Context, event agents.AgentEvent) error {
 		kinds = append(kinds, event.Type)
 		switch event.Type {

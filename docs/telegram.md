@@ -9,7 +9,7 @@ Use a dedicated Telegram bot to send text to one session from one private chat. 
    ```json
    {"token":"123456:replace_me","sender_id":123456789}
    ```
-3. In the session, open **Settings → Telegram**, enter `mybot`, and select **Connect Telegram**. Open the bot link and press Start, or send the displayed code in a private chat. The code expires in ten minutes.
+3. In the session, open **Settings → Channels**, enter `mybot` in the Telegram section, and select **Connect Telegram**. Open the bot link and press Start, or send the displayed code in a private chat. The code expires in ten minutes.
 4. Check the bot and user ID in Threave, choose the web activity setting and select **Confirm chat**. No session history is exported. Try a short text prompt in the private chat.
 
 ## Web activity in Telegram
@@ -64,7 +64,7 @@ A repeated key in the same pairing reuses the existing delivery and its outcome.
 
 ## Recovery and health
 
-**Settings → Telegram** shows polling and delivery times, queue counts and the current connection state. Temporary startup or polling failures enter Reconnecting and retry with jittered exponential backoff. Retry now can shorten the ordinary wait. Telegram rate limits must expire first. A bot token error, changed bot identity, webhook or competing poller requires operator attention. Fix the cause and select Resume. Recovery preserves the last accepted update and the original cutoff for incoming messages.
+The Telegram section of **Settings → Channels** shows polling and delivery times, queue counts and the current connection state. Temporary startup or polling failures enter Reconnecting and retry with jittered exponential backoff. Retry now can shorten the ordinary wait. Telegram rate limits must expire first. A bot token error, changed bot identity, webhook or competing poller requires operator attention. Fix the cause and select Resume. Recovery preserves the last accepted update and the original cutoff for incoming messages.
 
 Inbound polling and outbound delivery run independently. Threave stores outgoing text in SQLite until delivery and tracks each part. Typing and draft previews are best effort. Threave retries failed connection attempts and confirmed rate-limit rejections. If Telegram may have accepted a send, Threave records uncertainty instead of repeating it. A caller timeout can leave a delivery pending. Check the chat and connection health before attempting another notification. A successful API receipt confirms Telegram accepted the message, not that the recipient read it.
 

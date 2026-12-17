@@ -1,18 +1,19 @@
 const sessionRoutePrefix = '/sessions/'
 
-export type SessionRouteView = 'session' | 'console' | 'activity' | 'schedules' | 'telegram' | 'skills' | 'files' | 'host' | 'settings'
-export type SessionSettingsSection = 'settings' | 'activity' | 'schedules' | 'telegram' | 'skills' | 'host'
+export type SessionSettingsSection = 'settings' | 'activity' | 'schedules' | 'channels' | 'skills' | 'host'
+export type SessionRouteView = SessionSettingsSection | 'session' | 'console' | 'files'
 
 const settingsSections: Record<string, SessionSettingsSection> = {
   activity: 'activity',
   schedules: 'schedules',
-  telegram: 'telegram',
+  channels: 'channels',
+  telegram: 'channels',
   skills: 'skills',
   hosting: 'host',
 }
 
 export function isSessionSettingsView(view: string): view is SessionSettingsSection {
-  return view === 'settings' || view === 'activity' || view === 'telegram' || view === 'schedules' || view === 'skills' || view === 'host'
+  return view === 'settings' || view === 'activity' || view === 'channels' || view === 'schedules' || view === 'skills' || view === 'host'
 }
 
 export type SessionRoute = {
@@ -22,7 +23,7 @@ export type SessionRoute = {
   filePath: string | null
 }
 
-const routeViews = new Set<SessionRouteView>(['console', 'activity', 'schedules', 'telegram', 'skills', 'files', 'host', 'settings'])
+const routeViews = new Set<SessionRouteView>(['console', 'activity', 'schedules', 'channels', 'skills', 'files', 'host', 'settings'])
 
 export function sessionRouteFromPathname(pathname: string): SessionRoute {
   if (!pathname.startsWith(sessionRoutePrefix)) {
@@ -38,7 +39,8 @@ export function sessionRouteFromPathname(pathname: string): SessionRoute {
     const sessionRouteKey = decodeURIComponent(encodedSessionRouteKey)
     const view = viewSegment === 'settings'
       ? (Object.hasOwn(settingsSections, filePathSegments[0]) ? settingsSections[filePathSegments[0]] : 'settings')
-      : routeViews.has(viewSegment as SessionRouteView) ? (viewSegment as SessionRouteView) : 'session'
+      : viewSegment === 'telegram' ? 'channels'
+        : routeViews.has(viewSegment as SessionRouteView) ? (viewSegment as SessionRouteView) : 'session'
     const filePath = view === 'files' && filePathSegments.length > 0 ? decodeURIComponent(filePathSegments.join('/')) : null
     if (sessionRouteKey.startsWith('sess_')) {
       return { sessionID: sessionRouteKey, sessionSlug: null, view, filePath }
@@ -96,7 +98,7 @@ function sessionViewPath(basePath: string, view: SessionRouteView, filePath: str
   if (view === 'files' && filePath) {
     return `${basePath}/files/${encodeURIComponent(filePath)}`
   }
-  if (view === 'activity' || view === 'telegram' || view === 'schedules' || view === 'skills' || view === 'host') {
+  if (isSessionSettingsView(view) && view !== 'settings') {
     return `${basePath}/settings/${view === 'host' ? 'hosting' : view}`
   }
   return `${basePath}/${view}`

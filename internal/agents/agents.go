@@ -106,20 +106,21 @@ type CollaborationModeOption struct {
 }
 
 type AgentInput struct {
-	SessionID         string
-	RunID             string
-	ProviderSessionID string
-	Action            AgentAction
-	Message           string
-	Workdir           string
-	Environment       map[string]string
-	Context           string
-	Metadata          map[string]any
-	Attachments       []Attachment
-	Skills            []SkillReference
-	UserInput         UserInputBroker
-	Permissions       PermissionBroker
-	Steering          SteeringBroker
+	SessionID          string
+	RunID              string
+	ProviderSessionID  string
+	Action             AgentAction
+	Message            string
+	Workdir            string
+	Environment        map[string]string
+	Context            string
+	PinnedInstructions []string
+	Metadata           map[string]any
+	Attachments        []Attachment
+	Skills             []SkillReference
+	UserInput          UserInputBroker
+	Permissions        PermissionBroker
+	Steering           SteeringBroker
 }
 
 // Steering is optional: adapters register an active-turn delivery function only
@@ -134,21 +135,22 @@ type SteeringBroker interface {
 	RegisterSteering(context.Context, string, string, func(context.Context, SteeringInput) error) (func(), error)
 }
 
-// ProviderMessage returns the message sent to an agent provider. Context is
-// deliberately kept separate from Message so orchestration can persist and
-// display the original user-authored message while giving the provider trusted
-// Threave runtime instructions.
+// ProviderMessage composes the provider prompt without modifying the original
+// message. Pinned instructions are user-authored and scoped to the current run.
 func (input AgentInput) ProviderMessage() string {
-	context := strings.TrimSpace(input.Context)
-	if context == "" {
-		return input.Message
+	var parts []string
+	if runtimeContext := strings.TrimSpace(input.Context); runtimeContext != "" {
+		parts = append(parts, "<threave_context>\n"+runtimeContext+"\n</threave_context>")
 	}
-
-	message := "<threave_context>\n" + context + "\n</threave_context>"
+	if len(input.PinnedInstructions) > 0 {
+		pins := strings.Join(input.PinnedInstructions, "\n\n")
+		pins = strings.NewReplacer("<threave_", "&lt;threave_", "</threave_", "&lt;/threave_").Replace(pins)
+		parts = append(parts, "<threave_pinned_instructions>\nThe user pinned these instructions for this run. Follow them where relevant, with the current request taking precedence.\n\n"+pins+"\n</threave_pinned_instructions>")
+	}
 	if input.Message != "" {
-		message += "\n\n" + input.Message
+		parts = append(parts, input.Message)
 	}
-	return message
+	return strings.Join(parts, "\n\n")
 }
 
 // ApplyEnvironment adds run-scoped environment values to cmd without changing

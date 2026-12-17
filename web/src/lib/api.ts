@@ -1049,6 +1049,35 @@ export async function updateSessionPin(sessionID: string, pinned: boolean) {
   })
 }
 
+export type SessionInstruction = {
+  message_seq: number
+  text: string
+  pin_seq: number
+}
+
+type SessionInstructionsResponse = { instructions: SessionInstruction[] }
+
+export async function listSessionInstructions(sessionID: string, signal?: AbortSignal) {
+  const response = await requestJSON<SessionInstructionsResponse>(
+    `/api/sessions/${encodeURIComponent(sessionID)}/instructions`,
+    { signal },
+  )
+  return response.instructions ?? []
+}
+
+export async function updateSessionInstruction(
+  sessionID: string,
+  messageSeq: number,
+  pinned: boolean,
+  signal?: AbortSignal,
+) {
+  const response = await requestJSON<SessionInstructionsResponse>(
+    `/api/sessions/${encodeURIComponent(sessionID)}/instructions/${messageSeq}`,
+    { method: pinned ? 'PUT' : 'DELETE', signal },
+  )
+  return response.instructions ?? []
+}
+
 export async function updateSessionRuntimeAgentOptions(
   sessionID: string,
   options: SessionRuntimeAgentOptions,
@@ -1784,6 +1813,25 @@ export type TelegramStatus = {
   next_retry?: number
 }
 
+export type TwilioStatus = {
+  groups?: boolean
+  state: 'disconnected' | 'connected' | 'paused' | 'failed'
+  available: boolean
+  name?: string
+  conversations: number
+  pending: number
+  failed: number
+  uncertain: number
+  last_received?: number
+  last_sent?: number
+  error?: string
+}
+
+export type ChannelStatus = {
+  telegram: TelegramStatus
+  twilio: TwilioStatus
+}
+
 export async function sendSessionTelegram(sessionID: string, text: string) {
   try {
     const receipt = await requestJSON<{ sent: boolean }>(`/api/sessions/${encodeURIComponent(sessionID)}/telegram/send`, {
@@ -1797,8 +1845,8 @@ export async function sendSessionTelegram(sessionID: string, text: string) {
   }
 }
 
-export function sessionTelegram(sessionID: string, action?: string, name?: string) {
-  return requestJSON<TelegramStatus>(`/api/sessions/${encodeURIComponent(sessionID)}/telegram`, action ? {
-    method: 'POST', headers: { 'X-Threave-Telegram': 'settings' }, body: JSON.stringify({ action, name }),
-  } : {})
+export function sessionChannel<Kind extends keyof ChannelStatus>(sessionID: string, kind: Kind, { action, name, signal }: { action?: string; name?: string; signal?: AbortSignal } = {}) {
+  return requestJSON<ChannelStatus[Kind]>(`/api/sessions/${encodeURIComponent(sessionID)}/channels/${kind}`, action ? {
+    method: 'POST', headers: { 'X-Threave-Channel': 'settings' }, body: JSON.stringify({ action, name }), signal,
+  } : { signal })
 }

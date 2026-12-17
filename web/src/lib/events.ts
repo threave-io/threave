@@ -22,11 +22,14 @@ export const knownEventTypes = [
   'schedule.occurrence.cancelled',
   'session.agent_options.updated',
   'session.pin.updated',
+  'session.instruction_pinned',
+  'session.instruction_unpinned',
   'session.mute.updated',
   'session.archived',
   'session.restored',
   'session.status.updated',
   'agent.run.started',
+  'agent.run.instructions.applied',
   'agent.status.started',
   'agent.compaction.started',
   'agent.compaction.completed',
@@ -182,6 +185,7 @@ export type ChatTranscriptMessage = {
   streaming: boolean
   startSeq: number
   endSeq: number
+  instructionMessageSeq?: number
 }
 
 export type ChatDebugEvent = {
@@ -1567,6 +1571,11 @@ function nearbyFileChangeGroup(previous: EventGroup | undefined, event: AgentEve
 }
 
 function chatMessageFromGroup(role: ChatTranscriptMessage['role'], group: EventGroup): ChatTranscriptMessage {
+  const event = group.events[0]
+  const instructionMessageSeq = event?.type === 'user.message.completed' && event.seq > 0 &&
+    event.role === 'user' && event.status === 'completed' && payloadString(event.payload, ['text']).trim()
+    ? event.seq
+    : undefined
   return {
     id: `chat-${role}-${group.startSeq}`,
     role,
@@ -1585,6 +1594,7 @@ function chatMessageFromGroup(role: ChatTranscriptMessage['role'], group: EventG
     streaming: group.status === 'delta' || group.status === 'started',
     startSeq: group.startSeq,
     endSeq: group.endSeq,
+    ...(instructionMessageSeq === undefined ? {} : { instructionMessageSeq }),
   }
 }
 

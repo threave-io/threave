@@ -28,6 +28,7 @@ import (
 	"github.com/threave-io/threave/internal/agents/fake"
 	"github.com/threave-io/threave/internal/agents/opencode"
 	"github.com/threave-io/threave/internal/agents/pi"
+	"github.com/threave-io/threave/internal/channels"
 	"github.com/threave-io/threave/internal/controlcli"
 	"github.com/threave-io/threave/internal/events"
 	"github.com/threave-io/threave/internal/hosting"
@@ -38,6 +39,7 @@ import (
 	runcontrol "github.com/threave-io/threave/internal/session"
 	"github.com/threave-io/threave/internal/store"
 	"github.com/threave-io/threave/internal/telegram"
+	"github.com/threave-io/threave/internal/twilio"
 	"github.com/threave-io/threave/internal/webassets"
 )
 
@@ -216,10 +218,22 @@ func main() {
 	if err != nil {
 		log.Printf("resolve threave executable failed: %v", err)
 	}
-	telegramService := telegram.New(ctx, dbStore, eventService, runManager)
-	handler := httpapi.NewRouter(httpapi.Dependencies{Telegram: telegramService, Store: dbStore, Events: eventService, Agents: agentRegistry, Runs: runManager, Notifications: notificationService, Workdir: cfg.workspace, WorkspaceRoots: cfg.workspaceRoots, StaticAssets: frontendAssets, AgentAPIURL: listeningURL("127.0.0.1", cfg.port), Executable: executable, Hosting: hostingManager, HostStore: dbStore, Schedules: scheduleService, Maintenance: maintenanceService, MaxLineageDepth: cfg.maxLineageDepth, MaxActiveChildren: cfg.maxActiveChildren})
-	if err := telegramService.Start(); err != nil {
-		log.Printf("Telegram startup failed: %v", err)
+	channelRegistry, err := channels.NewRegistry(
+		telegram.New(ctx, dbStore, eventService, runManager),
+		twilio.New(ctx, dbStore, cfg.maxLineageDepth),
+	)
+	if err != nil {
+		log.Fatalf("channel registry startup failed: %v", err)
+	}
+	handler := httpapi.NewRouter(httpapi.Dependencies{
+		Channels: channelRegistry, Store: dbStore, Events: eventService, Agents: agentRegistry, Runs: runManager,
+		Notifications: notificationService, Workdir: cfg.workspace, WorkspaceRoots: cfg.workspaceRoots,
+		StaticAssets: frontendAssets, AgentAPIURL: listeningURL("127.0.0.1", cfg.port), Executable: executable,
+		Hosting: hostingManager, HostStore: dbStore, Schedules: scheduleService, Maintenance: maintenanceService,
+		MaxLineageDepth: cfg.maxLineageDepth, MaxActiveChildren: cfg.maxActiveChildren,
+	})
+	if err := channelRegistry.Start(); err != nil {
+		log.Printf("channel adapter startup failed: %v", err)
 	}
 	if err := scheduleService.Start(ctx); err != nil {
 		log.Fatalf("schedule service startup failed: %v", err)

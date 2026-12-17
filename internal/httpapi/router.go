@@ -23,6 +23,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/threave-io/threave/internal/agents"
+	"github.com/threave-io/threave/internal/channels"
 	"github.com/threave-io/threave/internal/console"
 	eventservice "github.com/threave-io/threave/internal/events"
 	"github.com/threave-io/threave/internal/hosting"
@@ -63,6 +64,7 @@ type Store interface {
 	UpdateSessionParent(ctx context.Context, params store.UpdateSessionParentParams) (store.Session, error)
 	UpdateSessionWorkspace(ctx context.Context, params store.UpdateSessionWorkspaceParams) (store.Session, error)
 	UpdateSessionAgentOptions(ctx context.Context, params store.UpdateSessionAgentOptionsParams) (store.Session, error)
+	ListInstructionPins(ctx context.Context, sessionID string) ([]store.InstructionPin, error)
 	UpdateSessionPin(ctx context.Context, params store.UpdateSessionPinParams) (store.Session, error)
 	UpdateSessionStatus(ctx context.Context, params store.UpdateSessionStatusParams) (store.Session, error)
 	SetSessionProviderSessionID(ctx context.Context, params store.SetSessionProviderSessionIDParams) (store.Session, error)
@@ -190,6 +192,7 @@ type HostingManager interface {
 }
 
 type Dependencies struct {
+	Channels          *channels.Registry
 	Telegram          *telegram.Service
 	Store             Store
 	Events            EventService
@@ -355,6 +358,8 @@ func NewRouter(deps ...Dependencies) http.Handler {
 		r.Get("/api/workspaces/browse", api.workspaceBrowseHandler)
 		r.Post("/api/sessions", api.createSessionHandler)
 		r.Patch("/api/sessions/{sessionId}", api.updateSessionHandler)
+		r.Put("/api/sessions/{sessionId}/instructions/{seq}", api.instructionsHandler)
+		r.Delete("/api/sessions/{sessionId}/instructions/{seq}", api.instructionsHandler)
 		r.Put("/api/sessions/{sessionId}/agent-options/runtime", api.updateSessionRuntimeAgentOptionsHandler)
 		r.Post("/api/sessions/{sessionId}/archive", api.archiveSessionHandler)
 		r.Post("/api/sessions/{sessionId}/restore", api.restoreSessionHandler)
@@ -377,9 +382,15 @@ func NewRouter(deps ...Dependencies) http.Handler {
 		r.Post("/api/sessions/{sessionId}/messages", api.submitMessageHandler)
 		r.Get("/api/sessions/{sessionId}/queued-messages", api.listQueuedMessagesHandler)
 		r.Delete("/api/sessions/{sessionId}/queued-messages/{queuedMessageId}", api.removeQueuedMessageHandler)
-		if len(deps) > 0 && deps[0].Telegram != nil {
-			api.telegramRoutes(r, deps[0].Telegram)
+		registry := deps[0].Channels
+		if registry == nil {
+			if legacy := deps[0].Telegram; legacy != nil {
+				registry, _ = channels.NewRegistry(legacy)
+			} else {
+				registry = &channels.Registry{}
+			}
 		}
+		api.channelRoutes(r, registry)
 		r.Post("/api/sessions/{sessionId}/clear", api.clearSessionHandler)
 		r.Post("/api/sessions/{sessionId}/compact", api.compactSessionHandler)
 		r.Post("/api/sessions/{sessionId}/cancel", api.cancelSessionHandler)
@@ -414,6 +425,7 @@ func NewRouter(deps ...Dependencies) http.Handler {
 		r.Post("/api/sessions/read", api.sessionReadsHandler)
 		r.Post("/api/sessions/notification-attention/clear", api.clearAllSessionNotificationAttentionHandler)
 		r.Get("/api/sessions/{sessionId}", api.getSessionHandler)
+		r.Get("/api/sessions/{sessionId}/instructions", api.instructionsHandler)
 		r.Get("/api/sessions/{sessionId}/children", api.listSessionChildrenHandler)
 		r.Post("/api/sessions/{sessionId}/notification-attention/clear", api.clearSessionNotificationAttentionHandler)
 		r.Get("/api/sessions/{sessionId}/events", api.eventHistoryHandler)
