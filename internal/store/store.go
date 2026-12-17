@@ -1065,7 +1065,7 @@ func payloadWithSessionTotalTokens(payload json.RawMessage, sessionTotal int64) 
 func (s *Store) EnqueueMessage(ctx context.Context, params EnqueueMessageParams) (QueuedMessage, error) {
 	sessionID := strings.TrimSpace(params.SessionID)
 	content := strings.TrimSpace(params.Content)
-	if sessionID == "" {
+	if sessionID == "" && params.WebhookToken == "" {
 		return QueuedMessage{}, fmt.Errorf("%w: session_id is required", ErrInvalidArgument)
 	}
 	agentOptions := params.AgentOptions
@@ -1096,19 +1096,32 @@ func (s *Store) EnqueueMessage(ctx context.Context, params EnqueueMessageParams)
 	}
 	defer rollback(tx)
 
-	var exists int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions WHERE id = ?`, sessionID).Scan(&exists); err != nil {
-		return QueuedMessage{}, fmt.Errorf("check session: %w", err)
-	}
-	if exists == 0 {
-		return QueuedMessage{}, fmt.Errorf("%w: session %s", ErrNotFound, sessionID)
+	if params.WebhookToken != "" {
+		// Resolve the destination in the enqueue transaction so revocation cannot race acceptance.
+		err := tx.QueryRowContext(ctx, `SELECT session_id FROM webhook_bindings
+			 JOIN sessions ON sessions.id = webhook_bindings.session_id
+			 WHERE token = ? AND archived_at IS NULL`, params.WebhookToken).Scan(&sessionID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return QueuedMessage{}, ErrNotFound
+		}
+		if err != nil {
+			return QueuedMessage{}, err
+		}
+	} else {
+		var exists int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions WHERE id = ?`, sessionID).Scan(&exists); err != nil {
+			return QueuedMessage{}, fmt.Errorf("check session: %w", err)
+		}
+		if exists == 0 {
+			return QueuedMessage{}, fmt.Errorf("%w: session %s", ErrNotFound, sessionID)
+		}
 	}
 
 	if params.MaxPending > 0 {
 		var pendingCount int
 		if err := tx.QueryRowContext(
 			ctx,
-			`SELECT COUNT(*) FROM queued_messages WHERE session_id = ? AND status = ? AND source_kind IN ('manual','telegram')`,
+			`SELECT COUNT(*) FROM queued_messages WHERE session_id = ? AND status = ? AND source_kind IN ('manual','telegram','webhook')`,
 			sessionID,
 			string(QueuedMessageStatusPending),
 		).Scan(&pendingCount); err != nil {
@@ -1147,7 +1160,11 @@ func (s *Store) EnqueueMessage(ctx context.Context, params EnqueueMessageParams)
 		UpdatedAt:    now,
 	}
 
-	if params.TelegramBinding != "" {
+	if params.WebhookToken != "" {
+		queued.SourceKind = "webhook"
+		queued.SourceID = ""
+		queued.Content = params.Content
+	} else if params.TelegramBinding != "" {
 		if err := advanceUpdate(ctx, tx, params.TelegramBinding, params.TelegramUpdate); err != nil {
 			return QueuedMessage{}, err
 		}
@@ -1196,7 +1213,7 @@ func (s *Store) ListQueuedMessages(ctx context.Context, sessionID string) ([]Que
 		ctx,
 		`SELECT id, session_id, seq, status, content, agent_options_json, skills_json, source_kind, source_id, created_at, updated_at
 		 FROM queued_messages
-		 WHERE session_id = ? AND status = ? AND source_kind IN ('manual','telegram')
+		 WHERE session_id = ? AND status = ? AND source_kind IN ('manual','telegram','webhook')
 		 ORDER BY seq ASC`,
 		sessionID,
 		string(QueuedMessageStatusPending),
@@ -1242,7 +1259,7 @@ func (s *Store) ClaimNextQueuedMessage(ctx context.Context, sessionID string) (Q
 		`SELECT id, session_id, seq, status, content, agent_options_json, skills_json, source_kind, source_id, created_at, updated_at
 		 FROM queued_messages
 		 WHERE session_id = ? AND status = ? AND source_kind != 'twilio'
-		 ORDER BY CASE WHEN source_kind IN ('manual','telegram') THEN 0 ELSE 1 END, seq ASC
+		 ORDER BY CASE WHEN source_kind IN ('manual','telegram','webhook') THEN 0 ELSE 1 END, seq ASC
 		 LIMIT 1`,
 		sessionID,
 		string(QueuedMessageStatusPending),

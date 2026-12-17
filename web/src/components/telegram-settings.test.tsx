@@ -133,7 +133,7 @@ test('counts down and refreshes connection health while reconnecting', async () 
   expect(screen.queryByRole('button', { name: 'Retry now' })).not.toBeInTheDocument()
 })
 
-test('shows both channels from a legacy Telegram settings link and loads them only on the Channels tab', async () => {
+test('shows all channels from a legacy Telegram settings link and loads them only on the Channels tab', async () => {
   vi.stubGlobal('ResizeObserver', class {
     observe() {}
     disconnect() {}
@@ -166,5 +166,7 @@ test('shows both channels from a legacy Telegram settings link and loads them on
   expect(await screen.findByRole('button', { name: 'Connect Telegram' })).toBeVisible()
   expect(await screen.findByRole('button', { name: 'Connect Twilio SMS' })).toBeVisible()
   expect(fetch).toHaveBeenCalledWith('/api/sessions/sess_123/channels/telegram', expect.anything())
+  expect(await screen.findByRole('button', { name: 'Create webhook' })).toBeDisabled()
+  expect(fetch).toHaveBeenCalledWith('/api/sessions/sess_123/channels/webhook', expect.anything())
   expect(fetch).toHaveBeenCalledWith('/api/sessions/sess_123/channels/twilio', expect.anything())
 })

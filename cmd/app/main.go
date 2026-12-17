@@ -41,6 +41,7 @@ import (
 	"github.com/threave-io/threave/internal/telegram"
 	"github.com/threave-io/threave/internal/twilio"
 	"github.com/threave-io/threave/internal/webassets"
+	"github.com/threave-io/threave/internal/webhook"
 )
 
 const databaseFileName = "threave.db"
@@ -221,6 +222,7 @@ func main() {
 	channelRegistry, err := channels.NewRegistry(
 		telegram.New(ctx, dbStore, eventService, runManager),
 		twilio.New(ctx, dbStore, cfg.maxLineageDepth),
+		webhook.New(ctx, dbStore),
 	)
 	if err != nil {
 		log.Fatalf("channel registry startup failed: %v", err)

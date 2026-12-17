@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { sessionChannel, type ChannelStatus } from '@/lib/api'
 
-const channelNames = { telegram: 'Telegram', twilio: 'Twilio SMS' }
+const channelNames = { telegram: 'Telegram', twilio: 'Twilio SMS', webhook: 'Webhooks' }
 
 export function useChannelSettings<Kind extends keyof ChannelStatus>(
   sessionID: string | undefined,

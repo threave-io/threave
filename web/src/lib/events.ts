@@ -1572,6 +1572,7 @@ function nearbyFileChangeGroup(previous: EventGroup | undefined, event: AgentEve
 
 function chatMessageFromGroup(role: ChatTranscriptMessage['role'], group: EventGroup): ChatTranscriptMessage {
   const event = group.events[0]
+  const trigger = role === 'user' ? payloadString(event?.payload, ['run_trigger']) : ''
   const instructionMessageSeq = event?.type === 'user.message.completed' && event.seq > 0 &&
     event.role === 'user' && event.status === 'completed' && payloadString(event.payload, ['text']).trim()
     ? event.seq
@@ -1579,9 +1580,7 @@ function chatMessageFromGroup(role: ChatTranscriptMessage['role'], group: EventG
   return {
     id: `chat-${role}-${group.startSeq}`,
     role,
-    label: role === 'user' && payloadString(group.events[0]?.payload, ['run_trigger']) === 'telegram'
-      ? 'You · Telegram'
-      : messageLabel(role, group.kind),
+    label: trigger === 'webhook' ? 'Webhook' : trigger === 'telegram' ? 'You · Telegram' : messageLabel(role, group.kind),
     variant: messageVariant(role, group.kind),
     text: group.text,
     attachments: chatAttachmentsFromGroup(group),

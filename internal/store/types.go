@@ -400,6 +400,7 @@ type AppendEventParams struct {
 }
 
 type EnqueueMessageParams struct {
+	WebhookToken       string
 	Web                bool
 	TelegramBinding    string
 	TelegramUpdate     int64

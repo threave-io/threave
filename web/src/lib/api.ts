@@ -1830,6 +1830,7 @@ export type TwilioStatus = {
 export type ChannelStatus = {
   telegram: TelegramStatus
   twilio: TwilioStatus
+  webhook: { state: 'disconnected' | 'connected'; available: boolean; url?: string }
 }
 
 export async function sendSessionTelegram(sessionID: string, text: string) {

@@ -1496,3 +1496,8 @@ test('automatic compaction survives partial replay and clears when work resumes'
   expect(resumed?.lastVisibleActivityAt).toBe(end.created_at)
   expect(activeThinking([event(1, 'agent.status.started'), start, end])).toBe(false)
 })
+
+test('labels incoming webhook messages in the session transcript', () => {
+  const inbound = event(1, 'user.message.completed', { text: '{"ok":true}', run_trigger: 'webhook' })
+  expect(buildChatTranscript([{ ...inbound, role: 'user' }])[0]).toMatchObject({ label: 'Webhook', text: '{"ok":true}' })
+})
