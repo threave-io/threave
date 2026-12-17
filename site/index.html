@@ -5,19 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#faf7ed">
   <title>Threave — A self-hosted workspace for coding agents</title>
-  <meta name="description" content="Run Codex, Claude Code, OpenCode, Pi and local models together. Delegate tasks, inspect changes and follow sessions from your browser or Telegram.">
+  <meta name="description" content="Run Codex, Claude Code, OpenCode, Pi and local models together. Follow runs in Telegram, text an agent by SMS or trigger a session with a webhook.">
   <link rel="canonical" href="https://threave.io/">
   <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Threave — A self-hosted workspace for coding agents">
-  <meta property="og:description" content="Run Codex, Claude Code, OpenCode, Pi and local models together. Delegate tasks, inspect changes and follow sessions from your browser or Telegram.">
+  <meta property="og:description" content="Run Codex, Claude Code, OpenCode, Pi and local models together. Follow runs in Telegram, text an agent by SMS or trigger a session with a webhook.">
   <meta property="og:url" content="https://threave.io/">
   <meta property="og:image" content="https://threave.io/assets/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" as="image" href="/assets/highlands.webp">
-  <link rel="stylesheet" href="/assets/site.css?v=18">
+  <link rel="stylesheet" href="/assets/site.css?v=19">
   <script defer src="/assets/site.js?v=18"></script>
   <script defer src="https://analytics.gennari.industries/api/script.js?siteId=892a6287b1f9"></script>
 </head>
@@ -86,9 +86,17 @@
           <h2>Leave your desk.<br><em>Keep your place.</em></h2>
           <p>Your agents keep working when you close the browser. Approve a command or queue a follow-up from your phone. A result you read there is marked read on your desktop, too.</p>
           <a class="link" href="/mobile/">Set up mobile access →</a>
-          <h3>Prefer Telegram?</h3>
-          <p>Pair a private bot chat with one session. Send prompts, follow replies, and choose whether to include conversations from the web.</p>
-          <a class="link" href="https://github.com/threave-io/threave/blob/main/docs/telegram.md">Connect a bot →</a>
+          <section id="channels" aria-labelledby="channels-title">
+            <h3 id="channels-title">Channels</h3>
+            <dl>
+              <dt><a class="link" href="https://github.com/threave-io/threave/blob/main/docs/telegram.md">Telegram</a></dt>
+              <dd>Send a task in a private bot chat and follow the run as it happens.</dd>
+              <dt><a class="link" href="https://github.com/threave-io/threave/blob/main/docs/twilio.md">SMS</a></dt>
+              <dd>Text your Twilio number and get the agent’s final reply by text.</dd>
+              <dt><a class="link" href="https://github.com/threave-io/threave/blob/main/docs/channels.md#webhooks">Webhooks</a></dt>
+              <dd>Have your build system post a failure report to a session for the agent to investigate.</dd>
+            </dl>
+          </section>
         </div>
         <img src="/assets/showcase-harbor-ui-mobile.png" loading="lazy" width="780" height="1688" alt="The same Harbor UI conversation on a phone">
       </div>

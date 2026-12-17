@@ -113,12 +113,14 @@ details p { padding-bottom: 24px }
 .steps img { width: 100%; border-radius: 9px; box-shadow: 0 10px 25px -8px #133c3b52 }
 p a, .link { color: var(--teal); font-weight: 650; text-decoration: underline; text-underline-offset: .22em; text-decoration-thickness: 1px }
 p a:hover, .link:hover { text-decoration-thickness: 2px }
-#mobile { background: #0d3333; color: var(--paper); overflow: hidden }
+#mobile { background: #0d3333; color: var(--paper); overflow: clip }
 .remote { display: grid; grid-template-columns: 1.3fr 1fr; align-items: center; padding: 86px 5% 0; gap: 7% }
 .remote > div { padding-bottom: 82px }
 .remote em, .remote .link { color: #9ee3c9 }
 .remote p { color: #d6e6df; margin: 18px 0 12px; max-width: 490px }
-.remote h3 { margin-top: 40px }
+#channels { margin-top: 38px; max-width: 490px; border-top: 1px solid #d6e6df40; padding-top: 26px }
+#channels dl { display: grid; grid-template-columns: auto 1fr; gap: 14px 24px; margin: 18px 0 0 }
+#channels dd { margin: 0; color: #d6e6df; text-wrap: pretty }
 .remote img { align-self: end; justify-self: center; border-radius: 36px; width: min(100%,320px); border: 8px solid #0b2022; outline: 1px solid #76948d; margin-bottom: -82px; box-shadow: 0 0 100px #58c29a32 }
 .closing { padding: 108px 0 }
 .closing .btn { margin-top: 26px }
@@ -201,6 +203,8 @@ blockquote { background: #e4eee6; border-color: var(--teal); font: italic 23px/1
   .remote { grid-template-columns: 1fr; gap: 0; padding-top: 62px }
   .remote > div { padding-bottom: 48px }
   .remote img { max-width: 260px; margin-bottom: -130px }
+  #channels dl { grid-template-columns: 1fr; gap: 4px }
+  #channels dt:not(:first-child) { margin-top: 12px }
   .closing { padding: 72px 0 }
   footer .wrap { display: grid; grid-template-columns: 1fr 1fr }
   footer .brand { grid-column: 1/-1 }
