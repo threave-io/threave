@@ -100,6 +100,16 @@ Inside a managed session, the lead can use the same CLI. This command creates a 
 
 Use `threave sessions read <session-id>` to mark a session read or `threave sessions read --all` for all unarchived sessions. Read positions are shared by clients on the same server. Open clients refresh unread indicators on focus and every ten seconds while visible. New results still appear as unread. Pending input and approval requests stay open.
 
+To pin a saved user message for future runs, find its session ID and event sequence with `threave search "message text" --session none --format text`. For example, if the user message is event 42, use the same number to pin and unpin it.
+
+```sh
+threave sessions pin SESSION_ID 42
+threave sessions instructions SESSION_ID --format text
+threave sessions unpin SESSION_ID 42
+```
+
+All three commands return the active instructions in pin order. The default JSON includes the original `message_seq`, the message `text`, and the separate `pin_seq` of the pin event. Unpinning preserves the original message.
+
 Use `threave help` for commands or `threave commands --json` for the machine-readable interface.
 
 ## Access from your phone

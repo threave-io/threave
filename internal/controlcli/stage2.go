@@ -593,7 +593,7 @@ func (c CLI) sessions(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(rest) == 0 {
-		return usageError("usage: threave sessions list|show|children|read|archive|restore|send")
+		return usageError("usage: threave sessions list|show|children|instructions|pin|unpin|read|archive|restore|send")
 	}
 	switch rest[0] {
 	case "list":
@@ -628,6 +628,8 @@ func (c CLI) sessions(ctx context.Context, args []string) error {
 			return err
 		}
 		return c.renderValue(format, "children", value)
+	case "instructions", "pin", "unpin":
+		return c.sessionInstructions(ctx, server, format, rest)
 	case "read":
 		if len(rest) != 2 || strings.TrimSpace(rest[1]) == "" || (strings.HasPrefix(rest[1], "-") && rest[1] != "--all") {
 			return usageError("usage: threave sessions read <session-id>|--all")
@@ -814,6 +816,56 @@ func (c CLI) sessions(ctx context.Context, args []string) error {
 		return c.watchRun(ctx, server, response.RunID, format, 0, false)
 	}
 	return c.renderValue(format, "accepted", response)
+}
+
+func (c CLI) sessionInstructions(ctx context.Context, server, format string, args []string) error {
+	action := args[0]
+	if len(args) < 2 || strings.TrimSpace(args[1]) == "" || strings.HasPrefix(args[1], "-") {
+		return usageError("sessions %s requires a session ID", action)
+	}
+	target := server + "/api/sessions/" + url.PathEscape(args[1]) + "/instructions"
+	method := http.MethodGet
+	if action == "instructions" {
+		if len(args) != 2 {
+			return usageError("usage: threave sessions instructions <session-id>")
+		}
+	} else {
+		if len(args) != 3 {
+			return usageError("usage: threave sessions %s <session-id> <message-seq>", action)
+		}
+		seq, err := strconv.ParseInt(args[2], 10, 64)
+		if err != nil || seq <= 0 {
+			return usageError("expected a positive saved user message sequence")
+		}
+		target += "/" + strconv.FormatInt(seq, 10)
+		method = http.MethodPut
+		if action == "unpin" {
+			method = http.MethodDelete
+		}
+	}
+	var result struct {
+		Instructions []struct {
+			MessageSeq int64  `json:"message_seq"`
+			Text       string `json:"text"`
+			PinSeq     int64  `json:"pin_seq"`
+		} `json:"instructions"`
+	}
+	if err := c.doJSON(ctx, method, target, nil, &result); err != nil {
+		return err
+	}
+	if format == "text" {
+		if len(result.Instructions) == 0 {
+			_, err := fmt.Fprintln(c.Stdout, "No pinned instructions.")
+			return err
+		}
+		for _, pin := range result.Instructions {
+			if _, err := fmt.Fprintf(c.Stdout, "%d\t%s\n", pin.MessageSeq, pin.Text); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return c.renderValue(format, "instructions", result)
 }
 
 func (c CLI) requests(ctx context.Context, args []string) error {

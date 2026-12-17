@@ -1,14 +1,17 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/threave-io/threave/internal/agents/fake"
+	"github.com/threave-io/threave/internal/controlcli"
 	eventservice "github.com/threave-io/threave/internal/events"
 	"github.com/threave-io/threave/internal/store"
 )
@@ -91,4 +94,57 @@ func TestInstructionRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	request("PUT", path+suffix, 409)
+}
+
+func TestSessionInstructionsCLI(t *testing.T) {
+	ctx := context.Background()
+	db, events, _, handler := newIntegrationAPI(t, ctx, fake.New())
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	session := createIntegrationSession(t, ctx, db)
+	msg, err := events.Append(ctx, eventservice.AppendParams{
+		SessionID: session.ID, Type: "user.message.completed", Role: "user", Status: store.EventStatusCompleted,
+		Payload: json.RawMessage(`{"text":"Use Go."}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seq := strconv.FormatInt(msg.Seq, 10)
+	var stdout bytes.Buffer
+	cli := controlcli.CLI{Stdout: &stdout}
+	run := func(action string, args ...string) error {
+		stdout.Reset()
+		return cli.Run(ctx, append([]string{"sessions", action, session.ID, "--server", server.URL}, args...))
+	}
+	check := func(want int, action string, args ...string) {
+		t.Helper()
+		if err := run(action, args...); err != nil {
+			t.Fatal(err)
+		}
+		var result instructionsResponse
+		if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		pins := result.Instructions
+		if pins == nil || len(pins) != want {
+			t.Fatalf("%s: %s", action, stdout.String())
+		}
+		if want == 1 && (pins[0].MessageSeq != msg.Seq || pins[0].PinSeq != msg.Seq+1 || pins[0].Text != "Use Go.") {
+			t.Fatal(pins)
+		}
+	}
+	check(0, "instructions")
+	check(1, "pin", seq)
+	check(1, "pin", seq)
+	check(1, "instructions", "--json")
+	if err := run("instructions", "--format", "text"); err != nil || stdout.String() != seq+"\tUse Go.\n" {
+		t.Fatal(stdout.String(), err)
+	}
+	if err := run("pin", strconv.FormatInt(msg.Seq+1, 10)); controlcli.ExitCode(err) != controlcli.ExitTransport || !strings.Contains(err.Error(), "only saved user messages") {
+		t.Fatal(err)
+	}
+	check(0, "unpin", seq)
+	check(0, "unpin", seq)
+	check(0, "instructions")
+	assertEventTypes(t, listIntegrationEvents(t, ctx, db, session.ID), []string{"user.message.completed", "session.instruction_pinned", "session.instruction_unpinned"})
 }
