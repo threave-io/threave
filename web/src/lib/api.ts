@@ -1833,11 +1833,11 @@ export type ChannelStatus = {
   webhook: { state: 'disconnected' | 'connected'; available: boolean; url?: string }
 }
 
-export async function sendSessionTelegram(sessionID: string, text: string) {
+export async function sendSessionTelegram(sessionID: string, text: string, image?: string) {
   try {
     const receipt = await requestJSON<{ sent: boolean }>(`/api/sessions/${encodeURIComponent(sessionID)}/telegram/send`, {
       method: 'POST',
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, image }),
     })
     if (!receipt.sent) throw new Error()
   } catch (error) {

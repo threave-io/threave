@@ -162,10 +162,19 @@ const twilioUserEvent = `
 	e.type='user.message.completed' AND json_extract(e.payload_json,'$.run_trigger')='twilio'
 	AND json_extract(e.payload_json,'$.twilio_inbound')`
 
-func (s *Store) TwilioFinalReply(ctx context.Context, work TwilioWork) (bool, string, error) {
-	var eventType, eventStatus, text string
+type TwilioReply struct {
+	OK    bool
+	Text  string
+	Photo []byte
+}
+
+func (s *Store) TwilioFinalReply(ctx context.Context, work TwilioWork) (TwilioReply, error) {
+	var eventType, eventStatus, run string
+	var terminal int64
+	var reply TwilioReply
 	err := s.db.QueryRowContext(ctx, `
-		SELECT terminal.type, terminal.status, COALESCE((
+		SELECT terminal.type, terminal.status, json_extract(e.payload_json,'$.run_id'), terminal.seq,
+		(SELECT photo FROM twilio_inbox WHERE id=?), COALESCE((
 			SELECT json_extract(answer.payload_json,'$.text') FROM events answer
 			WHERE answer.session_id=e.session_id AND answer.type='agent.message.completed'
 			AND answer.status='completed' AND answer.role='assistant' AND answer.seq>e.seq AND answer.seq<terminal.seq
@@ -178,15 +187,23 @@ func (s *Store) TwilioFinalReply(ctx context.Context, work TwilioWork) (bool, st
 		AND terminal.type IN ('agent.run.completed','agent.run.failed','agent.run.cancelled')
 		AND terminal.seq>e.seq AND json_extract(terminal.payload_json,'$.run_id')=json_extract(e.payload_json,'$.run_id')
 		WHERE e.session_id=? AND `+twilioUserEvent+`=?
-		ORDER BY terminal.seq LIMIT 1`, work.ChildID, work.ID).Scan(&eventType, &eventStatus, &text)
+		ORDER BY terminal.seq LIMIT 1`, work.ID, work.ChildID, work.ID).Scan(&eventType, &eventStatus, &run, &terminal, &reply.Photo, &reply.Text)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, "", nil
+		return reply, nil
 	}
-	return eventType == "agent.run.completed" && eventStatus == string(EventStatusCompleted), text, err
+	reply.OK = err == nil && eventType == "agent.run.completed" && eventStatus == string(EventStatusCompleted)
+	if reply.OK && len(reply.Photo) == 0 {
+		reply.Photo, err = s.GeneratedPhoto(ctx, work.ChildID, run, terminal)
+	}
+	return reply, err
 }
 
 // FinishTwilioInbound commits the inbound outcome and any final reply together.
 func (s *Store) FinishTwilioInbound(ctx context.Context, id, state, reply, reason string) error {
+	return s.FinishTwilioMessage(ctx, id, state, reply, reason, nil)
+}
+
+func (s *Store) FinishTwilioMessage(ctx context.Context, id, state, reply, reason string, photo []byte) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -204,8 +221,8 @@ func (s *Store) FinishTwilioInbound(ctx context.Context, id, state, reply, reaso
 	if err != nil {
 		return err
 	}
-	if n > 0 && reply != "" {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO twilio_outbox(inbox_id,body,state) VALUES(?,?,'pending')`, id, reply); err != nil {
+	if n > 0 && (reply != "" || len(photo) > 0) {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO twilio_outbox(inbox_id,body,state,photo) VALUES(?,?,'pending',?)`, id, reply, photo); err != nil {
 			return err
 		}
 	}
@@ -241,18 +258,18 @@ func (s *Store) TwilioOutboundWork(ctx context.Context) ([]TwilioWork, error) {
 	return work, rows.Err()
 }
 
-func (s *Store) ClaimTwilioReply(ctx context.Context, id, identity string) (string, error) {
-	var body string
+func (s *Store) ClaimTwilioReply(ctx context.Context, id, identity string) (TwilioReply, error) {
+	var reply TwilioReply
 	err := s.db.QueryRowContext(ctx, `UPDATE twilio_outbox SET state='sending'
 		WHERE inbox_id=? AND state='pending'
 		AND EXISTS (SELECT 1 FROM twilio_inbox i JOIN twilio_conversation_state c
 		    ON c.binding_id=i.binding_id AND c.sid=i.conversation_sid
 		    WHERE i.id=twilio_outbox.inbox_id AND c.state='connected' AND c.identity=?)
-		RETURNING body`, id, identity).Scan(&body)
+		RETURNING body,photo`, id, identity).Scan(&reply.Text, &reply.Photo)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrNotFound
+		return reply, ErrNotFound
 	}
-	return body, err
+	return reply, err
 }
 
 func (s *Store) FinishTwilioReply(ctx context.Context, id, state, messageSID, reason string) error {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/threave-io/threave/internal/channels"
 	"github.com/threave-io/threave/internal/store"
 )
 
@@ -14,8 +15,17 @@ var ErrRunMismatch = errors.New("Telegram send must use the current run’s sess
 // SendForRun checks the saved occurrence, never a schedule edited after enqueue.
 // A managed run cannot override the original binding by selecting another session.
 func (s *Service) SendForRun(ctx context.Context, sessionID, runID, text, key string) error {
+	return s.SendPhotoForRun(ctx, sessionID, runID, text, key, nil)
+}
+
+func (s *Service) SendPhotoForRun(ctx context.Context, sessionID, runID, text, key string, photo []byte) error {
+	if len(photo) > 0 {
+		if err := channels.ValidatePhoto(photo); err != nil {
+			return err
+		}
+	}
 	if runID == "" {
-		return s.SendKey(ctx, sessionID, text, key)
+		return s.sendKey(ctx, sessionID, text, key, "", photo)
 	}
 	run, err := s.db.GetRun(ctx, runID)
 	if err != nil || run.SessionID != sessionID {
@@ -27,12 +37,12 @@ func (s *Service) SendForRun(ctx context.Context, sessionID, runID, text, key st
 	}
 	switch mode {
 	case "":
-		return s.SendKey(ctx, sessionID, text, key)
+		return s.sendKey(ctx, sessionID, text, key, "", photo)
 	case store.TelegramDeliveryExplicit:
 		if binding == "" {
 			return ErrNotConnected
 		}
-		return s.sendKey(ctx, sessionID, text, key, binding)
+		return s.sendKey(ctx, sessionID, text, key, binding, photo)
 	default:
 		return ErrDeliveryPolicy
 	}
@@ -51,6 +61,9 @@ func (d *display) scheduledFinal(ctx context.Context, runID, key string, seq int
 	text, err := d.db.TelegramFinalText(ctx, d.binding.SessionID, runID, seq)
 	if err != nil {
 		return storage
+	}
+	if err := d.generatedPhoto(ctx, runID, key, seq); err != nil {
+		return err
 	}
 	if strings.TrimSpace(text) == "" {
 		return nil

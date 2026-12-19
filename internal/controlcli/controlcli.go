@@ -50,8 +50,10 @@ type flagSpec struct {
 }
 
 var commandSpecs = []commandSpec{
-	{Command: "telegram send [--session ID] [--key KEY] <text|--stdin>", Description: "Send plain text directly to the session’s connected Telegram chat. Defaults to THREAVE_SESSION_ID. Check the chat before retrying an uncertain send.", RequiresService: true, Output: "JSON delivery confirmation", Examples: []string{`threave telegram send --key meeting-42-reminder "Meeting in 15 minutes."`, `threave telegram send --session sess_example --stdin < notice.txt`}, Flags: []flagSpec{
+	{Command: "sms attach <image-path>", Description: "Attach one PNG or JPEG to the current SMS run’s successful reply. Replaces any previous image.", RequiresService: true, Output: "JSON attachment acknowledgement"},
+	{Command: "telegram send [--session ID] [--key KEY] [--image PATH] [text|--stdin]", Description: "Send text or a photo directly to the session’s connected Telegram chat. Defaults to THREAVE_SESSION_ID. Check the chat before retrying an uncertain send.", RequiresService: true, Output: "JSON delivery confirmation", Examples: []string{`threave telegram send --key meeting-42-reminder "Meeting in 15 minutes."`, `threave telegram send --session sess_example --stdin < notice.txt`}, Flags: []flagSpec{
 		{Name: "session", Type: "session-id", Description: "Session with a confirmed Telegram chat"},
+		{Name: "image", Type: "path", Description: "PNG or JPEG file up to 10 MB"},
 		{Name: "key", Type: "string", Description: "Stable notification identifier for deduplication across runs in this paired chat"},
 		{Name: "stdin", Type: "boolean", Description: "Read message text from standard input"},
 		{Name: "server", Type: "url", Description: "Threave API base URL"},
@@ -199,6 +201,8 @@ func (c CLI) Run(ctx context.Context, args []string) error {
 		return c.help(args)
 	}
 	switch args[0] {
+	case "sms":
+		return c.sms(ctx, args[1:])
 	case "telegram":
 		return c.telegram(ctx, args[1:])
 	case "commands":
@@ -351,7 +355,8 @@ Agent control commands:
   sessions archive <session>     archive an idle session
   sessions restore <session>     restore an archived session
   sessions send <session-id>     send, queue, or steer a follow-up
-  telegram send <text>           send to the current session’s Telegram chat
+  telegram send [--image PATH] [text]  send to the current session’s Telegram chat
+  sms attach <image-path>        attach an image to the current SMS reply
   requests <command>             inspect or answer agent requests
 
 Server and preview commands:

@@ -57,6 +57,9 @@ func (api API) channelRoutes(r chi.Router, registry *channels.Registry) {
 		}
 		writeChannelSettings(w, r, adapter, req)
 	}
+	if _, ok := registry.Get(twilioChannelKind); ok {
+		r.Post(path+"/twilio/attachment", api.attachSMSPhoto)
+	}
 	r.Get(path+"/{kind}", handler)
 	r.Post(path+"/{kind}", handler)
 	if adapter, ok := registry.Get(telegram.Kind); ok {
@@ -106,4 +109,44 @@ func (api API) dispatchChannelMessage(queued store.QueuedMessage) error {
 	err := api.appendQueuedMessageQueued(ctx, queued)
 	go api.startQueuedMessageRun(ctx, queued.SessionID)
 	return err
+}
+
+func (api API) attachSMSPhoto(w http.ResponseWriter, r *http.Request) {
+	db, ok := api.store.(interface {
+		AttachSMSPhoto(context.Context, string, string, []byte) error
+	})
+	if !ok || api.runs == nil {
+		writeError(w, 503, "SMS attachments unavailable.")
+		return
+	}
+	if media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); media != "application/json" {
+		writeError(w, 415, "Expected application/json")
+		return
+	}
+	var req struct {
+		Run   string `json:"run_id"`
+		Image []byte `json:"image"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, channels.MaxPhotoBytes*4/3+1024)
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	id := chi.URLParam(r, "sessionId")
+	if req.Run == "" || !api.runs.ActiveRun(id, req.Run) {
+		writeError(w, 403, "An active SMS run in this session is required.")
+		return
+	}
+	if err := channels.ValidatePhoto(req.Image); err != nil {
+		writeError(w, 400, err.Error())
+		return
+	}
+	if err := db.AttachSMSPhoto(r.Context(), id, req.Run, req.Image); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, 409, "Only an SMS-originated run can attach an image.")
+			return
+		}
+		writeError(w, 500, "Could not save the SMS attachment.")
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"attached": true})
 }

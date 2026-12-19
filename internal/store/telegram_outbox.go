@@ -27,6 +27,7 @@ const (
 )
 
 type TelegramDelivery struct {
+	Photo    []byte
 	ID       int64
 	Chunk    int
 	Attempts int
@@ -57,9 +58,9 @@ func telegramDeliveryActive(ctx context.Context, tx *sql.Tx, binding string) err
 	}
 }
 
-// EnqueueTelegramDelivery records the key, original text fingerprint and every
+// EnqueueTelegramDelivery records the key, content fingerprint and every
 // chunk in one transaction. Legacy reservations occupy the same chunk keys.
-func (s *Store) EnqueueTelegramDelivery(ctx context.Context, binding, key string, fingerprint []byte, chunks []string) (int64, error) {
+func (s *Store) EnqueueTelegramDelivery(ctx context.Context, binding, key string, fingerprint []byte, chunks []string, photo []byte) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -89,6 +90,10 @@ func (s *Store) EnqueueTelegramDelivery(ctx context.Context, binding, key string
 	}
 	state := TelegramSent
 	for i, chunk := range chunks {
+		var data []byte
+		if i == 0 {
+			data = photo
+		}
 		var message sql.NullInt64
 		err := tx.QueryRowContext(ctx, `SELECT message_id FROM telegram_deliveries WHERE binding_id=? AND delivery_key=?`,
 			binding, fmt.Sprintf("%s-%d", key, i)).Scan(&message)
@@ -109,8 +114,8 @@ func (s *Store) EnqueueTelegramDelivery(ctx context.Context, binding, key string
 			}
 			break
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO telegram_outbox_chunks(delivery_id, nth, text, message_id)
-			VALUES (?, ?, ?, ?)`, id, i, chunk, message); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO telegram_outbox_chunks(delivery_id, nth, text, message_id, photo)
+			VALUES (?, ?, ?, ?, ?)`, id, i, chunk, message, data); err != nil {
 			return 0, err
 		}
 	}
@@ -165,8 +170,8 @@ func (s *Store) ClaimTelegramDelivery(ctx context.Context, binding string, now t
 	if retryAt > 0 {
 		return TelegramDelivery{}, time.UnixMilli(retryAt), nil
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT nth, text FROM telegram_outbox_chunks
-		WHERE delivery_id=? AND message_id IS NULL ORDER BY nth LIMIT 1`, item.ID).Scan(&item.Chunk, &item.Text); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT nth, text, photo FROM telegram_outbox_chunks
+		WHERE delivery_id=? AND message_id IS NULL ORDER BY nth LIMIT 1`, item.ID).Scan(&item.Chunk, &item.Text, &item.Photo); err != nil {
 		return item, time.Time{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE telegram_outbox SET state='sending' WHERE id=?`, item.ID); err != nil {
@@ -190,7 +195,7 @@ func (s *Store) FinishTelegramDelivery(ctx context.Context, item TelegramDeliver
 	attempts, retryMillis := 0, int64(0)
 	switch state {
 	case TelegramSent:
-		if _, err := tx.ExecContext(ctx, `UPDATE telegram_outbox_chunks SET text='', message_id=?, delivered_at=?
+		if _, err := tx.ExecContext(ctx, `UPDATE telegram_outbox_chunks SET text='', photo=NULL, message_id=?, delivered_at=?
 			WHERE delivery_id=? AND nth=?`, messageID, s.now().Unix(), item.ID, item.Chunk); err != nil {
 			return err
 		}

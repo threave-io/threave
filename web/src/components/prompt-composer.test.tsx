@@ -1498,3 +1498,21 @@ test('keeps a failed Telegram draft and never sends it to the agent', async () =
   expect(prompt).toHaveValue('/telegram hello')
   expect(onSubmit).not.toHaveBeenCalled()
 })
+
+test('sends an image-only Telegram message without running an agent', async () => {
+  const user = userEvent.setup()
+  const onSubmit = vi.fn()
+  const fetch = vi.fn(async (url: string) => Response.json(url.endsWith('/telegram/send') ? { sent: true } : { messages: [] }))
+  vi.stubGlobal('fetch', fetch)
+  render(<PromptComposer sessionID="sess_1" disabled={false} disabledReason="" onSubmit={onSubmit} />)
+  await user.upload(screen.getByLabelText('Image attachments'), new File(['photo'], 'sample.png', { type: 'image/png' }))
+  await screen.findByAltText('sample.png')
+  fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: '/telegram' } })
+  await user.click(screen.getByRole('button', { name: 'Send to Telegram' }))
+  expect(await screen.findByText('Sent to Telegram')).toBeVisible()
+  expect(fetch).toHaveBeenCalledWith('/api/sessions/sess_1/telegram/send', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ text: '', image: btoa('photo') }),
+  }))
+  expect(onSubmit).not.toHaveBeenCalled()
+  expect(screen.queryByAltText('sample.png')).toBeNull()
+})

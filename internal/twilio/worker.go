@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/threave-io/threave/internal/channels"
 	"github.com/threave-io/threave/internal/store"
 )
 
@@ -61,14 +62,20 @@ func (s *Service) processWork(ctx context.Context) error {
 func (s *Service) processInbound(ctx context.Context, work store.TwilioWork) error {
 	switch work.QueueStatus {
 	case "sent":
-		ok, text, err := s.db.TwilioFinalReply(ctx, work)
+		reply, err := s.db.TwilioFinalReply(ctx, work)
 		if err != nil {
 			return err
 		}
-		if !ok {
+		if !reply.OK {
 			return s.db.FinishTwilioInbound(ctx, work.ID, "failed", "", "The SMS-triggered run did not complete successfully.")
 		}
-		return s.db.FinishTwilioInbound(ctx, work.ID, "done", smsReply(text), "")
+		if len(reply.Photo) > 0 {
+			reply.Photo, err = channels.MMSPhoto(reply.Photo)
+			if err != nil {
+				reply.Text = "Image unavailable. Open the session in Threave. " + reply.Text
+			}
+		}
+		return s.db.FinishTwilioMessage(ctx, work.ID, "done", smsReply(reply.Text), "", reply.Photo)
 	case "removed":
 		return s.db.FinishTwilioInbound(ctx, work.ID, "discarded", "", "")
 	case "sending":
@@ -141,7 +148,7 @@ func (s *Service) processOutbound(ctx context.Context, work store.TwilioWork) er
 	if err != nil {
 		return nil
 	}
-	body, err := s.db.ClaimTwilioReply(ctx, work.ID, work.Identity)
+	reply, err := s.db.ClaimTwilioReply(ctx, work.ID, work.Identity)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
 	}
@@ -152,19 +159,30 @@ func (s *Service) processOutbound(ctx context.Context, work store.TwilioWork) er
 	// A receipt still needs to be persisted if shutdown interrupted the request.
 	// If the process exits first, startup recovery marks the claim uncertain.
 	sendCtx, cancel := context.WithTimeout(ctx, twilioRequestTimeout)
+	body := reply.Text
 	var messageSID string
-	if work.ParticipantSID != "" {
-		messageSID, err = twilioConversations.sendGroup(sendCtx, cfg, work.ConversationSID, work.GroupSender, work.ParticipantSID, work.GroupKey, body)
-	} else {
-		messageSID, err = s.send(cfg, sendCtx, work.ConversationSID, body)
+	if body != "" {
+		if work.ParticipantSID != "" {
+			messageSID, err = twilioConversations.sendGroup(sendCtx, cfg, work.ConversationSID, work.GroupSender, work.ParticipantSID, work.GroupKey, body)
+		} else {
+			messageSID, err = s.send(cfg, sendCtx, work.ConversationSID, body)
+		}
 	}
 	cancel()
+	if err == nil && len(reply.Photo) > 0 && (body == "" || messageSID != "") {
+		mediaCtx, stop := context.WithTimeout(ctx, 3*twilioRequestTimeout)
+		messageSID, err = twilioConversations.sendPhoto(mediaCtx, cfg, work, reply.Photo)
+		stop()
+	}
 	state, reason := "sent", ""
 	switch {
 	case errors.Is(err, ErrRejected):
 		state, reason = "failed", "Twilio rejected the reply."
 	case err != nil || messageSID == "":
 		state, reason = "uncertain", "Twilio did not confirm acceptance. Check the conversation before sending again."
+	}
+	if len(reply.Photo) > 0 && state != "sent" {
+		reason = "Image delivery incomplete. Check the conversation before resending."
 	}
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()

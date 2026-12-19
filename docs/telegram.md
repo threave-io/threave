@@ -20,7 +20,7 @@ Use a dedicated Telegram bot to send text to one session from one private chat. 
 | Include web replies | Also stream assistant responses to web prompts |
 | Include web prompts and replies | Also post each web prompt’s text under **You · Web** before the response |
 
-All messages in Telegram come from the bot. The last option gives conversational context without impersonating the sender. Web mirroring excludes attachments and scheduled tasks. Each schedule has its own Telegram setting. Replies can draw on the entire session. Steering an ongoing turn does not start a separate mirrored turn. Changes apply to new turns. A queued prompt cannot gain wider sharing or switch destinations.
+All messages in Telegram come from the bot. The last option gives conversational context without impersonating the sender. Web mirroring excludes prompt attachments and scheduled tasks. Mirrored replies, Telegram turns and schedules set to Full activity or Final response include the last built-in generated image after successful completion. Each schedule has its own Telegram setting. Replies can draw on the entire session. Steering an ongoing turn does not start a separate mirrored turn. Changes apply to new turns. A queued prompt cannot gain wider sharing or switch destinations.
 
 ## Scheduled tasks
 
@@ -39,18 +39,19 @@ Each occurrence records the delivery mode and connected chat when it enters the 
 
 ## Send a message directly
 
-In the session composer, enter `/telegram Meeting in 15 minutes.` and press Enter. The bot sends just the message text to the paired chat, even during an active run. This bypasses the agent and its prompt queue. Telegram sends it through the same durable delivery queue as other messages. The composer shows a confirmation on success and keeps the draft on failure. Images and selected skills are unsupported.
+In the session composer, enter `/telegram Meeting in 15 minutes.` and press Enter. You can also attach one PNG or JPEG and type `/telegram` with optional text. The bot sends the photo and text as separate posts, even during an active run. This bypasses the agent and its prompt queue. Telegram sends it through the same durable delivery queue as other messages. The composer shows a confirmation on success and keeps the draft on failure. The composer accepts files up to 5 MiB. Remove selected skills before sending.
 
 A scheduled skill can send a notification explicitly from inside its managed run.
 
 ```sh
 "$THREAVE_BIN" telegram send "Meeting in 15 minutes."
 "$THREAVE_BIN" telegram send --stdin < briefing.txt
+"$THREAVE_BIN" telegram send --image chart.png "Today’s results"
 ```
 
 The CLI uses `THREAVE_SESSION_ID`. Outside a managed run, use `threave telegram send --session SESSION_ID "Message"`. The only destination is that session’s confirmed private chat. A paused, disconnected or archived session cannot send. Session mute delivers silently. Inside a managed run the CLI includes the run ID and must target its own session.
 
-Both commands accept up to 32 KiB of plain text. Long messages are split into multiple posts. The CLI reports `{"sent":true}` after Telegram confirms every part. Avoid sending a second copy of a reply already mirrored by Threave.
+Explicit sends accept up to 32 KiB of plain text. Long messages are split into multiple posts. The CLI reports `{"sent":true}` after Telegram confirms every part. Avoid sending a second copy of a reply already mirrored by Threave.
 
 ### Deduplicate a notification across runs
 
@@ -60,18 +61,18 @@ Use a stable key for one logical notification. Keep the same key and exact text 
 "$THREAVE_BIN" telegram send --key "briefing-$journal_date" --stdin < briefing.txt
 ```
 
-A repeated key in the same pairing reuses the existing delivery and its outcome. Changing the text under that key returns a conflict. A new key or an unkeyed invocation requests a new send. Keys are scoped to the pairing, so re-pairing starts a new history. Keep skill-level receipt records for business decisions such as corrections and reminders.
+A repeated key in the same pairing reuses the existing delivery and its outcome. Changing the text or photo under that key returns a conflict. A new key or an unkeyed invocation requests a new send. Keys are scoped to the pairing, so re-pairing starts a new history. Keep skill-level receipt records for business decisions such as corrections and reminders.
 
 ## Recovery and health
 
 The Telegram section of **Settings → Channels** shows polling and delivery times, queue counts and the current connection state. Temporary startup or polling failures enter Reconnecting and retry with jittered exponential backoff. Retry now can shorten the ordinary wait. Telegram rate limits must expire first. A bot token error, changed bot identity, webhook or competing poller requires operator attention. Fix the cause and select Resume. Recovery preserves the last accepted update and the original cutoff for incoming messages.
 
-Inbound polling and outbound delivery run independently. Threave stores outgoing text in SQLite until delivery and tracks each part. Typing and draft previews are best effort. Threave retries failed connection attempts and confirmed rate-limit rejections. If Telegram may have accepted a send, Threave records uncertainty instead of repeating it. A caller timeout can leave a delivery pending. Check the chat and connection health before attempting another notification. A successful API receipt confirms Telegram accepted the message, not that the recipient read it.
+Inbound polling and outbound delivery run independently. Threave stores outgoing text and photo bytes in SQLite until delivery and tracks each part. Typing and draft previews are best effort. Threave retries failed connection attempts and confirmed rate-limit rejections. If Telegram may have accepted a send, Threave records uncertainty instead of repeating it. A caller timeout can leave a delivery pending. Check the chat and connection health before attempting another notification. A successful API receipt confirms Telegram accepted the message, not that the recipient read it.
 
 ## Operation
 
 - Threave uses long polling while the backend is running. Pair another dedicated bot to connect another session.
 - Normal messages queue during work. Use `/cancel` to interrupt an active Telegram-originated run. `/clear` and `/compact` use the [session command](session-commands-plan.md) rules.
-- Streaming uses transient drafts when available and plain text for completed messages. Tool activity uses fixed labels. Open Threave for input and permission requests. This version supports text only.
+- Streaming uses transient drafts when available and plain text for completed messages. Tool activity uses fixed labels. Open Threave for input and permission requests. Incoming Telegram messages are text only. See [outgoing image limits](channels.md#sending-images).
 - Pause stops polling and outbound delivery. Existing work can continue. Resume skips messages sent during the pause and can deliver remaining results from previously accepted turns. Disconnect removes pending Telegram work and leaves active runs in Threave.
 - Check the chat before acting on an unconfirmed send. Threave keeps a delivery reservation and does not automatically resend it. Resolve a poller conflict or connection failure before selecting Resume. To change bot identity or sender, disconnect and pair again.

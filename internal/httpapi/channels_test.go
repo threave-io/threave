@@ -175,7 +175,8 @@ func TestTwilioDispatchRunsExactTurnsAndSelectsFinalReplies(t *testing.T) {
 		waitFor(t, func() bool { return !runs.Active(q.SessionID) })
 		dispatch(q) // A repeat kick must not create another turn or queue event.
 		item.ChildID = q.SessionID
-		completed, reply, err := db.TwilioFinalReply(ctx, item)
+		result, err := db.TwilioFinalReply(ctx, item)
+		completed, reply := result.OK, result.Text
 		if err != nil || !completed || reply != finalReply {
 			t.Fatalf("unexpected final reply for %q: %v %q (%v)", q.Content, completed, reply, err)
 		}
@@ -251,4 +252,68 @@ func assertGuardedTwilioClaim(t *testing.T, ctx context.Context, db *store.Store
 	wrong.ID = "wrong-id"
 	dispatch(wrong)
 	assertPending()
+}
+
+func TestSMSAttachmentTargetsOnlyActiveSMSRun(t *testing.T) {
+	ctx := context.Background()
+	agent := newBlockingAgent()
+	db, events, runs, _ := newIntegrationAPI(t, ctx, agent)
+	defer agent.release()
+	parent := createIntegrationSession(t, ctx, db)
+	sms := &testSMSChannel{}
+	registry, err := channels.NewRegistry(sms)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentsRegistry, err := agents.NewRegistry(agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := NewRouter(Dependencies{Store: db, Events: events, Runs: runs, Agents: agentsRegistry, Channels: registry})
+	if err := db.ConnectTwilio(ctx, parent.ID, "demo", "identity", []string{"chat"}, 6); err != nil {
+		t.Fatal(err)
+	}
+	binding, err := db.TwilioBindingByName(ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveTwilioInbound(ctx, binding.ID, "identity", "chat", "msg", "send me a chart", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	work, err := db.TwilioInboundWork(ctx)
+	if err != nil || len(work) != 1 {
+		t.Fatal(err)
+	}
+	q, err := db.QueueTwilioInbound(ctx, work[0].ID, "identity", "chat", "", 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sms.dispatch(q); err != nil {
+		t.Fatal(err)
+	}
+	input := nextCommandTestInput(t, agent)
+	const photo = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+	attach := func(sessionID, runID, data string, want int) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"run_id": runID, "image": data})
+		req := httptest.NewRequest("POST", "/api/sessions/"+sessionID+"/channels/twilio/attachment", strings.NewReader(string(body)))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("got %d want %d: %s", rec.Code, want, rec.Body.String())
+		}
+	}
+	attach(parent.ID, input.RunID, photo, 403)
+	attach(q.SessionID, input.RunID, "YWJj", 400)
+	attach(q.SessionID, input.RunID, photo, 200)
+	agent.release()
+	waitFor(t, func() bool { return !runs.Active(q.SessionID) })
+	attach(q.SessionID, input.RunID, photo, 403)
+	item := work[0]
+	item.ChildID = q.SessionID
+	result, err := db.TwilioFinalReply(ctx, item)
+	if err != nil || !result.OK || len(result.Photo) == 0 {
+		t.Fatalf("missing MMS photo: %v", err)
+	}
 }

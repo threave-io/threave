@@ -26,7 +26,7 @@ export default function TwilioSettings({ sessionID }: { sessionID: string }) {
       <strong className="font-medium">{status?.groups ? 'Open to all groups.' : 'Direct messages require an approved sender.'}</strong>{' '}
       {status?.groups && 'Anyone in a group with this number can start a session. Replies go to the whole group. '}
       Each conversation runs in its own child session with this session’s workspace access and agent permissions.
-      Threave automatically texts the final reply from successful SMS runs. SMS charges may apply.
+      Threave automatically texts the final reply from successful SMS runs. SMS charges may apply. Generated images are sent separately by MMS and may incur additional charges.
     </p>
     {status && !status.available && <div className="flex items-center gap-1 text-muted-foreground" role="status">
       SMS webhook listener unavailable

@@ -847,9 +847,12 @@ export function PromptComposer({
       setTelegramSent(false)
       if (telegramCommand) {
         const text = submittedContent.trim().slice('/telegram'.length).trim()
-        if (!sessionID || !text) throw new Error('Use /telegram followed by your message in a session.')
-        if (submittedAttachments.length || submittedSkills.length) throw new Error('Telegram accepts plain text only. Remove images and selected skills.')
-        await sendSessionTelegram(sessionID, text)
+        const photo = submittedAttachments[0]
+        if (!sessionID || (!text && !photo)) throw new Error('Use /telegram with a message or image in a session.')
+        if (submittedAttachments.length > 1 || submittedSkills.length || (photo && !['image/jpeg', 'image/png'].includes(photo.media_type))) {
+          throw new Error('Telegram accepts one PNG or JPEG and optional text. Remove extra attachments and skills.')
+        }
+        await sendSessionTelegram(sessionID, text, photo?.data_url.split(',')[1])
         clearPreparedDraft()
         setTelegramSent(true)
         return

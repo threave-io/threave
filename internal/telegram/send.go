@@ -19,6 +19,7 @@ var errDeliveryUncertain = errors.New("Telegram delivery unconfirmed. Check the 
 var errDeliveryFailed = errors.New("Telegram delivery failed. Check the chat for any earlier parts of the message.")
 
 type outboundMessage struct {
+	photo     []byte
 	ctx       context.Context
 	text, key string
 	result    chan enqueueResult
@@ -36,11 +37,11 @@ func (s *Service) Send(ctx context.Context, sessionID, text string) error {
 // SendKey waits for every chunk to be confirmed. After the enqueue commits,
 // delivery can continue independently of the caller's deadline.
 func (s *Service) SendKey(ctx context.Context, sessionID, text, key string) error {
-	return s.sendKey(ctx, sessionID, text, key, "")
+	return s.sendKey(ctx, sessionID, text, key, "", nil)
 }
 
-func (s *Service) sendKey(ctx context.Context, sessionID, text, key, expectedBinding string) error {
-	if sessionID == "" || strings.TrimSpace(text) == "" || len(text) > MaxMessageBytes || !utf8.ValidString(text) {
+func (s *Service) sendKey(ctx context.Context, sessionID, text, key, expectedBinding string, photo []byte) error {
+	if sessionID == "" || (strings.TrimSpace(text) == "" && len(photo) == 0) || len(text) > MaxMessageBytes || !utf8.ValidString(text) {
 		return errors.New("Telegram requires a nonempty session and valid UTF-8 message of up to 32 KiB.")
 	}
 	if len(key) > 200 || (key != "" && strings.TrimSpace(key) == "") || !utf8.ValidString(key) || strings.ContainsRune(key, 0) {
@@ -76,7 +77,7 @@ func (s *Service) sendKey(ctx context.Context, sessionID, text, key, expectedBin
 	} else {
 		key = "explicit-key-" + key
 	}
-	msg := outboundMessage{ctx: ctx, text: text, key: key, result: make(chan enqueueResult, 1)}
+	msg := outboundMessage{photo: photo, ctx: ctx, text: text, key: key, result: make(chan enqueueResult, 1)}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -105,7 +106,7 @@ func (w *worker) sendExplicit(ctx context.Context) error {
 		case msg := <-w.outbound:
 			enqueueCtx, cancel := context.WithCancel(msg.ctx)
 			stop := context.AfterFunc(ctx, cancel)
-			id, err := w.enqueueDelivery(enqueueCtx, msg.key, msg.text)
+			id, err := w.enqueuePhoto(enqueueCtx, msg.key, msg.text, msg.photo)
 			stop()
 			cancel()
 			msg.result <- enqueueResult{id: id, err: err}

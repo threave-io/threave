@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"math/rand/v2"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"os"
@@ -91,11 +92,37 @@ func (b bot) call(ctx context.Context, method string, data fields, out any) erro
 	if err != nil {
 		return unsupported
 	}
+	return b.post(ctx, method, "application/json", body, out)
+}
+
+func (b bot) photo(ctx context.Context, chat int64, muted bool, data []byte, out any) error {
+	var buf bytes.Buffer
+	writer := multipart.NewWriter(&buf)
+	writer.WriteField("chat_id", strconv.FormatInt(chat, 10))
+	writer.WriteField("disable_notification", strconv.FormatBool(muted))
+	name := "photo.jpg"
+	if http.DetectContentType(data) == "image/png" {
+		name = "photo.png"
+	}
+	part, err := writer.CreateFormFile("photo", name)
+	if err != nil {
+		return err
+	}
+	if _, err = part.Write(data); err != nil {
+		return err
+	}
+	if err = writer.Close(); err != nil {
+		return err
+	}
+	return b.post(ctx, "sendPhoto", writer.FormDataContentType(), buf.Bytes(), out)
+}
+
+func (b bot) post(ctx context.Context, method, media string, body []byte, out any) error {
 	req, err := http.NewRequestWithContext(ctx, "POST", b.base+method, bytes.NewReader(body))
 	if err != nil {
 		return invalidConfig
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", media)
 	res, err := client.Do(req)
 	if err != nil {
 		// A failed dial happens before any request bytes reach Telegram.

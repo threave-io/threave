@@ -48,14 +48,25 @@ func (w *worker) enqueue(ctx context.Context, key, text string) error {
 }
 
 func (w *worker) enqueueDelivery(ctx context.Context, key, text string) (int64, error) {
+	return w.enqueuePhoto(ctx, key, text, nil)
+}
+
+func (w *worker) enqueuePhoto(ctx context.Context, key, text string, photo []byte) (int64, error) {
 	fingerprint := sha256.Sum256([]byte(text))
 	var chunks []string
+	if len(photo) > 0 {
+		digest := sha256.Sum256(photo)
+		// The non-UTF-8 prefix separates image keys from legacy text-only fingerprints.
+		fingerprint = sha256.Sum256(append(append([]byte{0xff}, digest[:]...), fingerprint[:]...))
+		// A separate text chunk preserves long messages without caption truncation.
+		chunks = append(chunks, "")
+	}
 	for text != "" {
 		chunk := telegramChunk(text)
 		chunks = append(chunks, chunk)
 		text = text[len(chunk):]
 	}
-	id, err := w.db.EnqueueTelegramDelivery(ctx, w.binding.ID, key, fingerprint[:], chunks)
+	id, err := w.db.EnqueueTelegramDelivery(ctx, w.binding.ID, key, fingerprint[:], chunks, photo)
 	switch {
 	case err == nil:
 		return id, nil
@@ -131,7 +142,11 @@ func (w *worker) deliverOutboxChunk(ctx context.Context, item store.TelegramDeli
 		retryAt = time.Now().Add(time.Second)
 	} else {
 		sendCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
-		err = w.call(sendCtx, "sendMessage", fields{"chat_id": w.status.Sender, "text": item.Text, "disable_notification": muted}, &msg)
+		if len(item.Photo) > 0 {
+			err = w.photo(sendCtx, w.status.Sender, muted, item.Photo, &msg)
+		} else {
+			err = w.call(sendCtx, "sendMessage", fields{"chat_id": w.status.Sender, "text": item.Text, "disable_notification": muted}, &msg)
+		}
 		cancel()
 		switch {
 		case err == nil && msg.ID > 0:

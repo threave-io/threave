@@ -117,6 +117,8 @@ func TestTelegramDispatchAndCancel(t *testing.T) {
 		{"text/plain", `{"text":"hello"}`, 415},
 		{"application/json", `{"text":" "}`, 400},
 		{"application/json", `{"text":"hello"}`, 409},
+		{"application/json", `{"text":"hello","image":"YWJj"}`, 400},
+		{"application/json", `{"image":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="}`, 409},
 	} {
 		req := httptest.NewRequest("POST", "/api/sessions/"+sess.ID+"/telegram/send", strings.NewReader(tc.body))
 		req.Header.Set("Content-Type", tc.media)

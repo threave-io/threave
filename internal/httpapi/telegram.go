@@ -42,16 +42,17 @@ func (api API) telegramRoutes(r chi.Router, adapter channels.Adapter) {
 			writeError(w, http.StatusUnsupportedMediaType, "Expected application/json")
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, telegram.MaxMessageBytes*6+1024)
+		r.Body = http.MaxBytesReader(w, r.Body, telegram.MaxMessageBytes*6+1024+channels.MaxPhotoBytes*4/3)
 		var req struct {
-			Text string `json:"text"`
-			Key  string `json:"key"`
-			Run  string `json:"run_id"`
+			Photo []byte `json:"image"`
+			Text  string `json:"text"`
+			Key   string `json:"key"`
+			Run   string `json:"run_id"`
 		}
 		if !decodeJSONBody(w, r, &req) {
 			return
 		}
-		if strings.TrimSpace(req.Text) == "" || len(req.Text) > telegram.MaxMessageBytes {
+		if (strings.TrimSpace(req.Text) == "" && len(req.Photo) == 0) || len(req.Text) > telegram.MaxMessageBytes {
 			writeError(w, 400, "Enter a Telegram message of up to 32 KiB.")
 			return
 		}
@@ -59,9 +60,23 @@ func (api API) telegramRoutes(r chi.Router, adapter channels.Adapter) {
 			writeError(w, 400, "Provide a nonblank Telegram delivery key of up to 200 bytes.")
 			return
 		}
-		if err := sender.SendForRun(r.Context(), chi.URLParam(r, "sessionId"), req.Run, req.Text, req.Key); err != nil {
+		sessionID := chi.URLParam(r, "sessionId")
+		var err error
+		if len(req.Photo) > 0 {
+			photos, ok := adapter.(channels.PhotoSender)
+			if !ok {
+				writeError(w, 400, "This channel cannot send photos.")
+				return
+			}
+			err = photos.SendPhotoForRun(r.Context(), sessionID, req.Run, req.Text, req.Key, req.Photo)
+		} else {
+			err = sender.SendForRun(r.Context(), sessionID, req.Run, req.Text, req.Key)
+		}
+		if err != nil {
 			code := http.StatusBadGateway
 			switch {
+			case errors.Is(err, channels.ErrPhoto):
+				code = http.StatusBadRequest
 			case errors.Is(err, telegram.ErrDeliveryPolicy), errors.Is(err, telegram.ErrRunMismatch):
 				code = http.StatusForbidden
 			case errors.Is(err, telegram.ErrNotConnected), errors.Is(err, telegram.ErrDeliveryKeyConflict):

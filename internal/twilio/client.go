@@ -23,12 +23,14 @@ const (
 var ErrRejected = errors.New("Twilio message rejected")
 
 type conversationsClient struct {
-	origin string
-	http   *http.Client
+	origin      string
+	mediaOrigin string
+	http        *http.Client
 }
 
 var twilioConversations = conversationsClient{
-	origin: "https://conversations.twilio.com",
+	origin:      "https://conversations.twilio.com",
+	mediaOrigin: "https://mcs.us1.twilio.com",
 	http: &http.Client{
 		Timeout: 15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -137,8 +139,10 @@ func (client conversationsClient) send(ctx context.Context, config Config, conve
 }
 
 func (client conversationsClient) postMessage(ctx context.Context, config Config, conversationSID, text, author string) (string, error) {
+	return client.post(ctx, config, conversationSID, url.Values{"Author": {author}, "Body": {text}})
+}
+func (client conversationsClient) post(ctx context.Context, config Config, conversationSID string, form url.Values) (string, error) {
 	endpoint := client.conversationURL(config, conversationSID) + "/Messages"
-	form := url.Values{"Author": {author}, "Body": {text}}
 	response, err := client.request(ctx, config, http.MethodPost, endpoint, form)
 	if err != nil {
 		return "", errors.New("Twilio message acceptance could not be confirmed")

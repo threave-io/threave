@@ -75,3 +75,8 @@ func (r *Registry) Start() error {
 	}
 	return errors.Join(startupErrors...)
 }
+
+// PhotoSender extends explicit sends with an optional uploaded photo.
+type PhotoSender interface {
+	SendPhotoForRun(ctx context.Context, sessionID, runID, text, key string, photo []byte) error
+}

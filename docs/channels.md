@@ -4,8 +4,8 @@ Open **Session settings → Channels** to connect an incoming message source to 
 
 | Channel | Incoming messages | Replies |
 | --- | --- | --- |
-| [Telegram](telegram.md) | A paired private chat sends prompts to the selected session | Live activity and replies, with optional web mirroring, scheduled delivery, and explicit sends |
-| [Twilio SMS](twilio.md) | Each allowed direct conversation or automatically enrolled group uses a child session that inherits the parent’s workspace and agent | Threave automatically sends the final reply after a successful SMS-originated run. SMS charges can apply. |
+| [Telegram](telegram.md) | A paired private chat sends prompts to the selected session | Live activity, replies and generated photos, with optional web mirroring, scheduled delivery, and explicit sends |
+| [Twilio SMS](twilio.md) | Each allowed direct conversation or automatically enrolled group uses a child session that inherits the parent’s workspace and agent | Threave sends the final text and one optional image after a successful SMS run. SMS and MMS charges can apply. |
 | Webhooks | Each POST body becomes one message in the connected session | The agent replies in Threave only |
 
 A session can use all three channels. Telegram’s existing pairing, `/telegram` command, CLI sends, and schedule settings remain available.
@@ -13,6 +13,17 @@ A session can use all three channels. Telegram’s existing pairing, `/telegram`
 ## How channels work
 
 The backend registers the providers as adapters. Each adapter handles its own transport and connection state. It stores inbound prompts in SQLite and asks the common session dispatcher to run them. Session events are stored before streaming to the web UI. Telegram uses long polling. Twilio webhooks enter through a separate listener bound to `127.0.0.1`, with the external proxy limited to the configured webhook path. Before dispatching an SMS, the Twilio worker validates the conversation and requests a guarded claim of that specific queued prompt.
+
+## Sending images
+
+For a successful Telegram or SMS turn, Threave sends the last image from a top-level `imageGeneration` tool result in that run. Other tool images, screenshots and prompt attachments stay private unless explicitly sent. Files created by scripts or other tools can be sent with the commands below.
+
+| Destination | From a managed run |
+| --- | --- |
+| [Paired Telegram chat](telegram.md#send-a-message-directly) | `"$THREAVE_BIN" telegram send --image chart.png` sends immediately |
+| [Current SMS conversation](twilio.md#outbound-images) | `"$THREAVE_BIN" sms attach chart.png` selects the image to send by MMS when the run succeeds |
+
+Use a PNG or JPEG up to 10 MB. Width plus height must be at most 10,000 pixels and the aspect ratio at most 20:1. The CLI reads the local file and uploads its bytes. No public image hosting is required. Both channels still accept text-only prompts from the phone.
 
 ## Webhooks
 

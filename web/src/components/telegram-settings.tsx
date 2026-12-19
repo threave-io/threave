@@ -36,7 +36,7 @@ export default function TelegramSettings({ sessionID }: { sessionID: string }) {
     </form>}
     {status && state !== 'disconnected' && <div className="space-y-5">
       <div className="grid gap-4 md:grid-cols-2">
-        <SettingsField label="Bot" help="Type /telegram followed by a message in the composer to send directly to this chat. Use /cancel to stop a Telegram turn. Answer questions and permission requests in Threave.">
+        <SettingsField label="Bot" help="Use /telegram with text or one PNG or JPEG in the composer to send directly to this chat. Use /cancel to stop a Telegram turn. Answer questions and permission requests in Threave.">
           @{status.username}
         </SettingsField>
         <SettingsField label="Telegram user">{status.sender_id}</SettingsField>
@@ -50,7 +50,7 @@ export default function TelegramSettings({ sessionID }: { sessionID: string }) {
       {state === 'matched' && <p>Confirm that this user can access session history, tools and permissions.</p>}
       {!!status.expires && <p>Pairing expires at {new Date(status.expires * 1000).toLocaleTimeString()}.</p>}
       {(state === 'matched' || active || state === 'paused') && (
-        <SettingsField label="Web activity in Telegram" htmlFor="telegram-mode" help="For new web turns, the bot can include replies or copy text prompts under “You · Web” before replying. Attachments stay in Threave. Scheduled runs use their own Telegram delivery settings. Skills can send explicit notifications with threave telegram send.">
+        <SettingsField label="Web activity in Telegram" htmlFor="telegram-mode" help="For new web turns, the bot can include replies or copy text prompts under “You · Web” before replying. Prompt attachments stay in Threave. Mirrored replies include the last generated image. Scheduled runs use their own Telegram delivery settings. Skills can send explicit notifications with threave telegram send.">
           <select id="telegram-mode" className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm" disabled={busy}
             value={status.mode ?? 'off'} onChange={e => void change('mirror', e.target.value)}>
             <option value="off">Telegram turns only</option>

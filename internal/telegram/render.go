@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/threave-io/threave/internal/channels"
 	"github.com/threave-io/threave/internal/store"
 )
 
@@ -298,6 +299,9 @@ func (d *display) apply(ctx context.Context, e store.Event) error {
 		d.item = ""
 		d.draft = ""
 		d.dirty = false
+		if e.Type == "agent.run.completed" && e.Status == store.EventStatusCompleted {
+			return d.generatedPhoto(ctx, p.Run, key, e.Seq)
+		}
 		if e.Type == "agent.run.failed" {
 			return d.enqueue(ctx, key, "Turn failed. See Threave for details.")
 		}
@@ -306,4 +310,19 @@ func (d *display) apply(ctx context.Context, e store.Event) error {
 		}
 	}
 	return nil
+}
+
+func (d *display) generatedPhoto(ctx context.Context, run, key string, seq int64) error {
+	data, err := d.db.GeneratedPhoto(ctx, d.binding.SessionID, run, seq)
+	if err != nil {
+		return storage
+	}
+	if len(data) == 0 {
+		return nil
+	}
+	if channels.ValidatePhoto(data) != nil {
+		return d.enqueue(ctx, key+"-photo", "The generated image exceeds Telegram’s photo limits or is unsupported. Open it in Threave.")
+	}
+	_, err = d.enqueuePhoto(ctx, key+"-photo", "", data)
+	return err
 }

@@ -11,11 +11,12 @@ import (
 
 func (c CLI) telegram(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] != "send" {
-		return usageError("usage: threave telegram send [--session ID] <text|--stdin>")
+		return usageError("usage: threave telegram send [--session ID] [--image PATH] [text|--stdin]")
 	}
 	fs := flag.NewFlagSet("telegram send", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	id := fs.String("session", c.Getenv("THREAVE_SESSION_ID"), "")
+	image := fs.String("image", "", "")
 	key := fs.String("key", "", "")
 	stdin := fs.Bool("stdin", false, "")
 	fs.Bool("json", false, "")
@@ -38,10 +39,10 @@ func (c CLI) telegram(ctx context.Context, args []string) error {
 			return err
 		}
 		text = string(data)
-	} else if *stdin || (fs.NArg() != 1 && !trailingJSON) {
+	} else if *stdin || (fs.NArg() > 1 && !trailingJSON) {
 		return usageError("provide one quoted message or --stdin")
 	}
-	if strings.TrimSpace(text) == "" || len(text) > 32768 {
+	if (*image == "" && strings.TrimSpace(text) == "") || len(text) > 32768 {
 		return usageError("provide a nonempty message up to 32 KiB")
 	}
 	base, _, err := parseCommonServer(nil, *server)
@@ -51,7 +52,14 @@ func (c CLI) telegram(ctx context.Context, args []string) error {
 	var receipt struct {
 		Sent bool `json:"sent"`
 	}
-	body := map[string]string{"text": text}
+	body := map[string]any{"text": text}
+	if *image != "" {
+		photo, err := readChannelPhoto(*image)
+		if err != nil {
+			return err
+		}
+		body["image"] = photo
+	}
 	if *key != "" {
 		body["key"] = *key
 	}
