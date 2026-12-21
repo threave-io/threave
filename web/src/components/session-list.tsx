@@ -251,7 +251,7 @@ function SessionRow({
           aria-label={`${expanded ? 'Collapse' : 'Expand'} ${title}`}
           aria-expanded={expanded}
           onClick={onToggle}
-          className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background/70 hover:text-foreground"
+          className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground max-md:-my-1 max-md:size-11 pointer-coarse:-my-1 pointer-coarse:size-11"
         >
           {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
         </button>

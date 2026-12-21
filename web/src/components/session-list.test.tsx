@@ -393,7 +393,9 @@ test('session list renders expandable lineage without descendant count badges', 
   expect(childRow?.querySelector('.lucide-git-branch')).not.toBeInTheDocument()
   expect(screen.queryByText(/active$/)).not.toBeInTheDocument()
   expect(screen.queryByText(/waiting$/)).not.toBeInTheDocument()
-  expect(parentRow?.querySelector('[aria-label="Collapse Parent"]')).toHaveClass('size-5')
+  const toggle = parentRow?.querySelector('[aria-label="Collapse Parent"]')
+  expect(toggle).toHaveClass('size-5', 'max-md:size-11', 'pointer-coarse:size-11')
+  expect(toggle).not.toHaveClass('hover:bg-background/70')
   expect(screen.getByRole('button', { name: 'Parent' })).toHaveClass('pl-1')
 
   await user.click(screen.getByRole('button', { name: 'Collapse Parent' }))
