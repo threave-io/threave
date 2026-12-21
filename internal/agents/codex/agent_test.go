@@ -1400,7 +1400,8 @@ func runFakeAppServer(mode string) {
 				fakeRespondError(request.ID, -32601, "unknown fake method")
 			}
 		case "thread/goal/set":
-			if stringAt(request.Params, "objective") != "  Run tests  " ||
+			_, hasBudget := mapAt(request.Params)["tokenBudget"]
+			if hasBudget || stringAt(request.Params, "objective") != "  Run tests  " ||
 				stringAt(request.Params, "status") != "active" {
 				os.Exit(18)
 			}

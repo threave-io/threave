@@ -62,8 +62,8 @@ completion evidence, outstanding input or a turn limit can block the goal.
 Review the latest response before resuming. Provider failures stop the run.
 A service restart pauses interrupted goals.
 
-Codex uses native thread goals where supported, with a 50,000-token budget
-and a ten-minute timeout per native invocation. Other adapters use a shared
+Codex uses native thread goals where supported. Threave sets no token budget
+or time limit on native Codex goals. Other adapters use a shared
 prompt that asks the agent for a final assessment with evidence. Completion
 reflects the agent’s report. Threave does not independently rerun the checks.
 

@@ -5,16 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/threave-io/threave/internal/agents"
 )
 
-const (
-	goalRunLimit    = 10 * time.Minute
-	goalTokenBudget = 50000
-	goalProbeThread = "00000000-0000-4000-8000-000000000000"
-)
+const goalProbeThread = "00000000-0000-4000-8000-000000000000"
 
 var _ agents.GoalRunner = (*Agent)(nil)
 
@@ -35,14 +30,12 @@ func (a *Agent) RunGoal(ctx context.Context, input agents.AgentInput, emit agent
 		return result, errors.New("codex goal objective is empty")
 	}
 
-	runCtx, cancel := context.WithTimeout(ctx, goalRunLimit)
-	defer cancel()
-	r, workdir, err := a.openRun(runCtx, input, func(context.Context, agents.AgentEvent) error { return nil })
+	r, workdir, err := a.openRun(ctx, input, func(context.Context, agents.AgentEvent) error { return nil })
 	if err != nil {
 		return result, err
 	}
 	defer r.stopServer()
-	hardStop := context.AfterFunc(runCtx, func() {
+	hardStop := context.AfterFunc(ctx, func() {
 		if _, stopped := r.process.waitTimeout(3 * a.interruptGrace); !stopped {
 			r.process.kill()
 		}
@@ -50,14 +43,14 @@ func (a *Agent) RunGoal(ctx context.Context, input agents.AgentInput, emit agent
 	defer hardStop()
 	r.initAsyncInput()
 	defer r.closeAsyncInput()
-	if err := r.initialize(runCtx); err != nil {
+	if err := r.initialize(ctx); err != nil {
 		return result, err
 	}
 	probeID := r.providerSessionID
 	if probeID == "" {
 		probeID = goalProbeThread
 	}
-	response, err := r.goalRequest(runCtx, "thread/goal/get", map[string]any{"threadId": probeID}, true)
+	response, err := r.goalRequest(ctx, "thread/goal/get", map[string]any{"threadId": probeID}, true)
 	if err != nil {
 		return result, err
 	}
@@ -76,13 +69,13 @@ func (a *Agent) RunGoal(ctx context.Context, input agents.AgentInput, emit agent
 	if r.providerSessionID != "" {
 		// Clear before loading the thread in case a previous process died mid-goal.
 		if stringAt(response.Result, "goal", "status") != "" {
-			if err := r.clearGoal(runCtx, probeID); err != nil {
+			if err := r.clearGoal(ctx, probeID); err != nil {
 				return result, err
 			}
 		}
-		err = r.resumeThread(runCtx, probeID, workdir)
+		err = r.resumeThread(ctx, probeID, workdir)
 	} else {
-		err = r.startThread(runCtx, workdir)
+		err = r.startThread(ctx, workdir)
 	}
 	if err != nil {
 		return result, err
@@ -98,20 +91,17 @@ func (a *Agent) RunGoal(ctx context.Context, input agents.AgentInput, emit agent
 		defer stop()
 		err = errors.Join(err, r.cleanupGoal(cleanupCtx, threadID))
 	}()
-	_, err = r.goalRequest(runCtx, "thread/goal/set", map[string]any{
+	_, err = r.goalRequest(ctx, "thread/goal/set", map[string]any{
 		"threadId": threadID, "objective": input.Message, "status": "active",
-		"origin": "user", "tokenBudget": goalTokenBudget,
+		"origin": "user",
 	}, false)
 	if err != nil {
 		return result, err
 	}
-	if err = r.awaitTerminal(runCtx); err != nil {
-		if ctx.Err() == nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-			return agents.GoalResult{Status: "paused", Evidence: "Codex goal reached its time limit"}, nil
-		}
+	if err = r.awaitTerminal(ctx); err != nil {
 		return result, err
 	}
-	response, err = r.goalRequest(runCtx, "thread/goal/get", map[string]any{"threadId": threadID}, false)
+	response, err = r.goalRequest(ctx, "thread/goal/get", map[string]any{"threadId": threadID}, false)
 	if err != nil {
 		return result, err
 	}
