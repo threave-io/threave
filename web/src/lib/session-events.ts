@@ -23,6 +23,10 @@ export function applySessionEvent(session: Session, event: AgentEvent, status: S
   }
   const updatedPinnedAt = sessionPinnedAtFromEvent(event)
   const updatedArchivedAt = sessionArchivedAtFromEvent(event)
+  if (event.type === 'session.action.completed' && payloadString(event.payload, 'action') === 'workspace_changed') {
+    const workspace = payloadString(event.payload, 'workspace_path')
+    if (workspace) session = { ...session, workspace_path: workspace, updated_at: event.created_at }
+  }
   const contextCleared = event.type === 'session.action.completed' && payloadString(event.payload, 'action') === 'clear'
   const providerSessionID = providerSessionIDFromRunStart(session, event)
   const contextUpdate = contextCleared

@@ -3,6 +3,7 @@ package opencode
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/threave-io/threave/internal/agents"
@@ -23,6 +24,7 @@ type normalizedEvent struct {
 }
 
 type normalizer struct {
+	sessionID     string
 	terminal      bool
 	terminalKind  terminalKind
 	terminalError string
@@ -103,7 +105,11 @@ func (n *normalizer) normalize(method string, params json.RawMessage) []normaliz
 		if paths := toolContentPaths(update["content"]); len(paths) > 0 {
 			payload["paths"] = paths
 		}
-		return []normalizedEvent{{Event: event("tool.call.completed", "assistant", toolStatus(update), payload)}}
+		completed := event("tool.call.completed", "assistant", toolStatus(update), payload)
+		if n.sessionID != "" && payload["provider_session_id"] == n.sessionID {
+			completed.WorkspacePath = confirmedWorkspaceMove(n.sessionID, update, payload)
+		}
+		return []normalizedEvent{{Event: completed}}
 	case "usage_update", "available_commands_update", "current_mode_update", "config_option_update", "session_info_update":
 		return []normalizedEvent{{Event: event("provider.opencode.event", "system", "completed", payload)}}
 	default:
@@ -290,6 +296,33 @@ func copyToolFields(payload map[string]any, update map[string]any) {
 	if locations := update["locations"]; locations != nil {
 		payload["locations"] = locations
 	}
+}
+
+// OpenCode wraps session_move in execute. Require both the structured tool
+// receipt and the returned session identity, never the script or text alone.
+func confirmedWorkspaceMove(sessionID string, update, payload map[string]any) string {
+	if update["status"] != "completed" {
+		return ""
+	}
+	output, _ := update["rawOutput"].(map[string]any)
+	metadata, _ := output["metadata"].(map[string]any)
+	calls, _ := metadata["toolCalls"].([]any)
+	for _, item := range calls {
+		call, _ := item.(map[string]any)
+		if call["tool"] != "opencode.session_move" || call["status"] != "completed" {
+			continue
+		}
+		input, _ := call["input"].(map[string]any)
+		var result struct {
+			SessionID string `json:"sessionID"`
+			Directory string `json:"directory"`
+		}
+		if json.Unmarshal([]byte(stringFromMap(payload, "text")), &result) == nil &&
+			result.SessionID == sessionID && filepath.IsAbs(result.Directory) && input["directory"] == result.Directory {
+			return result.Directory
+		}
+	}
+	return ""
 }
 
 func copyToolContent(payload map[string]any, raw any) {

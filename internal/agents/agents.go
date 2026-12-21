@@ -208,10 +208,12 @@ type Attachment struct {
 type EmitFunc func(ctx context.Context, event AgentEvent) error
 
 type AgentEvent struct {
-	Type    string
-	Role    string
-	Status  string
-	Payload any
+	// WorkspacePath reports a confirmed move of the active provider session.
+	WorkspacePath string
+	Type          string
+	Role          string
+	Status        string
+	Payload       any
 }
 
 // CompactionEvent reports a context change within a run. An unsuccessful

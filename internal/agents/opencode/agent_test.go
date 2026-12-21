@@ -490,3 +490,28 @@ func TestCompactionUpdates(t *testing.T) {
 		}
 	}
 }
+
+func TestConfirmedWorkspaceMove(t *testing.T) {
+	const receipt = `{"sessionId":"ses_active","update":{"sessionUpdate":"tool_call_update","status":"completed",
+		"rawOutput":{"metadata":{"toolCalls":[{"tool":"opencode.session_move","status":"completed","input":{"directory":"/worktree"}}]}},
+		"content":[{"type":"content","content":{"type":"text","text":"{\"sessionID\":\"ses_active\",\"directory\":\"/worktree\"}"}}]}}`
+	for _, tc := range []struct{ name, raw, want string }{
+		{"confirmed", receipt, "/worktree"},
+		{"pending", strings.Replace(receipt, "completed", "in_progress", 1), ""},
+		{"failed", strings.Replace(receipt, `"status":"completed","input"`, `"status":"failed","input"`, 1), ""},
+		{"other tool", strings.Replace(receipt, "opencode.session_move", "shell", 1), ""},
+		{"other update", strings.Replace(receipt, "ses_active", "ses_other", 1), ""},
+		{"other result", strings.Replace(receipt, `ses_active\`, `ses_other\`, 1), ""},
+		{"wrong path", strings.Replace(receipt, "/worktree", "/different", 1), ""},
+		{"relative", strings.ReplaceAll(receipt, "/worktree", "relative"), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := newNormalizer()
+			n.sessionID = "ses_active"
+			events := n.normalize("session/update", json.RawMessage(tc.raw))
+			if len(events) != 1 || events[0].Event.Type != "tool.call.completed" || events[0].Event.WorkspacePath != tc.want {
+				t.Fatalf("expected workspace %q, got %+v", tc.want, events)
+			}
+		})
+	}
+}

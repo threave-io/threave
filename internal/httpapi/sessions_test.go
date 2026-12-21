@@ -4100,3 +4100,69 @@ func TestMuteSessionAcrossClients(t *testing.T) {
 		t.Fatal("mute leaked to other session")
 	}
 }
+
+type movingAgent struct {
+	opencodeSessionAgent
+	path   string
+	inputs chan agents.AgentInput
+}
+
+func (a movingAgent) Run(ctx context.Context, input agents.AgentInput, emit agents.EmitFunc) error {
+	a.inputs <- input
+	if err := a.opencodeSessionAgent.Run(ctx, input, emit); err != nil {
+		return err
+	}
+	return emit(ctx, agents.AgentEvent{Type: "tool.call.completed", Role: "assistant", Status: "completed", WorkspacePath: a.path, Payload: map[string]any{"tool_call_id": "move"}})
+}
+
+func TestAgentWorkspaceMove(t *testing.T) {
+	ctx := context.Background()
+	root := canonicalPath(t, t.TempDir())
+	path := filepath.Join(root, "worktree")
+	if err := os.Mkdir(path, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, dest := range []string{path, canonicalPath(t, t.TempDir())} {
+		t.Run(filepath.Base(dest), func(t *testing.T) {
+			agent := movingAgent{opencodeSessionAgent{"ses_active"}, dest, make(chan agents.AgentInput, 2)}
+			db, _, runs, handler := newIntegrationAPIWithWorkdir(t, ctx, root, agent)
+			session, err := db.CreateSession(ctx, store.CreateSessionParams{AgentType: "opencode", WorkspacePath: root})
+			if err != nil {
+				t.Fatal(err)
+			}
+			send := func() agents.AgentInput {
+				t.Helper()
+				rec := postJSON(handler, "/api/sessions/"+session.ID+"/messages", `{"content":"Continue"}`)
+				if rec.Code != http.StatusAccepted {
+					t.Fatal(rec.Body.String())
+				}
+				waitFor(t, func() bool { return len(agent.inputs) > 0 && !runs.Active(session.ID) })
+				return <-agent.inputs
+			}
+			send()
+			updated, err := db.GetSession(ctx, session.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if dest != path {
+				if updated.WorkspacePath != root || updated.Status != store.SessionStatusFailed {
+					t.Fatalf("outside root: %+v", updated)
+				}
+				return
+			}
+			next := send()
+			if next.Workdir != path || next.ProviderSessionID != "ses_active" {
+				t.Fatalf("resume in %q with %q", next.Workdir, next.ProviderSessionID)
+			}
+			markers := 0
+			for _, e := range listIntegrationEvents(t, ctx, db, session.ID) {
+				if e.Type == "session.action.completed" && strings.Contains(string(e.Payload), "workspace_changed") {
+					markers++
+				}
+			}
+			if markers != 1 {
+				t.Fatalf("expected one workspace marker, got %d", markers)
+			}
+		})
+	}
+}

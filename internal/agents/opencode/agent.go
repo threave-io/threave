@@ -428,6 +428,7 @@ func (r *acpRun) setupSession(ctx context.Context, workdir string) error {
 		return fmt.Errorf("opencode %s response missing sessionId", method)
 	}
 	r.setACPSession(sessionID)
+	r.normalizer.sessionID = sessionID
 	r.modelConfigID = modelConfigOptionID(response.Result)
 
 	return r.emit(ctx, agents.AgentEvent{

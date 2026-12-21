@@ -2182,6 +2182,15 @@ test('session order stays stable during a turn and updates when it finishes', as
   expect(rowIDs()).toEqual(['sess_2', 'sess_1'])
 })
 
+test('a live workspace change updates the session without ending the run or replaying older moves', () => {
+  const running = { ...firstSession, status: 'running' as const, provider_session_id: 'ses_existing' }
+  const move = (seq: number, path: string) =>
+    event(seq, 'session.action.completed', { action: 'workspace_changed', workspace_path: path })
+  const updated = applySessionEvent(running, move(2, '/worktree'), null)
+  expect(updated).toMatchObject({ workspace_path: '/worktree', status: 'running', provider_session_id: 'ses_existing' })
+  expect(applySessionEvent(updated, move(1, '/old'), null).workspace_path).toBe('/worktree')
+})
+
 test('session settings events update the cached session snapshot', () => {
   const updated = applySessionEvent(
     firstSession,

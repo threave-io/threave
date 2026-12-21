@@ -649,16 +649,12 @@ func (api API) updateSessionHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if workspaceChanged {
-		if err := api.stopHostedPreview(r.Context(), sessionID); err != nil {
-			writeError(w, http.StatusConflict, "failed to stop the hosted preview before changing workspace: "+err.Error())
-			return
-		}
-		previousWorkspacePath := session.WorkspacePath
-		session, err = api.store.UpdateSessionWorkspace(r.Context(), store.UpdateSessionWorkspaceParams{
-			ID:            sessionID,
-			WorkspacePath: workspacePath,
-		})
+		session, err = api.changeWorkspace(r.Context(), session, workspacePath)
 		if err != nil {
+			if errors.Is(err, errWorkspacePreview) {
+				writeError(w, http.StatusConflict, err.Error())
+				return
+			}
 			if errors.Is(err, store.ErrNotFound) {
 				writeError(w, http.StatusNotFound, "session not found")
 				return
@@ -668,10 +664,6 @@ func (api API) updateSessionHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			writeError(w, http.StatusInternalServerError, "failed to update session workspace")
-			return
-		}
-		if err := api.appendWorkspaceChanged(r.Context(), sessionID, previousWorkspacePath, workspacePath); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to persist workspace change")
 			return
 		}
 	}
@@ -2364,6 +2356,40 @@ func (api API) appendQueuedMessageRemoved(ctx context.Context, message store.Que
 	return err
 }
 
+var errWorkspacePreview = errors.New("failed to stop the hosted preview before changing workspace")
+
+func (api API) changeWorkspace(ctx context.Context, session store.Session, path string) (store.Session, error) {
+	if err := api.stopHostedPreview(ctx, session.ID); err != nil {
+		return session, fmt.Errorf("%w: %v", errWorkspacePreview, err)
+	}
+	updated, err := api.store.UpdateSessionWorkspace(ctx, store.UpdateSessionWorkspaceParams{
+		ID: session.ID, WorkspacePath: path,
+	})
+	if err != nil {
+		return session, err
+	}
+	if err := api.appendWorkspaceChanged(ctx, session.ID, session.WorkspacePath, path); err != nil {
+		return updated, fmt.Errorf("persist workspace change: %w", err)
+	}
+	return updated, nil
+}
+
+// The active run has already moved. Keep the same console and workspace
+// safeguards as a manual change, without blocking on the run itself.
+func (api API) syncAgentWorkspace(ctx context.Context, session store.Session, path string) (store.Session, error) {
+	workspace, err := api.workspaces.resolveWorkspacePath(path)
+	if err != nil {
+		return session, err
+	}
+	if workspace == session.WorkspacePath {
+		return session, nil
+	}
+	if status, ok := api.console.Status(session.ID); ok && status.Running {
+		return session, errors.New("stop the active console before changing workspace")
+	}
+	return api.changeWorkspace(ctx, session, workspace)
+}
+
 func (api API) appendWorkspaceChanged(ctx context.Context, sessionID string, previousPath string, workspacePath string) error {
 	payload, err := json.Marshal(map[string]any{
 		"action":                  "workspace_changed",
@@ -2531,6 +2557,12 @@ func (api API) runAgent(
 
 		if err := api.appendAgentEvent(ctx, session.ID, event, runID); err != nil {
 			return err
+		}
+		if event.WorkspacePath != "" {
+			session, err = api.syncAgentWorkspace(ctx, session, event.WorkspacePath)
+			if err != nil {
+				return fmt.Errorf("agent moved to %q but workspace sync failed: %w", event.WorkspacePath, err)
+			}
 		}
 		if terminalEvent {
 			terminalEventEmitted = true
