@@ -1576,7 +1576,12 @@ export function PromptComposer({
               aria-expanded={goalControl.expanded}
               aria-controls={goalControl.expanded ? goalControl.panelID : undefined}
               onClick={goalControl.onToggle}
-              className={cn('inline-flex h-8 items-center gap-1.5 rounded-full px-2 text-sm font-semibold goal-accent composer-goal hover:bg-emerald-500/10 focus-visible:ring-2 focus-visible:ring-emerald-600 pointer-coarse:h-10', goalControl.active && 'bg-emerald-500/15')}
+              className={cn(
+                'composer-goal inline-flex h-8 items-center gap-1.5 rounded-full px-2 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-emerald-600 pointer-coarse:h-10',
+                goalControl.active
+                  ? 'goal-accent bg-emerald-500/15 hover:bg-emerald-500/10'
+                  : 'text-foreground/72 hover:text-foreground',
+              )}
             >
               <Target className="size-4" aria-hidden="true" /> Goal
             </button>
