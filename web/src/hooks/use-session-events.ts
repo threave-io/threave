@@ -459,9 +459,10 @@ export function useSessionEvents(sessionID: string | null, options: Options = {}
 
     async function hydratePersistentCacheOrLoad(preserveVisible: boolean) {
       setStreamState('loading')
-      const persistentSession = await readPersistentCachedSessionEvents(
+      const persistentSession = await readInitialHistoryCache(
         activeSessionID,
         activeIncludeDebugEvents,
+        canLoadHistory,
       )
       if (closed) return
       if (persistentSession) {
@@ -781,6 +782,23 @@ export function useSessionEvents(sessionID: string | null, options: Options = {}
 
 function firstSeq(events: AgentEvent[]) {
   return events.reduce((min, event) => (min === 0 ? event.seq : Math.min(min, event.seq)), 0)
+}
+
+async function readInitialHistoryCache(sessionID: string, includeDebugEvents: boolean, canLoadHistory: boolean) {
+  // A blocked IndexedDB transaction must not prevent an online history request.
+  // Offline, the cache is our only source, so keep waiting for slow reads.
+  const read = readPersistentCachedSessionEvents(sessionID, includeDebugEvents).catch(() => null)
+  if (!canLoadHistory) return read
+
+  let timer: number | undefined
+  const timeout = new Promise<null>((resolve) => {
+    timer = window.setTimeout(() => resolve(null), 1000)
+  })
+  try {
+    return await Promise.race([read, timeout])
+  } finally {
+    window.clearTimeout(timer)
+  }
 }
 
 function listRecentEventsOnce(

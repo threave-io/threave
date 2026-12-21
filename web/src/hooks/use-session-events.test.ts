@@ -8,6 +8,7 @@ import {
   trimEventsToRecentTurns,
   useSessionEvents,
 } from '@/hooks/use-session-events'
+import * as sessionCache from '@/lib/session-cache'
 import { readCachedSessionEvents, writeCachedSessionEvents } from '@/lib/session-cache'
 import { createFakeIndexedDB } from '@/test/fake-indexeddb'
 import { ingestClientEvent, publishClientSessionEvent, replaceClientLiveEvents } from '@/lib/client-event-store'
@@ -155,6 +156,29 @@ test('initial history fetch asks the server for one byte-bounded whole-turn wind
   expect(history.events.map((item) => item.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
   expect(history.page?.has_older).toBe(false)
   expect(fetchMock).toHaveBeenCalledTimes(1)
+})
+
+test.each(['blocked', 'failed'])('online history loads when the cache read is %s', async (mode) => {
+  clearSessionEventCacheForTest()
+  const read = vi.spyOn(sessionCache, 'readCachedSessionEvents')
+  if (mode === 'blocked') read.mockReturnValueOnce(new Promise(() => {}))
+  else read.mockRejectedValueOnce(new Error('IndexedDB transaction failed'))
+  const fetchMock = vi.fn(async () => jsonResponse({
+    events: [event(1, 'user.message.completed')],
+    page: historyPage(1, 1, false),
+  }))
+  vi.stubGlobal('fetch', fetchMock)
+  const { result, unmount } = renderHook(() => useSessionEvents('sess_test'))
+  try {
+    await waitFor(() => expect(result.current.streamState).toBe('connected'), { timeout: 2500 })
+    expect(read).toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(result.current.events.map(item => item.seq)).toEqual([1])
+  } finally {
+    unmount()
+    read.mockRestore()
+    vi.unstubAllGlobals()
+  }
 })
 
 test('warm reload paints slow persistent history, then catches up even when SSE is connected', async () => {
