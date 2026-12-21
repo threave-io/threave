@@ -97,7 +97,20 @@ export type UserSkillCatalog = {
   skills: RepositorySkill[]
 }
 
+export type SessionGoal = {
+  session_id: string
+  objective: string
+  status: 'saved' | 'active' | 'paused' | 'blocked' | 'completed'
+  revision: number
+  created_at: string
+  updated_at: string
+  last_event_seq: number
+  blocked_reason?: string
+  completed_at?: string
+}
+
 export type Session = {
+  goal?: SessionGoal | null
   id: string
   parent_session_id?: string
   spawned_by_run_id?: string
@@ -1049,33 +1062,32 @@ export async function updateSessionPin(sessionID: string, pinned: boolean) {
   })
 }
 
-export type SessionInstruction = {
-  message_seq: number
-  text: string
-  pin_seq: number
+type SessionGoalResponse = { goal: SessionGoal | null }
+
+function sessionGoalPath(sessionID: string) {
+  return `/api/sessions/${encodeURIComponent(sessionID)}/goal`
 }
 
-type SessionInstructionsResponse = { instructions: SessionInstruction[] }
-
-export async function listSessionInstructions(sessionID: string, signal?: AbortSignal) {
-  const response = await requestJSON<SessionInstructionsResponse>(
-    `/api/sessions/${encodeURIComponent(sessionID)}/instructions`,
-    { signal },
-  )
-  return response.instructions ?? []
+export async function getSessionGoal(sessionID: string, signal?: AbortSignal) {
+  return (await requestJSON<SessionGoalResponse>(sessionGoalPath(sessionID), { signal })).goal ?? null
 }
 
-export async function updateSessionInstruction(
-  sessionID: string,
-  messageSeq: number,
-  pinned: boolean,
-  signal?: AbortSignal,
-) {
-  const response = await requestJSON<SessionInstructionsResponse>(
-    `/api/sessions/${encodeURIComponent(sessionID)}/instructions/${messageSeq}`,
-    { method: pinned ? 'PUT' : 'DELETE', signal },
-  )
-  return response.instructions ?? []
+export async function saveSessionGoal(sessionID: string, objective: string, revision: number) {
+  return (await requestJSON<SessionGoalResponse>(sessionGoalPath(sessionID), {
+    method: 'PUT',
+    body: JSON.stringify({ objective, revision }),
+  })).goal
+}
+
+export async function transitionSessionGoal(sessionID: string, action: 'start' | 'pause' | 'resume', revision: number) {
+  return (await requestJSON<SessionGoalResponse>(`${sessionGoalPath(sessionID)}/${action}`, {
+    method: 'POST',
+    body: JSON.stringify({ revision }),
+  })).goal
+}
+
+export async function clearSessionGoal(sessionID: string, revision: number) {
+  await requestNoContent(`${sessionGoalPath(sessionID)}?revision=${revision}`, { method: 'DELETE' })
 }
 
 export async function updateSessionRuntimeAgentOptions(

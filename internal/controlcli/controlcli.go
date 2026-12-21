@@ -127,9 +127,12 @@ var commandSpecs = []commandSpec{
 	{Command: "sessions children <session-id>", Description: "List direct children or all descendants.", RequiresService: true, Output: "session lineage JSON", Flags: []flagSpec{
 		{Name: "recursive", Type: "boolean", Description: "include all descendants"},
 	}},
-	{Command: "sessions instructions <session-id>", Description: "List pinned instructions in pin order.", RequiresService: true, Output: "active instructions with message_seq, text, and pin_seq"},
-	{Command: "sessions pin <session-id> <message-seq>", Description: "Pin a saved user message as an instruction using its event sequence.", RequiresService: true, Output: "updated active instructions"},
-	{Command: "sessions unpin <session-id> <message-seq>", Description: "Remove an instruction using the original user message sequence.", RequiresService: true, Output: "updated active instructions"},
+	{Command: "sessions goal show <session-id>", Description: "Show the session goal and its status.", RequiresService: true, Output: "goal response JSON"},
+	{Command: "sessions goal set <session-id> <objective>", Description: "Save the objective without starting a run.", RequiresService: true, Output: "goal response JSON"},
+	{Command: "sessions goal start <session-id>", Description: "Start work toward the saved goal using the session options.", RequiresService: true, Output: "goal response JSON"},
+	{Command: "sessions goal pause <session-id>", Description: "Pause the session goal.", RequiresService: true, Output: "goal response JSON"},
+	{Command: "sessions goal resume <session-id>", Description: "Resume work toward the goal using the session options.", RequiresService: true, Output: "goal response JSON"},
+	{Command: "sessions goal clear <session-id>", Description: "Clear the session goal.", RequiresService: true, Output: "goal response JSON"},
 	{Command: "sessions read <session-id>|--all", Description: "Mark one session or all unarchived sessions as read across devices.", RequiresService: true, Output: "session read positions JSON"},
 	{Command: "sessions archive <session-id>", Description: "Archive an idle session without deleting its lineage.", RequiresService: true, Output: "updated session JSON"},
 	{Command: "sessions restore <session-id>", Description: "Restore an archived session to the active session list.", RequiresService: true, Output: "updated session JSON"},
@@ -348,9 +351,12 @@ Agent control commands:
   sessions list                  list sessions and lineage
   sessions show <session>        inspect a session
   sessions children <session>    list child sessions
-  sessions instructions <session> list pinned instructions
-  sessions pin <session> <seq>   pin a saved user message as an instruction
-  sessions unpin <session> <seq> remove a pin by user message sequence
+  sessions goal show <session>   show the session goal
+  sessions goal set <session> <objective>  save the objective
+  sessions goal start <session>  start work toward the goal
+  sessions goal pause <session>  pause the goal
+  sessions goal resume <session> resume work toward the goal
+  sessions goal clear <session>  clear the goal
   sessions read <session>|--all mark session results as read across devices
   sessions archive <session>     archive an idle session
   sessions restore <session>     restore an archived session

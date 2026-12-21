@@ -587,3 +587,35 @@ func TestDirectEnvironmentKeepsCredentialsWithEndpoint(t *testing.T) {
 		t.Fatal("mixed config sources")
 	}
 }
+
+func TestRecoveryPausesActiveGoals(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "sessions.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	events, err := eventservice.NewService(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := db.CreateSession(ctx, store.CreateSessionParams{Title: "Goal recovery", AgentType: "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seq int64
+	for _, kind := range []string{store.EventTypeGoalCreated, store.EventTypeGoalStarted} {
+		e, err := events.Append(ctx, eventservice.AppendParams{SessionID: session.ID, Type: kind, Role: "system", Status: store.EventStatusCompleted, Payload: json.RawMessage(fmt.Sprintf(`{"revision":%d,"objective":"finish migration"}`, seq))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		seq = e.Seq
+	}
+	if err := recoverInterruptedRuns(ctx, db, events); err != nil {
+		t.Fatal(err)
+	}
+	goal, err := db.GetGoal(ctx, session.ID)
+	if err != nil || goal.Status != "paused" || goal.Revision <= seq {
+		t.Fatal(goal, err)
+	}
+}

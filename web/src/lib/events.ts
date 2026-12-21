@@ -24,11 +24,20 @@ export const knownEventTypes = [
   'session.pin.updated',
   'session.instruction_pinned',
   'session.instruction_unpinned',
+  'session.goal.created',
+  'session.goal.updated',
+  'session.goal.started',
+  'session.goal.paused',
+  'session.goal.resumed',
+  'session.goal.blocked',
+  'session.goal.completed',
+  'session.goal.cleared',
   'session.mute.updated',
   'session.archived',
   'session.restored',
   'session.status.updated',
   'agent.run.started',
+  'agent.goal.checkpoint',
   'agent.run.instructions.applied',
   'agent.status.started',
   'agent.compaction.started',
@@ -185,7 +194,6 @@ export type ChatTranscriptMessage = {
   streaming: boolean
   startSeq: number
   endSeq: number
-  instructionMessageSeq?: number
 }
 
 export type ChatDebugEvent = {
@@ -404,7 +412,13 @@ export function coalesceDisplayEvents(events: AgentEvent[]) {
   return displayEvents
 }
 
+export function isGoalEvent(event: AgentEvent) {
+  return event.type.startsWith('session.goal.')
+}
+
 export function groupEvents(events: AgentEvent[]) {
+  events = events.filter(({ type }) => type !== 'session.instruction_pinned' &&
+    type !== 'session.instruction_unpinned' && type !== 'agent.run.instructions.applied')
   const groups: EventGroup[] = []
   const toolGroupsByID = new Map<string, EventGroup>()
   const fileChangeGroupsByID = new Map<string, EventGroup>()
@@ -973,7 +987,12 @@ export function eventLabel(eventOrType: AgentEvent | string) {
   if (type.startsWith('file.change')) return 'File change'
   if (type === 'agent.log.delta') return 'Log'
   if (type.includes('failed') || type.includes('parse_error')) return 'Error'
-  if (type === 'agent.run.completed') return 'Completed'
+  if (type === 'agent.goal.checkpoint') return 'Goal progress'
+  if (type.startsWith('session.goal.')) return `Goal ${type.slice('session.goal.'.length)}`
+  if (type === 'agent.run.completed') {
+    const status = typeof eventOrType === 'string' ? '' : payloadString(eventOrType.payload, ['goal_status'])
+    return status ? `Goal ${status}` : 'Completed'
+  }
   if (type === 'agent.run.cancelled') return 'Cancelled'
   return type
 }
@@ -1573,10 +1592,6 @@ function nearbyFileChangeGroup(previous: EventGroup | undefined, event: AgentEve
 function chatMessageFromGroup(role: ChatTranscriptMessage['role'], group: EventGroup): ChatTranscriptMessage {
   const event = group.events[0]
   const trigger = role === 'user' ? payloadString(event?.payload, ['run_trigger']) : ''
-  const instructionMessageSeq = event?.type === 'user.message.completed' && event.seq > 0 &&
-    event.role === 'user' && event.status === 'completed' && payloadString(event.payload, ['text']).trim()
-    ? event.seq
-    : undefined
   return {
     id: `chat-${role}-${group.startSeq}`,
     role,
@@ -1593,7 +1608,6 @@ function chatMessageFromGroup(role: ChatTranscriptMessage['role'], group: EventG
     streaming: group.status === 'delta' || group.status === 'started',
     startSeq: group.startSeq,
     endSeq: group.endSeq,
-    ...(instructionMessageSeq === undefined ? {} : { instructionMessageSeq }),
   }
 }
 

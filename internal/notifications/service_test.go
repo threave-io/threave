@@ -444,3 +444,12 @@ func TestSessionMuteSuppressesAlertsUntilNewActivity(t *testing.T) {
 		t.Fatal("unmute did not restore alerts")
 	}
 }
+
+func TestGoalNotificationTitle(t *testing.T) {
+	for status, want := range map[string]string{"completed": "Goal completed", "blocked": "Goal blocked", "paused": "Goal paused", "": "Completed"} {
+		payload, _ := json.Marshal(map[string]string{"goal_status": status})
+		if got := terminalNotificationTitle(store.Event{Type: "agent.run.completed", Payload: payload}); got != want {
+			t.Errorf("%q: got %q, want %q", status, got, want)
+		}
+	}
+}

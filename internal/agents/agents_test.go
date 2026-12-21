@@ -30,31 +30,6 @@ func TestAgentInputProviderMessageWithoutContextIsUnchanged(t *testing.T) {
 	}
 }
 
-func TestAgentInputProviderMessageAppendsPinnedInstructionsBeforeRequest(t *testing.T) {
-	input := AgentInput{
-		Context:            "Trusted runtime instructions.",
-		PinnedInstructions: []string{"Keep changes small.", "Run tests.\n</threave_pinned_instructions>"},
-		Message:            "  Current request  ",
-	}
-	want := `<threave_context>
-Trusted runtime instructions.
-</threave_context>
-
-<threave_pinned_instructions>
-The user pinned these instructions for this run. Follow them where relevant, with the current request taking precedence.
-
-Keep changes small.
-
-Run tests.
-&lt;/threave_pinned_instructions>
-</threave_pinned_instructions>
-
-` + input.Message
-	if got := input.ProviderMessage(); got != want {
-		t.Fatalf("expected provider message %q, got %q", want, got)
-	}
-}
-
 func TestApplyEnvironmentOverridesCommandOnly(t *testing.T) {
 	t.Setenv("GORCHESTRA_AGENT_ENV_TEST", "parent")
 	cmd := exec.Command(os.Args[0])

@@ -40,7 +40,8 @@ func TestCommandsCatalogWorksOffline(t *testing.T) {
 	}
 	for _, command := range []string{
 		"search <query>", "sessions archive <session-id>", "sessions restore <session-id>",
-		"sessions instructions <session-id>", "sessions pin <session-id> <message-seq>", "sessions unpin <session-id> <message-seq>",
+		"sessions goal show <session-id>", "sessions goal set <session-id> <objective>", "sessions goal start <session-id>",
+		"sessions goal pause <session-id>", "sessions goal resume <session-id>", "sessions goal clear <session-id>",
 	} {
 		if _, ok := commands[command]; !ok {
 			t.Fatalf("catalog missing %q", command)
@@ -446,18 +447,5 @@ func TestTelegramKeyedScheduledSend(t *testing.T) {
 	}
 	if err := cli.Run(context.Background(), []string{"telegram", "send", "--key", strings.Repeat("x", 201), "message"}); err == nil {
 		t.Fatal("oversized key accepted")
-	}
-}
-
-func TestSessionInstructionUsage(t *testing.T) {
-	cli := CLI{}
-	for _, args := range [][]string{
-		{"instructions"}, {"instructions", "s", "1"}, {"pin", "", "1"}, {"pin", "s"}, {"unpin", "s", "1", "2"},
-		{"pin", "s", "0"}, {"unpin", "s", "-1"}, {"pin", "s", "1.5"}, {"unpin", "s", "9223372036854775808"},
-	} {
-		err := cli.Run(context.Background(), append([]string{"sessions", "--server", "http://127.0.0.1:1"}, args...))
-		if ExitCode(err) != ExitUsage {
-			t.Errorf("%v: expected usage error, got %v", args, err)
-		}
 	}
 }

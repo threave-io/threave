@@ -369,41 +369,49 @@ func cloneOptions(options agents.Options) agents.Options {
 }
 
 func (a *Agent) Run(ctx context.Context, input agents.AgentInput, emit agents.EmitFunc) error {
-	if err := ctx.Err(); err != nil {
+	run, workdir, err := a.openRun(ctx, input, emit)
+	if err != nil {
 		return err
 	}
+	return run.execute(ctx, input, workdir)
+}
+
+func (a *Agent) openRun(ctx context.Context, input agents.AgentInput, emit agents.EmitFunc) (*appServerRun, string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
 	if err := a.Available(); err != nil {
-		return err
+		return nil, "", err
 	}
 
 	workdir, err := a.workdirForRun(input.Workdir)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 
 	cmd := a.runCommand(workdir, input.Environment)
 	if err := agents.ApplyEnvironment(cmd, input.Environment); err != nil {
-		return fmt.Errorf("configure codex environment: %w", err)
+		return nil, "", fmt.Errorf("configure codex environment: %w", err)
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return fmt.Errorf("create codex stdin pipe: %w", err)
+		return nil, "", fmt.Errorf("create codex stdin pipe: %w", err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return fmt.Errorf("create codex stdout pipe: %w", err)
+		return nil, "", fmt.Errorf("create codex stdout pipe: %w", err)
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		return fmt.Errorf("create codex stderr pipe: %w", err)
+		return nil, "", fmt.Errorf("create codex stderr pipe: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start codex app-server: %w", err)
+		return nil, "", fmt.Errorf("start codex app-server: %w", err)
 	}
 	outputCtx, cancelOutput := context.WithCancel(context.Background())
 	output := startAppServerOutput(outputCtx, stdout, stderr)
 
-	run := &appServerRun{
+	return &appServerRun{
 		agent:             a,
 		rpc:               newRPCClient(stdin),
 		incoming:          output.incoming,
@@ -419,8 +427,7 @@ func (a *Agent) Run(ctx context.Context, input agents.AgentInput, emit agents.Em
 		action:            agentAction(input.Action),
 		userInput:         input.UserInput,
 		permissions:       input.Permissions,
-	}
-	return run.execute(ctx, input, workdir)
+	}, workdir, nil
 }
 
 func (a *Agent) workdirForRun(inputWorkdir string) (string, error) {
@@ -853,15 +860,20 @@ type appServerRun struct {
 	userInput         agents.UserInputBroker
 	permissions       agents.PermissionBroker
 	asyncInput        asyncInputState
+	goal              *goalTurn
 
 	stateMu  sync.Mutex
 	threadID string
 	turnID   string
 }
 
-func (r *appServerRun) execute(ctx context.Context, input agents.AgentInput, workdir string) error {
+func (r *appServerRun) initAsyncInput() {
 	r.asyncInput.done = make(chan struct{})
 	r.asyncInput.responses = make(map[string]asyncAnswerResponse)
+}
+
+func (r *appServerRun) execute(ctx context.Context, input agents.AgentInput, workdir string) error {
+	r.initAsyncInput()
 	defer r.closeAsyncInput()
 	cancelWatchDone := r.watchCancellation(ctx)
 	defer close(cancelWatchDone)
@@ -884,7 +896,7 @@ func (r *appServerRun) execute(ctx context.Context, input agents.AgentInput, wor
 
 func (r *appServerRun) executeMessage(ctx context.Context, input agents.AgentInput, workdir string) error {
 	if r.providerSessionID != "" {
-		if err := r.resumeThread(ctx, r.providerSessionID, workdir); err != nil {
+		if err := r.resumeOrdinaryThread(ctx, workdir); err != nil {
 			return err
 		}
 	} else {
@@ -915,7 +927,7 @@ func (r *appServerRun) executeCompact(ctx context.Context, workdir string) error
 	if r.providerSessionID == "" {
 		return fmt.Errorf("codex compact requires an existing thread")
 	}
-	if err := r.resumeThread(ctx, r.providerSessionID, workdir); err != nil {
+	if err := r.resumeOrdinaryThread(ctx, workdir); err != nil {
 		return err
 	}
 	if err := r.startCompact(ctx); err != nil {
@@ -961,6 +973,7 @@ func (r *appServerRun) startThread(ctx context.Context, workdir string) error {
 	if r.agent.model != "" {
 		params["model"] = r.agent.model
 	}
+	r.applyGoalThreadOptions(params, workdir)
 	id, err := r.rpc.sendRequest("thread/start", params)
 	if err != nil {
 		return err
@@ -1005,6 +1018,7 @@ func (r *appServerRun) resumeThread(ctx context.Context, providerSessionID strin
 		params["serviceTier"] = r.options.ServiceTier
 	}
 
+	r.applyGoalThreadOptions(params, workdir)
 	id, err := r.rpc.sendRequest("thread/resume", params)
 	if err != nil {
 		return err
@@ -1257,8 +1271,17 @@ func (r *appServerRun) awaitResponseAfterProcessExit(ctx context.Context, reques
 }
 
 func (r *appServerRun) awaitTerminal(ctx context.Context) error {
+	if r.normalizer.terminal {
+		return r.terminalReturn(ctx)
+	}
+	var goalDone <-chan struct{}
+	if r.goal != nil {
+		goalDone = ctx.Done()
+	}
 	for {
 		select {
+		case <-goalDone:
+			return ctx.Err()
 		case <-r.process.done:
 			if r.normalizer.terminal {
 				return r.terminalReturn(ctx)
@@ -1701,6 +1724,11 @@ func (r *appServerRun) emitUserInputRequested(ctx context.Context, request agent
 }
 
 func (r *appServerRun) handleNotification(ctx context.Context, message *rpcMessage) (bool, error) {
+	if r.goal != nil {
+		if err := r.observeGoalTurn(ctx, message); err != nil {
+			return false, err
+		}
+	}
 	events := r.normalizer.normalize(message.Method, message.Params)
 	terminal := false
 	for _, event := range events {

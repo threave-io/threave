@@ -729,16 +729,14 @@ func (s *Store) AppendEvent(ctx context.Context, params AppendEventParams) (Even
 		return Event{}, fmt.Errorf("%w: payload must be valid JSON", ErrInvalidArgument)
 	}
 
-	var instructionChange instructionPinChange
-	isInstructionChange := params.Type == EventTypeInstructionPinned || params.Type == EventTypeInstructionUnpinned
-	if isInstructionChange {
-		if params.Role != "system" || params.Status != EventStatusCompleted {
-			return Event{}, fmt.Errorf("%w: instruction pin changes must be completed system events", ErrInvalidArgument)
+	var change goalChange
+	goalEvent := isGoalEvent(params.Type)
+	if goalEvent {
+		var err error
+		change, err = parseGoalChange(params)
+		if err != nil {
+			return Event{}, err
 		}
-		if err := json.Unmarshal(params.Payload, &instructionChange); err != nil || instructionChange.MessageSeq <= 0 {
-			return Event{}, fmt.Errorf("%w: message_seq must be a positive integer", ErrInvalidArgument)
-		}
-		params.Payload, _ = json.Marshal(instructionChange)
 	}
 
 	if params.Seq <= 0 {
@@ -789,7 +787,7 @@ func (s *Store) AppendEvent(ctx context.Context, params AppendEventParams) (Even
 	projectionPayload := append(json.RawMessage(nil), payload...)
 	compactPayload := payload
 	var blobs []EventBlob
-	if !isInstructionChange {
+	if !goalEvent {
 		compactPayload, blobs, err = prepareEventPayload(params.Type, payload)
 		if err != nil {
 			return Event{}, err
@@ -821,8 +819,8 @@ func (s *Store) AppendEvent(ctx context.Context, params AppendEventParams) (Even
 	); err != nil {
 		return Event{}, fmt.Errorf("insert event: %w", err)
 	}
-	if isInstructionChange {
-		if err := applyInstructionPinChange(ctx, tx, event, instructionChange); err != nil {
+	if goalEvent {
+		if err := applyGoalChange(ctx, tx, event, change); err != nil {
 			return Event{}, err
 		}
 	}

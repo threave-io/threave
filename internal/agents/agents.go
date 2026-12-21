@@ -11,6 +11,18 @@ import (
 
 var ErrUnavailable = errors.New("agents: unavailable")
 
+// ErrGoalUnsupported allows callers to fall back to Run before any goal work starts.
+var ErrGoalUnsupported = errors.New("agents: native goal execution unavailable")
+
+type GoalRunner interface {
+	RunGoal(context.Context, AgentInput, EmitFunc) (GoalResult, error)
+}
+
+type GoalResult struct {
+	Status   string // completed, blocked, paused, or continue
+	Evidence string // required for completed
+}
+
 type Agent interface {
 	Type() string
 	Run(ctx context.Context, input AgentInput, emit EmitFunc) error
@@ -106,21 +118,20 @@ type CollaborationModeOption struct {
 }
 
 type AgentInput struct {
-	SessionID          string
-	RunID              string
-	ProviderSessionID  string
-	Action             AgentAction
-	Message            string
-	Workdir            string
-	Environment        map[string]string
-	Context            string
-	PinnedInstructions []string
-	Metadata           map[string]any
-	Attachments        []Attachment
-	Skills             []SkillReference
-	UserInput          UserInputBroker
-	Permissions        PermissionBroker
-	Steering           SteeringBroker
+	SessionID         string
+	RunID             string
+	ProviderSessionID string
+	Action            AgentAction
+	Message           string
+	Workdir           string
+	Environment       map[string]string
+	Context           string
+	Metadata          map[string]any
+	Attachments       []Attachment
+	Skills            []SkillReference
+	UserInput         UserInputBroker
+	Permissions       PermissionBroker
+	Steering          SteeringBroker
 }
 
 // Steering is optional: adapters register an active-turn delivery function only
@@ -136,16 +147,11 @@ type SteeringBroker interface {
 }
 
 // ProviderMessage composes the provider prompt without modifying the original
-// message. Pinned instructions are user-authored and scoped to the current run.
+// message.
 func (input AgentInput) ProviderMessage() string {
 	var parts []string
 	if runtimeContext := strings.TrimSpace(input.Context); runtimeContext != "" {
 		parts = append(parts, "<threave_context>\n"+runtimeContext+"\n</threave_context>")
-	}
-	if len(input.PinnedInstructions) > 0 {
-		pins := strings.Join(input.PinnedInstructions, "\n\n")
-		pins = strings.NewReplacer("<threave_", "&lt;threave_", "</threave_", "&lt;/threave_").Replace(pins)
-		parts = append(parts, "<threave_pinned_instructions>\nThe user pinned these instructions for this run. Follow them where relevant, with the current request taking precedence.\n\n"+pins+"\n</threave_pinned_instructions>")
 	}
 	if input.Message != "" {
 		parts = append(parts, input.Message)

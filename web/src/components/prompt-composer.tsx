@@ -10,6 +10,7 @@ import {
   Send,
   SlidersHorizontal,
   Square,
+  Target,
   X,
   Zap,
 } from 'lucide-react'
@@ -27,6 +28,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from 'react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -112,6 +114,15 @@ type Props = {
   onPromptInserted?: (insertion: PromptInsertion, error?: string) => void
   offline?: boolean
   submissionBlocked?: boolean
+  goalControl?: {
+    active: boolean
+    expanded: boolean
+    panelID: string
+    toggleRef: RefObject<HTMLButtonElement | null>
+    onToggle: () => void
+    onShortcut: (objective?: string) => void
+    prepareRunRef: RefObject<((fromPlan: boolean) => Promise<void>) | null>
+  }
   prepareBeforeClear?: boolean
 }
 
@@ -193,8 +204,10 @@ export function PromptComposer({
   onPromptInserted,
   offline = false,
   submissionBlocked = false,
+  goalControl,
   prepareBeforeClear = false,
 }: Props) {
+  const runtimeSyncTask = useRef<Promise<void> | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const queueEventsRef = useRef<Map<string, AgentEvent>>(new Map())
@@ -271,6 +284,7 @@ export function PromptComposer({
   const hasAttachments = attachments.length > 0
   const hasSelectedSkills = selectedSkills.length > 0
   const shouldLoadSkills = hasSelectedSkills || skillsOpen || skillTypeahead !== null
+  const goalCommand = goalControl && content.match(/^\s*\/goal(?:\s+([\s\S]*))?$/)
   const telegramCommand = /^\s*\/telegram(?:\s|$)/.test(content)
   const [telegramSent, setTelegramSent] = useState(false)
   useEffect(() => {
@@ -278,12 +292,12 @@ export function PromptComposer({
     const timer = window.setTimeout(() => setTelegramSent(false), 3500)
     return () => window.clearTimeout(timer)
   }, [telegramSent])
-  const canSubmit = !submissionBlocked && !offline && (!disabled || (telegramCommand && sessionStatus === 'running')) && !submitting && !cancelling && !queueActionPending && (content.trim().length > 0 || hasAttachments || hasSelectedSkills)
-  const showSendNow = !telegramCommand && (agentType === 'codex' || agentType === 'claude') && sessionStatus === 'running'
+  const canSubmit = Boolean(goalCommand) || !submissionBlocked && !offline && (!disabled || (telegramCommand && sessionStatus === 'running')) && !submitting && !cancelling && !queueActionPending && (content.trim().length > 0 || hasAttachments || hasSelectedSkills)
+  const showSendNow = !goalCommand && !telegramCommand && (agentType === 'codex' || agentType === 'claude') && sessionStatus === 'running'
   const canSendNow = showSendNow && Boolean(steeringRunID) && !hasPendingUserInput && !submissionBlocked && !offline && !submitting && !cancelling && !queueActionPending && (content.trim().length > 0 || hasAttachments || hasSelectedSkills)
   const queueBlockedByAttachments = hasAttachments
   const canQueue =
-    !telegramCommand &&
+    !goalCommand && !telegramCommand &&
     !submissionBlocked &&
     !offline &&
     !submitting &&
@@ -394,7 +408,7 @@ export function PromptComposer({
     if (sync.inFlight) return
 
     sync.inFlight = true
-    void (async () => {
+    runtimeSyncTask.current = (async () => {
       while (sync.queued) {
         const pending = sync.queued
         sync.queued = null
@@ -466,6 +480,36 @@ export function PromptComposer({
     runtimeAgentOptionsReady,
     sessionID,
   ])
+
+  useLayoutEffect(() => {
+    const ref = goalControl?.prepareRunRef
+    if (!ref) return
+    ref.current = async (fromPlan) => {
+      while (runtimeSyncRef.current.inFlight) await runtimeSyncTask.current
+      if (!fromPlan || !sessionID || !onUpdateRuntimeAgentOptions) return
+      const options = runtimeSyncRef.current.confirmedOptions ?? currentRuntimeAgentOptions
+      if (!options) return
+      const buildOptions = options.codex?.planning_mode
+        ? { codex: { ...options.codex, planning_mode: false } }
+        : options.claude?.planning_mode
+          ? { claude: { ...options.claude, planning_mode: false } }
+          : options.opencode?.planning_mode
+            ? { opencode: { ...options.opencode, planning_mode: false } }
+            : null
+      if (buildOptions) {
+        const { session } = await onUpdateRuntimeAgentOptions(sessionID, buildOptions)
+        const confirmed = runtimeAgentOptionsFromSession(agentType, session.agent_options) ?? buildOptions
+        const sync = runtimeSyncRef.current
+        sync.initialized = true
+        sync.latestServerSeq = Math.max(sync.latestServerSeq, session.last_event_seq ?? 0)
+        sync.confirmedOptions = confirmed
+        sync.confirmedKey = runtimeAgentOptionsKey(confirmed)
+        sync.adoptingServerKey = sync.confirmedKey
+        applyRuntimeAgentOptions(confirmed)
+      }
+    }
+    return () => { ref.current = null }
+  }, [goalControl?.prepareRunRef, agentType, sessionID, currentRuntimeAgentOptions, onUpdateRuntimeAgentOptions, applyRuntimeAgentOptions])
 
   const commitQueuedMessages = useCallback((
     update: QueuedMessage[] | ((current: QueuedMessage[]) => QueuedMessage[]),
@@ -825,6 +869,11 @@ export function PromptComposer({
   }
 
   async function submitPrompt(forceRestoreFocus = false, steer = false) {
+    if (goalCommand && goalControl) {
+      goalControl.onShortcut(goalCommand[1]?.trim())
+      setContent('')
+      return
+    }
     if (submitActionRef.current || (steer ? !canSendNow : !canSubmit)) {
       return
     }
@@ -916,6 +965,11 @@ export function PromptComposer({
       return
     }
     if (event.key !== 'Enter') {
+      return
+    }
+    if (goalCommand && !event.shiftKey) {
+      event.preventDefault()
+      void submitPrompt()
       return
     }
     if ((event.metaKey || event.ctrlKey) && event.shiftKey) {
@@ -1513,6 +1567,20 @@ export function PromptComposer({
               />
             </>
           ) : null}
+          {goalControl ? (
+            <button
+              ref={goalControl.toggleRef}
+              type="button"
+              aria-label="Goal"
+              aria-pressed={goalControl.active}
+              aria-expanded={goalControl.expanded}
+              aria-controls={goalControl.expanded ? goalControl.panelID : undefined}
+              onClick={goalControl.onToggle}
+              className={cn('inline-flex h-8 items-center gap-1.5 rounded-full px-2 text-sm font-semibold goal-accent composer-goal hover:bg-emerald-500/10 focus-visible:ring-2 focus-visible:ring-emerald-600 pointer-coarse:h-10', goalControl.active && 'bg-emerald-500/15')}
+            >
+              <Target className="size-4" aria-hidden="true" /> Goal
+            </button>
+          ) : null}
           <div className="ml-auto flex items-center gap-1.5">
             {attachmentsSupported ? (
               <>
@@ -1582,7 +1650,7 @@ export function PromptComposer({
                 <Square />
               </Button>
             ) : null}
-            {!canCancel || telegramCommand ? (
+            {!canCancel || telegramCommand || goalCommand ? (
               <Button
                 type="submit"
                 disabled={!canSubmit}

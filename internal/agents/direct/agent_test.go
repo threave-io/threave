@@ -86,12 +86,6 @@ func TestRunStreamsCandidateWithHistory(t *testing.T) {
 Prior discussion
 </conversation_history>
 
-<threave_pinned_instructions>
-The user pinned these instructions for this run. Follow them where relevant, with the current request taking precedence.
-
-Prefer table tests.
-</threave_pinned_instructions>
-
 Current task`
 	receivedFirstDelta := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -134,10 +128,9 @@ Current task`
 	var deltas strings.Builder
 	var final string
 	err := New().Run(ctx, agents.AgentInput{
-		Message:            "Current task",
-		Context:            "private Threave bootstrap",
-		PinnedInstructions: []string{"Prefer table tests."},
-		Metadata:           map[string]any{"model": "override", "direct_history": "Prior discussion"},
+		Message:  "Current task",
+		Context:  "private Threave bootstrap",
+		Metadata: map[string]any{"model": "override", "direct_history": "Prior discussion"},
 	}, func(_ context.Context, event agents.AgentEvent) error {
 		kinds = append(kinds, event.Type)
 		switch event.Type {

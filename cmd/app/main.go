@@ -827,6 +827,16 @@ func openBrowser(rawURL string) error {
 }
 
 func recoverInterruptedRuns(ctx context.Context, dbStore *store.Store, eventService *events.Service) error {
+	goals, err := dbStore.ActiveGoals(ctx)
+	if err != nil {
+		return err
+	}
+	for _, goal := range goals {
+		payload, _ := json.Marshal(map[string]any{"revision": goal.Revision, "reason": "Server restarted during goal execution"})
+		if _, err := eventService.Append(ctx, events.AppendParams{SessionID: goal.SessionID, Type: "session.goal.paused", Role: "system", Status: store.EventStatusCompleted, Payload: payload}); err != nil {
+			return fmt.Errorf("pause interrupted goal: %w", err)
+		}
+	}
 	runningSessions, err := dbStore.ListSessions(ctx, store.ListSessionsParams{
 		Limit:  1000,
 		Status: store.SessionStatusRunning,

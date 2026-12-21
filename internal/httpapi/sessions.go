@@ -132,33 +132,34 @@ type createSessionResponse struct {
 }
 
 type sessionResponse struct {
-	Muted                    bool    `json:"muted"`
-	MuteSeq                  int64   `json:"mute_seq,omitempty"`
-	ID                       string  `json:"id"`
-	ParentSessionID          string  `json:"parent_session_id,omitempty"`
-	SpawnedByRunID           string  `json:"spawned_by_run_id,omitempty"`
-	LineageDepth             int     `json:"lineage_depth"`
-	ChildCount               int     `json:"child_count"`
-	Title                    string  `json:"title"`
-	AgentType                string  `json:"agent_type"`
-	Status                   string  `json:"status"`
-	ProviderSessionID        string  `json:"provider_session_id,omitempty"`
-	WorkspacePath            string  `json:"workspace_path"`
-	AgentOptions             any     `json:"agent_options"`
-	EventCount               int64   `json:"event_count"`
-	LastEventSeq             int64   `json:"last_event_seq"`
-	ToolCount                int64   `json:"tool_count"`
-	TokenCount               int64   `json:"token_count"`
-	ReadSeq                  int64   `json:"read_seq"`
-	NotificationAttentionSeq int64   `json:"notification_attention_seq,omitempty"`
-	PendingInput             bool    `json:"pending_input"`
-	PendingPermissionCount   int     `json:"pending_permission_count"`
-	CreatedAt                string  `json:"created_at"`
-	UpdatedAt                string  `json:"updated_at"`
-	LastActivityAt           *string `json:"last_activity_at"`
-	CompletedAt              *string `json:"completed_at"`
-	ArchivedAt               *string `json:"archived_at"`
-	PinnedAt                 *string `json:"pinned_at"`
+	Goal                     *store.Goal `json:"goal,omitempty"`
+	Muted                    bool        `json:"muted"`
+	MuteSeq                  int64       `json:"mute_seq,omitempty"`
+	ID                       string      `json:"id"`
+	ParentSessionID          string      `json:"parent_session_id,omitempty"`
+	SpawnedByRunID           string      `json:"spawned_by_run_id,omitempty"`
+	LineageDepth             int         `json:"lineage_depth"`
+	ChildCount               int         `json:"child_count"`
+	Title                    string      `json:"title"`
+	AgentType                string      `json:"agent_type"`
+	Status                   string      `json:"status"`
+	ProviderSessionID        string      `json:"provider_session_id,omitempty"`
+	WorkspacePath            string      `json:"workspace_path"`
+	AgentOptions             any         `json:"agent_options"`
+	EventCount               int64       `json:"event_count"`
+	LastEventSeq             int64       `json:"last_event_seq"`
+	ToolCount                int64       `json:"tool_count"`
+	TokenCount               int64       `json:"token_count"`
+	ReadSeq                  int64       `json:"read_seq"`
+	NotificationAttentionSeq int64       `json:"notification_attention_seq,omitempty"`
+	PendingInput             bool        `json:"pending_input"`
+	PendingPermissionCount   int         `json:"pending_permission_count"`
+	CreatedAt                string      `json:"created_at"`
+	UpdatedAt                string      `json:"updated_at"`
+	LastActivityAt           *string     `json:"last_activity_at"`
+	CompletedAt              *string     `json:"completed_at"`
+	ArchivedAt               *string     `json:"archived_at"`
+	PinnedAt                 *string     `json:"pinned_at"`
 }
 
 type listSessionsResponse struct {
@@ -335,6 +336,13 @@ func (api API) getSessionHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	goal, err := api.store.GetGoal(r.Context(), sessionID)
+	if err == nil {
+		response.Goal = &goal
+	} else if !errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusInternalServerError, "failed to load goal")
+		return
+	}
 	writeJSON(w, http.StatusOK, response)
 }
 
@@ -2569,7 +2577,12 @@ func (api API) runAgent(
 		Permissions:       api.runs,
 		Steering:          steering,
 	}
-	err := api.invokeAgent(ctx, agent, input, emit)
+	var err error
+	if revision, ok := metadata["goal_revision"].(int64); ok {
+		err = api.runGoal(ctx, agent, input, emit, revision)
+	} else {
+		err = agent.Run(ctx, input, emit)
+	}
 	if errors.Is(err, context.Canceled) {
 		cancellation := api.runCancellation(session.ID)
 		if !cancellationLogged {
@@ -2630,33 +2643,6 @@ func (api API) runAgent(
 		return false
 	}
 	return true
-}
-
-func (api API) invokeAgent(ctx context.Context, agent agents.Agent, input agents.AgentInput, emit agents.EmitFunc) error {
-	if input.Action == agents.AgentActionMessage {
-		pins, err := api.store.ListInstructionPins(ctx, input.SessionID)
-		if err != nil {
-			return fmt.Errorf("load pinned instructions: %w", err)
-		}
-		if len(pins) > 0 {
-			messageSeqs := make([]int64, 0, len(pins))
-			input.PinnedInstructions = make([]string, 0, len(pins))
-			for _, pin := range pins {
-				messageSeqs = append(messageSeqs, pin.MessageSeq)
-				input.PinnedInstructions = append(input.PinnedInstructions, pin.Text)
-			}
-			err = api.appendAgentEvent(ctx, input.SessionID, agents.AgentEvent{
-				Type:    "agent.run.instructions.applied",
-				Role:    "system",
-				Status:  string(store.EventStatusCompleted),
-				Payload: map[string]any{"pinned_message_seqs": messageSeqs},
-			}, input.RunID)
-			if err != nil {
-				return fmt.Errorf("record pinned instructions: %w", err)
-			}
-		}
-	}
-	return agent.Run(ctx, input, emit)
 }
 
 func (api API) agentRuntimeEnvironment(sessionID string, runIDs ...string) map[string]string {

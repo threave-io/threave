@@ -12,12 +12,11 @@ import type {
   UserInputAnswers,
 } from '@/lib/api'
 import type { StreamState } from '@/hooks/use-session-events'
-import { useSessionInstructions } from '@/hooks/use-session-instructions'
+import { SessionGoalPanel, useSessionGoal } from '@/components/session-goal'
 import { ChatTranscript } from '@/components/chat-transcript'
 import { PromptComposer, type PromptInsertion } from '@/components/prompt-composer'
 import { PermissionQueue } from '@/components/permission-queue'
 import { SessionTitle } from '@/components/session-title-editor'
-import { SessionInstructions } from '@/components/session-instructions'
 import { UserInputCard } from '@/components/user-input-card'
 import {
   activeRunActivity,
@@ -27,6 +26,7 @@ import {
   activeToolActivity,
   latestTerminalEvent,
   lastSeq,
+  isGoalEvent,
   pendingUserInputRequest,
   pendingPermissionRequests,
   type ChatTranscriptMessage,
@@ -43,7 +43,7 @@ type Props = {
   resolvingSessionID?: string | null
   events: AgentEvent[]
   liveEvents?: AgentEvent[]
-  instructionsRevision?: number
+  goalRevision?: number
   streamState: StreamState
   hasOlderEvents?: boolean
   hasNewerEvents?: boolean
@@ -81,18 +81,21 @@ type Props = {
   mobileLeadingAction?: ReactNode
   focusedEventSeq?: number
   focusedEventRequest?: number
-  onJumpToEvent?: (messageSeq: number) => void
   onVisibleSequenceRangeChange?: (range: TranscriptSequenceRange | null) => void
   offline?: boolean
   onSelectParent?: (sessionID: string) => void
 }
 
-export function SessionDetail({
+export function SessionDetail(props: Props) {
+  return <SessionDetailContent key={props.session?.id} {...props} />
+}
+
+function SessionDetailContent({
   session,
   resolvingSessionID = null,
   events,
   liveEvents,
-  instructionsRevision = 0,
+  goalRevision = 0,
   streamState,
   hasOlderEvents = false,
   hasNewerEvents = false,
@@ -118,7 +121,6 @@ export function SessionDetail({
   mobileLeadingAction,
   focusedEventSeq = 0,
   focusedEventRequest = 0,
-  onJumpToEvent,
   onVisibleSequenceRangeChange,
   offline = false,
   onSelectParent,
@@ -127,16 +129,15 @@ export function SessionDetail({
   const [bottomInsetHeight, setBottomInsetHeight] = useState(0)
   const [promptInsertion, setPromptInsertion] = useState<PromptInsertion | null>(null)
   const followUpSessionID = session?.id
-  const {
-    instructions,
-    pendingSeq,
-    disabled: instructionActionsDisabled,
-    loadError: instructionsLoadError,
-    changeError: instructionsChangeError,
-    changeInstruction,
-    retry: retryInstructions,
-  } = useSessionInstructions(session?.id, instructionsRevision, offline)
-  const pinnedMessageSeqs = useMemo(() => new Set(instructions.map((instruction) => instruction.message_seq)), [instructions])
+  const prepareGoalRun = useRef<((fromPlan: boolean) => Promise<void>) | null>(null)
+  const latestGoalEvent = lastSeq((liveEvents ?? events).filter(isGoalEvent))
+  const goalControl = useSessionGoal({
+    session,
+    refreshKey: `${goalRevision}:${latestGoalEvent}`,
+    streamState,
+    offline,
+    prepareRun: async (fromPlan) => { await prepareGoalRun.current?.(fromPlan) },
+  })
   const handleFollowUp = useCallback((prompt: string) => {
     if (followUpSessionID) setPromptInsertion({ sessionID: followUpSessionID, prompt })
   }, [followUpSessionID])
@@ -484,7 +485,7 @@ export function SessionDetail({
           onFollowingTailChange={onFollowingTailChange}
           onOpenFilePath={onOpenFilePath}
           onFollowUp={handleFollowUp}
-          instructionActions={{ pinnedMessageSeqs, pendingSeq, disabled: instructionActionsDisabled, onChange: changeInstruction }}
+          onImplementGoal={session.archived_at ? undefined : (plan) => goalControl.openEditor(`Implement the following plan:\n\n${plan}`, true)}
           focusSeq={focusedEventSeq}
           focusRequest={focusedEventRequest}
           onVisibleSequenceRangeChange={onVisibleSequenceRangeChange}
@@ -569,27 +570,7 @@ export function SessionDetail({
               </div>
             </DialogContent>
           </Dialog>
-          {instructionsLoadError ? (
-            <div className="mx-3 flex items-center justify-between gap-2 rounded-lg border border-destructive/25 bg-background px-3 py-1.5 text-xs text-destructive">
-              <p role="alert">Couldn’t load pinned instructions. {instructionsLoadError}</p>
-              <Button variant="outline" size="sm" disabled={offline} onClick={retryInstructions}>Retry</Button>
-            </div>
-          ) : null}
-          {instructionsChangeError ? (
-            <p role="alert" className="mx-3 rounded-lg border border-destructive/25 bg-background px-3 py-2 text-xs text-destructive">
-              Couldn’t update pinned instructions. {instructionsChangeError}
-            </p>
-          ) : null}
-          {instructions.length > 0 ? (
-            <SessionInstructions
-              key={`instructions-${session.id}`}
-              instructions={instructions}
-              pendingSeq={pendingSeq}
-              disabled={instructionActionsDisabled}
-              onJump={onJumpToEvent}
-              onRemove={(messageSeq) => void changeInstruction(messageSeq, false)}
-            />
-          ) : null}
+          <SessionGoalPanel control={goalControl} />
           <PromptComposer
             key={session.id}
             sessionID={session.id}
@@ -614,6 +595,15 @@ export function SessionDetail({
             onPromptInserted={handlePromptInserted}
             offline={offline}
             submissionBlocked={!pendingLoaded || pendingSubmissions.length > 0}
+            goalControl={session.archived_at ? undefined : {
+              active: goalControl.expanded || goalControl.goal?.status === 'active',
+              expanded: goalControl.expanded,
+              panelID: goalControl.id,
+              toggleRef: goalControl.toggle,
+              onToggle: goalControl.togglePanel,
+              onShortcut: goalControl.openEditor,
+              prepareRunRef: prepareGoalRun,
+            }}
             prepareBeforeClear
           />
         </div>

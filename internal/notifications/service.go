@@ -362,7 +362,7 @@ func (s *Service) notifyTerminalEvent(parent context.Context, event store.Event)
 
 	if err := s.sendToActiveSubscriptions(ctx, notificationInput{
 		Kind:      "terminal",
-		Title:     terminalNotificationTitle(event.Type),
+		Title:     terminalNotificationTitle(event),
 		Body:      terminalNotificationBody(session, excerpt),
 		Path:      "/sessions/" + event.SessionID,
 		Tag:       "gorchestra-session-" + event.SessionID,
@@ -722,9 +722,22 @@ func sessionNotificationName(session store.Session) string {
 	return title
 }
 
-func terminalNotificationTitle(eventType string) string {
-	switch eventType {
+func terminalNotificationTitle(event store.Event) string {
+	switch event.Type {
 	case "agent.run.completed":
+		var result struct {
+			GoalStatus string `json:"goal_status"`
+		}
+		if json.Unmarshal(event.Payload, &result) == nil {
+			switch result.GoalStatus {
+			case store.GoalStatusCompleted:
+				return "Goal completed"
+			case store.GoalStatusBlocked:
+				return "Goal blocked"
+			case store.GoalStatusPaused:
+				return "Goal paused"
+			}
+		}
 		return "Completed"
 	case "agent.run.cancelled":
 		return "Cancelled"

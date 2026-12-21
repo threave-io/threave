@@ -1343,6 +1343,7 @@ func runFakeAppServer(mode string) {
 	}
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	goalCleared := false
 	for scanner.Scan() {
 		var request rpcMessage
 		if err := json.Unmarshal(scanner.Bytes(), &request); err != nil {
@@ -1383,9 +1384,48 @@ func runFakeAppServer(mode string) {
 		}
 
 		switch request.Method {
+		case "thread/goal/get":
+			switch mode {
+			case "goal", "goal-cancel", "goal-steer", "goal-resume":
+				status := "complete"
+				if mode == "goal-resume" && !goalCleared {
+					status = "active"
+				}
+				if stringAt(request.Params, "threadId") == goalProbeThread {
+					fakeRespondError(request.ID, -32600, "thread not found: "+goalProbeThread)
+					continue
+				}
+				fakeRespond(request.ID, map[string]any{"goal": map[string]any{"status": status}})
+			default:
+				fakeRespondError(request.ID, -32601, "unknown fake method")
+			}
+		case "thread/goal/set":
+			if stringAt(request.Params, "objective") != "  Run tests  " ||
+				stringAt(request.Params, "status") != "active" {
+				os.Exit(18)
+			}
+			fakeRespond(request.ID, map[string]any{"goal": map[string]any{"status": "active"}})
+			fakeNotify("turn/started", map[string]any{"threadId": "thread_fake", "turn": map[string]any{"id": "turn_fake"}})
+			if mode == "goal" || mode == "goal-resume" {
+				fakeNotify("item/completed", map[string]any{
+					"threadId": "thread_fake", "turnId": "turn_fake",
+					"item": map[string]any{"type": "agentMessage", "text": "All tests passed"},
+				})
+				fakeNotify("turn/completed", map[string]any{
+					"threadId": "thread_fake", "turn": map[string]any{"id": "turn_fake", "status": "completed"},
+				})
+			}
+		case "thread/goal/clear":
+			goalCleared = true
+			if path := os.Getenv("THREAVE_TEST_GOAL_CLEARED"); path != "" {
+				if err := os.WriteFile(path, []byte("cleared"), 0o600); err != nil {
+					os.Exit(19)
+				}
+			}
+			fakeRespond(request.ID, map[string]any{"cleared": true})
 		case "turn/steer":
 			want := "Pick one\nBeta"
-			if mode == "steer" || mode == "steer-reject" {
+			if mode == "steer" || mode == "steer-reject" || mode == "goal-steer" {
 				want = "Actually focus on the tests"
 			}
 			if stringAt(request.Params, "threadId") != "thread_fake" || stringAt(request.Params, "expectedTurnId") != "turn_fake" || !strings.Contains(fakeCodexPromptText(request.Params), want) {
@@ -1398,6 +1438,12 @@ func runFakeAppServer(mode string) {
 			}
 			fakeNotify("item/agentMessage/delta", map[string]any{"threadId": "thread_fake", "turnId": "turn_fake", "itemId": "answer_message", "delta": "Reading your answer"})
 			fakeRespond(request.ID, map[string]any{"turnId": "turn_fake"})
+			if mode == "goal-steer" {
+				fakeNotify("item/completed", map[string]any{
+					"threadId": "thread_fake", "turnId": "turn_fake",
+					"item": map[string]any{"type": "agentMessage", "text": "Ran the requested tests"},
+				})
+			}
 			fakeNotify("turn/completed", map[string]any{"threadId": "thread_fake", "turn": map[string]any{"id": "turn_fake", "status": "completed"}})
 		case "initialize":
 			if mode == "stderr" {
@@ -1489,6 +1535,9 @@ func runFakeAppServer(mode string) {
 				},
 			})
 		case "thread/resume":
+			if mode == "goal-resume" && !goalCleared {
+				os.Exit(20)
+			}
 			var params map[string]any
 			if err := json.Unmarshal(request.Params, &params); err != nil || params["excludeTurns"] != true {
 				os.Exit(14)
