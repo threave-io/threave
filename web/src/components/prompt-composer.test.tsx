@@ -1516,3 +1516,42 @@ test('sends an image-only Telegram message without running an agent', async () =
   expect(onSubmit).not.toHaveBeenCalled()
   expect(screen.queryByAltText('sample.png')).toBeNull()
 })
+
+test('model search groups provider paths and selects the original model without submitting', async () => {
+  const user = userEvent.setup()
+  const onSubmit = vi.fn(async () => undefined)
+  const options = {
+    collaboration_modes: [],
+    models: [
+      { model: 'direct/flash', display_name: 'Direct/Flash' },
+      { model: 'openrouter/google/flash-2', display_name: 'OpenRouter/Google/Flash' },
+      { model: 'openrouter/google/pro-3', display_name: 'OpenRouter/Google/Pro' },
+      { model: 'openrouter/~google/gemini-neon-latest', display_name: 'OpenRouter/~google/gemini Neon Latest' },
+    ],
+  }
+  vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(options)))
+  render(<PromptComposer sessionID="sess_search" agentType="opencode" disabled={false} disabledReason="" onSubmit={onSubmit} />)
+  const button = screen.getByRole('button', { name: 'Model' })
+  await waitFor(() => expect(button).toBeEnabled())
+  await user.click(button)
+  const search = screen.getByRole('combobox', { name: /Search models/ })
+  expect(within(screen.getByRole('group', { name: 'OpenRouter/Google' })).getAllByRole('option')).toHaveLength(2)
+  await user.type(search, 'unknown{enter}')
+  expect(screen.getByText('No matches found')).toBeInTheDocument()
+  await user.clear(search)
+  await user.type(search, 'GOOGLE flash-2')
+  expect(screen.getAllByRole('option')).toHaveLength(1)
+  await user.keyboard('{Enter}')
+  expect(button).toHaveTextContent(/^Flash$/)
+  expect(button).toHaveAttribute('title', 'openrouter/google/flash-2')
+  expect(onSubmit).not.toHaveBeenCalled()
+  await user.click(button)
+  expect(screen.getAllByRole('option')).toHaveLength(4)
+  await user.keyboard('{ArrowDown}{Enter}')
+  expect(button).toHaveTextContent(/^Pro$/)
+  await user.click(button)
+  await user.type(screen.getByRole('combobox', { name: /Search models/ }), 'gemini neon')
+  await user.click(screen.getByRole('option', { name: 'Neon' }))
+  expect(button).toHaveTextContent(/^Neon$/)
+  expect(button).toHaveAttribute('title', 'openrouter/~google/gemini-neon-latest')
+})

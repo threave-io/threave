@@ -1,7 +1,8 @@
+import { modelChoices } from '@/lib/model-label'
+import { OptionMenu } from '@/components/composer-option-menu'
 import { claudeModelOptions, claudeEffortOptions } from '@/lib/agent-presets'
 import {
   BookOpen,
-  ChevronDown,
   ClipboardList,
   CornerDownLeft,
   Paperclip,
@@ -2172,6 +2173,7 @@ function CodexToolbar({
 }) {
   const [openMenu, setOpenMenu] = useState<'model' | 'reasoning' | null>(null)
   const model = selectedModel(options, selection.model)
+  const choices = useMemo(() => modelChoices(options?.models ?? []), [options])
   const reasoningOptions = model?.supported_reasoning_efforts ?? []
   const fastTier = fastTierForModel(model)
   const planAvailable = Boolean(options?.collaboration_modes.some((mode) => mode.mode === 'plan'))
@@ -2202,7 +2204,7 @@ function CodexToolbar({
         open={openMenu === 'model'}
         onOpenChange={(open) => setOpenMenu(open ? 'model' : null)}
         disabled={disabled || !options?.models.length}
-        options={(options?.models ?? []).map((item) => ({ value: item.model, label: item.display_name }))}
+        options={choices}
         onSelect={(modelValue) => {
           onChange(reconcileCodexSelection({ ...selection, model: modelValue }, options))
         }}
@@ -2264,6 +2266,7 @@ function MobileCodexOptions({
   const [open, setOpen] = useState(false)
   const [openMenu, setOpenMenu] = useState<'model' | 'reasoning' | null>(null)
   const model = selectedModel(options, selection.model)
+  const choices = useMemo(() => modelChoices(options?.models ?? []), [options])
   const reasoningOptions = model?.supported_reasoning_efforts ?? []
   const fastTier = fastTierForModel(model)
   const hasActiveMode = selection.fast_mode && Boolean(fastTier)
@@ -2271,7 +2274,7 @@ function MobileCodexOptions({
     loading,
     error,
     options,
-    modelName: model?.display_name || selection.model,
+    modelName: choices.find((item) => item.value === model?.model)?.shortLabel || selection.model,
     reasoningEffort: selection.reasoning_effort || model?.default_reasoning_effort,
   })
 
@@ -2345,7 +2348,7 @@ function MobileCodexOptions({
                 open={openMenu === 'model'}
                 onOpenChange={(nextOpen) => setOpenMenu(nextOpen ? 'model' : null)}
                 disabled={disabled || !options?.models.length}
-                options={(options?.models ?? []).map((item) => ({ value: item.model, label: item.display_name }))}
+                options={choices}
                 onSelect={(modelValue) => {
                   onChange(reconcileCodexSelection({ ...selection, model: modelValue }, options))
                 }}
@@ -2429,6 +2432,7 @@ function OpenCodeToolbar({
 }) {
   const [openMenu, setOpenMenu] = useState<'model' | null>(null)
   const model = selectedOpenCodeModel(options, selection.model)
+  const choices = useMemo(() => modelChoices(options?.models ?? []), [options])
   const planAvailable = options?.collaboration_modes.some((mode) => mode.mode === 'plan') ?? false
 
   useEffect(() => {
@@ -2449,7 +2453,7 @@ function OpenCodeToolbar({
         open={openMenu === 'model'}
         onOpenChange={(open) => setOpenMenu(open ? 'model' : null)}
         disabled={disabled || !options?.models.length}
-        options={(options?.models ?? []).map((item) => ({ value: item.model, label: item.display_name }))}
+        options={choices}
         onSelect={(modelValue) => onChange(reconcileOpenCodeSelection({ ...selection, model: modelValue }, options))}
       />
       <span aria-hidden="true" className="text-muted-foreground/70">
@@ -2486,13 +2490,14 @@ function MobileOpenCodeOptions({
   const [open, setOpen] = useState(false)
   const [openMenu, setOpenMenu] = useState<'model' | null>(null)
   const model = selectedOpenCodeModel(options, selection.model)
+  const choices = useMemo(() => modelChoices(options?.models ?? []), [options])
   const hasActiveMode = false
   const summary =
     loading && !options
       ? 'Loading'
       : error && !options
         ? 'Unavailable'
-        : [model?.display_name || 'Model', selection.planning_mode ? 'Plan' : 'Build'].filter(Boolean).join(' / ')
+        : [choices.find((item) => item.value === model?.model)?.shortLabel || 'Model', selection.planning_mode ? 'Plan' : 'Build'].filter(Boolean).join(' / ')
 
   useEffect(() => {
     setOpen(false)
@@ -2559,7 +2564,7 @@ function MobileOpenCodeOptions({
               open={openMenu === 'model'}
               onOpenChange={(nextOpen) => setOpenMenu(nextOpen ? 'model' : null)}
               disabled={disabled || !options?.models.length}
-              options={(options?.models ?? []).map((item) => ({ value: item.model, label: item.display_name }))}
+              options={choices}
               onSelect={(modelValue) => onChange(reconcileOpenCodeSelection({ ...selection, model: modelValue }, options))}
               buttonClassName="w-full justify-between rounded-md border border-border/80 bg-surface-muted/40 px-2"
               valueClassName="max-w-[13rem]"
@@ -2593,6 +2598,7 @@ function PiToolbar({
 }) {
   const [openMenu, setOpenMenu] = useState<'model' | 'thinking' | null>(null)
   const model = selectedPiModel(options, selection.model)
+  const choices = useMemo(() => modelChoices(options?.models ?? []), [options])
   const thinkingOptions = thinkingOptionsForModel(model)
 
   useEffect(() => {
@@ -2613,7 +2619,7 @@ function PiToolbar({
         open={openMenu === 'model'}
         onOpenChange={(open) => setOpenMenu(open ? 'model' : null)}
         disabled={disabled || !options?.models.length}
-        options={(options?.models ?? []).map((item) => ({ value: item.model, label: item.display_name }))}
+        options={choices}
         onSelect={(modelValue) => onChange(reconcilePiSelection({ ...selection, model: modelValue }, options))}
       />
       <span aria-hidden="true" className="text-muted-foreground/70">
@@ -2653,6 +2659,7 @@ function MobilePiOptions({
   const [open, setOpen] = useState(false)
   const [openMenu, setOpenMenu] = useState<'model' | 'thinking' | null>(null)
   const model = selectedPiModel(options, selection.model)
+  const choices = useMemo(() => modelChoices(options?.models ?? []), [options])
   const thinkingOptions = thinkingOptionsForModel(model)
   const hasActiveMode = Boolean(selection.thinking_level)
   const summary =
@@ -2660,7 +2667,7 @@ function MobilePiOptions({
       ? 'Loading'
       : error && !options
         ? 'Unavailable'
-        : [model?.display_name || 'Model', selection.thinking_level || 'Default'].filter(Boolean).join(' / ')
+        : [choices.find((item) => item.value === model?.model)?.shortLabel || 'Model', selection.thinking_level || 'Default'].filter(Boolean).join(' / ')
 
   useEffect(() => {
     setOpen(false)
@@ -2727,7 +2734,7 @@ function MobilePiOptions({
               open={openMenu === 'model'}
               onOpenChange={(nextOpen) => setOpenMenu(nextOpen ? 'model' : null)}
               disabled={disabled || !options?.models.length}
-              options={(options?.models ?? []).map((item) => ({ value: item.model, label: item.display_name }))}
+              options={choices}
               onSelect={(modelValue) => onChange(reconcilePiSelection({ ...selection, model: modelValue }, options))}
               buttonClassName="w-full justify-between rounded-md border border-border/80 bg-surface-muted/40 px-2"
               valueClassName="max-w-[13rem]"
@@ -2919,81 +2926,6 @@ function MobileClaudeOptions({
 
 function claudeModelLabel(model: string) {
   return claudeModelOptions.find((option) => option.value === model)?.label ?? (model || 'Default')
-}
-
-function OptionMenu({
-  label,
-  value,
-  open,
-  onOpenChange,
-  options,
-  disabled,
-  onSelect,
-  buttonClassName,
-  valueClassName,
-  menuLayout = 'floating',
-}: {
-  label: string
-  value: string
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  options: { value: string; label: string; description?: string }[]
-  disabled: boolean
-  onSelect: (value: string) => void
-  buttonClassName?: string
-  valueClassName?: string
-  menuLayout?: 'floating' | 'inline'
-}) {
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        aria-label={label}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        disabled={disabled}
-        onClick={() => onOpenChange(!open)}
-        className={cn(
-          'inline-flex h-8 items-center gap-1 rounded-md px-1.5 text-sm font-semibold text-foreground/78 transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50',
-          buttonClassName,
-        )}
-      >
-        <span className={cn('max-w-40 truncate', valueClassName)}>{value}</span>
-        <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
-      </button>
-      {open ? (
-        <div
-          role="listbox"
-          aria-label={label}
-          className={cn(
-            'z-50 overflow-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-border/70',
-            menuLayout === 'inline'
-              ? 'mt-1 max-h-52 w-full'
-              : 'absolute bottom-full left-0 mb-2 max-h-72 min-w-48',
-          )}
-        >
-          {options.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              role="option"
-              aria-selected={option.label === value}
-              onClick={() => {
-                onSelect(option.value)
-                onOpenChange(false)
-              }}
-              className="flex w-full flex-col rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/70"
-            >
-              <span className="font-medium">{option.label}</span>
-              {option.description ? (
-                <span className="max-w-72 truncate text-xs text-muted-foreground">{option.description}</span>
-              ) : null}
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  )
 }
 
 function ToggleControl({
