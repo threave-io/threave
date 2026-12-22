@@ -21,7 +21,7 @@ function setup(overrides: Partial<ComponentProps<typeof PromptComposer>> = {}, t
   return { props, view }
 }
 
-test.each(['codex', 'claude'] as const)('%s Send now passes the run ID without settings, queueing, or cancelling', async (agentType) => {
+test.each(['codex', 'claude', 'opencode'] as const)('%s Send now passes the run ID without settings, queueing, or cancelling', async (agentType) => {
   const { props } = setup({ agentType })
   fireEvent.click(screen.getByRole('button', { name: 'Send now' }))
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledExactlyOnceWith('Change direction', undefined, [], false, [], undefined, 'run1'))

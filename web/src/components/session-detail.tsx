@@ -20,7 +20,7 @@ import { SessionTitle } from '@/components/session-title-editor'
 import { UserInputCard } from '@/components/user-input-card'
 import {
   activeRunActivity,
-  activeRunID,
+  steeringRunIDForEvents,
   activeStreamingResponse,
   activeThinking,
   activeToolActivity,
@@ -208,7 +208,7 @@ function SessionDetailContent({
         : null
   const latestTerminal = useMemo(() => latestTerminalEvent(statusEvents), [statusEvents])
   const queueEvents = useMemo(() => queuedMessageEvents(statusEvents), [statusEvents])
-  const steeringRunID = useMemo(() => activeRunID(statusEvents), [statusEvents])
+  const steeringRunID = useMemo(() => steeringRunIDForEvents(statusEvents), [statusEvents])
 
   useEffect(() => {
     let closed = false

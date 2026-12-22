@@ -33,7 +33,7 @@ synthetic sessions; physical iOS and a live model round-trip remain manual check
 
 ## Send now (generic steering)
 
-During a Codex or Claude message run, the composer also offers **Send now**, without needing
+During a Codex, Claude, or OpenCode message run, the composer also offers **Send now**, without needing
 an open question. Cmd/Ctrl+Enter sends to the active run; plain Enter and
 Cmd/Ctrl+Shift+Enter still queue the draft for a later run. Shift+Enter inserts a
 newline. Queue and Stop retain their existing behavior. Narrow layouts use an
@@ -55,6 +55,13 @@ Claude implements that same broker with UUID-correlated streaming input replays.
 It can take the correction at the next processing opportunity; it does not cancel
 the current tool or restart the provider. See [Claude input](claude-input.md#send-now)
 for acknowledgement, queued-result handling, and local validation details.
+
+OpenCode supports text and images when ACP advertises `_meta.steering.supported`.
+Threave sends `_session/steering` only during the active prompt and requires an
+`injected` response. This confirms provider acceptance. Near the end of a turn,
+[OpenCode may defer the input](https://github.com/anomalyco/opencode/issues/69527)
+until the next prompt. Older versions without steering reject Send now. Use
+Queue to submit a follow-up explicitly.
 
 The client saves the submission and its target run before clearing the draft.
 The server reserves the existing durable submission receipt, persists

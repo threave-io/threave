@@ -270,6 +270,8 @@ func (a *Agent) Run(ctx context.Context, input agents.AgentInput, emit agents.Em
 		emit:              emit,
 		normalizer:        newNormalizer(),
 		sessionID:         input.SessionID,
+		runID:             input.RunID,
+		steering:          input.Steering,
 		providerSessionID: strings.TrimSpace(input.ProviderSessionID),
 		attachments:       input.Attachments,
 		userInput:         input.UserInput,
@@ -316,6 +318,9 @@ type acpRun struct {
 	emit              agents.EmitFunc
 	normalizer        *normalizer
 	sessionID         string
+	runID             string
+	steering          agents.SteeringBroker
+	steers            chan steerRequest
 	providerSessionID string
 	attachments       []agents.Attachment
 	userInput         agents.UserInputBroker
@@ -394,6 +399,9 @@ func (r *acpRun) initialize(ctx context.Context) error {
 	if response.Error != nil {
 		return fmt.Errorf("opencode initialize failed: %s", response.Error.Message)
 	}
+	if mapAt(response.Result, "_meta", "steering")["supported"] != true {
+		r.steering = nil
+	}
 	return nil
 }
 
@@ -438,6 +446,7 @@ func (r *acpRun) setupSession(ctx context.Context, workdir string) error {
 		Payload: map[string]any{
 			"provider":            "opencode",
 			"provider_event_type": method,
+			"steering_supported":  r.steering != nil && r.runID != "",
 			"provider_session_id": sessionID,
 		},
 	})
@@ -533,7 +542,7 @@ func (r *acpRun) prompt(ctx context.Context, message string) error {
 		return err
 	}
 
-	response, err := r.awaitResponse(ctx, id)
+	response, err := r.awaitPrompt(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -591,12 +600,31 @@ func promptContent(message string, attachments []agents.Attachment) ([]map[strin
 }
 
 func (r *acpRun) awaitResponse(ctx context.Context, requestID string) (*rpcMessage, error) {
+	var pending *steerRequest
 	for {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-r.process.done:
 			return nil, r.processExitBeforeResponse(requestID)
+		case request := <-r.steers:
+			if err := request.ctx.Err(); err != nil {
+				request.result <- err
+				continue
+			}
+			if pending != nil && pending.ctx.Err() == nil {
+				request.result <- errors.New("opencode steering already pending")
+				continue
+			}
+			id, err := r.rpc.sendRequest("_session/steering", map[string]any{
+				"sessionId": r.getACPSession(), "prompt": request.prompt,
+			})
+			if err != nil {
+				request.result <- err
+				continue
+			}
+			request.id = id
+			pending = &request
 		case incoming, ok := <-r.incoming:
 			if !ok {
 				return nil, fmt.Errorf("opencode acp closed before response %s", requestID)
@@ -604,6 +632,11 @@ func (r *acpRun) awaitResponse(ctx context.Context, requestID string) (*rpcMessa
 			response, matched, err := r.handleIncoming(ctx, incoming, requestID)
 			if err != nil {
 				return nil, err
+			}
+			if pending != nil && response != nil && response.idKey() == pending.id {
+				pending.result <- steeringResult(response)
+				pending = nil
+				continue
 			}
 			if matched {
 				return response, nil

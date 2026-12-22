@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/threave-io/threave/internal/agents"
 )
@@ -329,6 +330,7 @@ func runFakeOpenCode() {
 		return result
 	}
 	modelSet := expectedModel == ""
+	steer := os.Getenv("TEST_ACP_STEER")
 	for scanner.Scan() {
 		var request map[string]any
 		if err := json.Unmarshal(scanner.Bytes(), &request); err != nil {
@@ -352,6 +354,7 @@ func runFakeOpenCode() {
 				"id":      id,
 				"result": map[string]any{
 					"protocolVersion": 1,
+					"_meta":           map[string]any{"steering": map[string]any{"supported": steer != ""}},
 					"agentCapabilities": map[string]any{
 						"loadSession": true,
 						"sessionCapabilities": map[string]any{
@@ -444,6 +447,31 @@ func runFakeOpenCode() {
 					},
 				},
 			})
+			if steer != "" {
+				if !scanner.Scan() {
+					os.Exit(21)
+				}
+				var correction map[string]any
+				if json.Unmarshal(scanner.Bytes(), &correction) != nil || correction["method"] != "_session/steering" || fakeOpenCodePromptText(correction) != "redirect" {
+					os.Exit(22)
+				}
+				params := correction["params"].(map[string]any)
+				blocks := params["prompt"].([]any)
+				if params["sessionId"] != sessionID || len(blocks) != 2 || blocks[1].(map[string]any)["data"] != "YQ==" {
+					os.Exit(23)
+				}
+				// Neither an unrelated acknowledgement nor the end of the prompt counts.
+				_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "id": 999, "result": map[string]any{"outcome": "injected"}})
+				if steer != "missing" {
+					reply := map[string]any{"jsonrpc": "2.0", "id": correction["id"]}
+					if steer == "error" {
+						reply["error"] = map[string]any{"code": -32602, "message": "rejected"}
+					} else {
+						reply["result"] = map[string]any{"outcome": steer}
+					}
+					_ = encoder.Encode(reply)
+				}
+			}
 			_ = encoder.Encode(map[string]any{
 				"jsonrpc": "2.0",
 				"id":      id,
@@ -511,6 +539,53 @@ func TestConfirmedWorkspaceMove(t *testing.T) {
 			events := n.normalize("session/update", json.RawMessage(tc.raw))
 			if len(events) != 1 || events[0].Event.Type != "tool.call.completed" || events[0].Event.WorkspacePath != tc.want {
 				t.Fatalf("expected workspace %q, got %+v", tc.want, events)
+			}
+		})
+	}
+}
+
+type testSteering struct {
+	registered, removed bool
+	result              chan error
+}
+
+func (b *testSteering) RegisterSteering(ctx context.Context, session, run string, send func(context.Context, agents.SteeringInput) error) (func(), error) {
+	if session != "sess_test" || run != "run_test" {
+		return nil, errors.New("wrong steering target")
+	}
+	b.registered = true
+	go func() {
+		b.result <- send(ctx, agents.SteeringInput{Message: "redirect", Attachments: []agents.Attachment{{Name: "a.png", DataURL: "data:image/png;base64,YQ=="}}})
+	}()
+	return func() { b.removed = true }, nil
+}
+
+func TestOpenCodeSteering(t *testing.T) {
+	t.Setenv("GORCHESTRA_FAKE_OPENCODE_ACP", "1")
+	for _, outcome := range []string{"injected", "queued", "error", "missing", ""} {
+		t.Run("outcome_"+outcome, func(t *testing.T) {
+			t.Setenv("TEST_ACP_STEER", outcome)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			broker := &testSteering{result: make(chan error, 1)}
+			recorder := newEventRecorder()
+			err := fakeOpenCodeAgent(t).Run(ctx, agents.AgentInput{SessionID: "sess_test", RunID: "run_test", ProviderSessionID: "ses_existing", Workdir: t.TempDir(), Message: "hello", Steering: broker}, recorder.emit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertAgentEventTypes(t, recorder.snapshot(), []string{"agent.run.started", "agent.message.delta", "agent.message.completed", "agent.run.completed"})
+			if broker.registered != (outcome != "") || broker.removed != broker.registered {
+				t.Fatalf("unexpected registration: %+v", broker)
+			}
+			if broker.registered {
+				select {
+				case err := <-broker.result:
+					if (err == nil) != (outcome == "injected") {
+						t.Fatalf("unexpected delivery result %v", err)
+					}
+				case <-ctx.Done():
+					t.Fatal("steering callback stuck")
+				}
 			}
 		})
 	}

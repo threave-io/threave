@@ -700,6 +700,15 @@ export function pendingUserInputRequest(events: AgentEvent[]) {
 
 // Run IDs are server-owned and appear on every run-linked agent event, so a
 // bounded tail still knows its target. Ignore late user-delivery acknowledgments.
+export function steeringRunIDForEvents(events: AgentEvent[]): string {
+  const id = activeRunID(events)
+  if (!id) return ''
+  // Truncated history may lack the start event. The server still checks the active broker.
+  const start = events.findLast((event) =>
+    event.type === 'agent.run.started' && payloadString(event.payload, ['run_id']) === id)
+  return isRecord(start?.payload) && start.payload.steering_supported === false ? '' : id
+}
+
 export function activeRunID(events: AgentEvent[]): string {
   for (const event of sortedUniqueEvents(events).reverse()) {
     if (event.type.startsWith('user.')) continue

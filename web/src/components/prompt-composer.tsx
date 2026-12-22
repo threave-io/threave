@@ -294,7 +294,7 @@ export function PromptComposer({
     return () => window.clearTimeout(timer)
   }, [telegramSent])
   const canSubmit = Boolean(goalCommand) || !submissionBlocked && !offline && (!disabled || (telegramCommand && sessionStatus === 'running')) && !submitting && !cancelling && !queueActionPending && (content.trim().length > 0 || hasAttachments || hasSelectedSkills)
-  const showSendNow = !goalCommand && !telegramCommand && (agentType === 'codex' || agentType === 'claude') && sessionStatus === 'running'
+  const showSendNow = !goalCommand && !telegramCommand && (agentType === 'codex' || agentType === 'claude' || agentType === 'opencode') && sessionStatus === 'running'
   const canSendNow = showSendNow && Boolean(steeringRunID) && !hasPendingUserInput && !submissionBlocked && !offline && !submitting && !cancelling && !queueActionPending && (content.trim().length > 0 || hasAttachments || hasSelectedSkills)
   const queueBlockedByAttachments = hasAttachments
   const canQueue =

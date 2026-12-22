@@ -1,4 +1,4 @@
-import { activeRunID, activeThinking, eventLabel } from '@/lib/events'
+import { steeringRunIDForEvents, activeRunID, activeThinking, eventLabel } from '@/lib/events'
 import { submitMessage, type AgentEvent } from '@/lib/api'
 
 const event = (seq: number, type: string, payload: unknown): AgentEvent => ({ id: String(seq), session_id: 's', seq, type, payload, role: 'assistant', status: 'started', created_at: '2026-09-09T12:00:00Z' })
@@ -24,4 +24,12 @@ test('steering request carries its immutable run and submission identities', asy
     expect(result.accepted_as).toBe('steered')
     expect(fetch).toHaveBeenCalledOnce()
   } finally { vi.unstubAllGlobals() }
+})
+
+test('steering respects the active ACP capability while output streams', () => {
+  const output = event(2, 'agent.message.delta', { run_id: 'r' })
+  const start = (supported: boolean) => event(1, 'agent.run.started', { run_id: 'r', steering_supported: supported })
+  expect(steeringRunIDForEvents([start(false), output])).toBe('')
+  expect(steeringRunIDForEvents([start(true), output])).toBe('r')
+  expect(steeringRunIDForEvents([output])).toBe('r')
 })
