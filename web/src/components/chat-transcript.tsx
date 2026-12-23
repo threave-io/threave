@@ -1402,7 +1402,7 @@ const MarkdownContent = memo(function MarkdownContent({
           const citationHref = typeof citedPath === 'string' && citationBaseURL
             ? `${citationBaseURL}?${new URLSearchParams({ path: citedPath })}`
             : ''
-          const filePath = markdownFilePathFromHref(href)
+          const filePath = markdownFilePathFromHref(href, typeof children === 'string' && children.startsWith('@'))
           const opensFileEditor = Boolean(!citationHref && filePath && onOpenFilePath)
 
           return (
@@ -1521,7 +1521,15 @@ function hasActiveSelectionWithin(element: HTMLElement | null) {
   return element.contains(selection.anchorNode) || element.contains(selection.focusNode)
 }
 
-function markdownFilePathFromHref(href: string | undefined) {
+function markdownFilePathFromHref(href: string | undefined, reference = false) {
+  if (reference && href?.startsWith('/') && !href.startsWith('//')) {
+    try {
+      const path = decodeURIComponent(href)
+      if (path.split('/').pop()) return path
+    } catch {
+      return ''
+    }
+  }
   let value = href?.trim() ?? ''
   if (!value || value.startsWith('#')) {
     return ''

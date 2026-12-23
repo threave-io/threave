@@ -105,9 +105,10 @@ type workspaceFileUploadResponse struct {
 }
 
 type workspaceSearchResponse struct {
-	Query   string                          `json:"query"`
-	Path    string                          `json:"path"`
-	Results []workspaceSearchResultResponse `json:"results"`
+	RootPath string                          `json:"root_path"`
+	Query    string                          `json:"query"`
+	Path     string                          `json:"path"`
+	Results  []workspaceSearchResultResponse `json:"results"`
 }
 
 type workspaceSearchResultResponse struct {
@@ -543,7 +544,7 @@ func (api API) sessionFileSearchHandler(w http.ResponseWriter, r *http.Request) 
 		writeWorkspacePathError(w, err)
 		return
 	}
-	results, err := searchWorkspace(r.Context(), workspacePath, startPath, query)
+	results, err := searchWorkspaceMode(r.Context(), workspacePath, startPath, query, r.URL.Query().Get("mode") == "paths")
 	if err != nil {
 		writeWorkspacePathError(w, err)
 		return
@@ -551,9 +552,10 @@ func (api API) sessionFileSearchHandler(w http.ResponseWriter, r *http.Request) 
 	applyGitStatusesToSearchResults(workspacePath, results)
 
 	writeJSON(w, http.StatusOK, workspaceSearchResponse{
-		Query:   query,
-		Path:    relativePath,
-		Results: results,
+		RootPath: workspacePath,
+		Query:    query,
+		Path:     relativePath,
+		Results:  results,
 	})
 }
 
@@ -1019,6 +1021,10 @@ func shouldServeWorkspaceRawAsText(mediaType string, data []byte) bool {
 }
 
 func searchWorkspace(ctx context.Context, rootPath string, startPath string, query string) ([]workspaceSearchResultResponse, error) {
+	return searchWorkspaceMode(ctx, rootPath, startPath, query, false)
+}
+
+func searchWorkspaceMode(ctx context.Context, rootPath, startPath, query string, pathsOnly bool) ([]workspaceSearchResultResponse, error) {
 	query = strings.ToLower(strings.TrimSpace(query))
 	if query == "" {
 		return nil, nil
@@ -1047,6 +1053,18 @@ func searchWorkspace(ctx context.Context, rootPath string, startPath string, que
 			return nil
 		}
 		nameMatches := strings.Contains(strings.ToLower(entry.Name()), query)
+		if pathsOnly {
+			if len(nameResults) >= maxSearchResults {
+				return fs.SkipAll
+			}
+			if !nameMatches {
+				rel, err := filepath.Rel(rootPath, fullPath)
+				if err != nil || !strings.Contains(strings.ToLower(filepath.ToSlash(rel)), query) {
+					return nil
+				}
+				nameMatches = true
+			}
+		}
 		if !nameMatches && len(contentResults) >= maxSearchResults {
 			return nil
 		}

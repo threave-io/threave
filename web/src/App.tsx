@@ -1,3 +1,4 @@
+import { FileDirectory } from '@/lib/file-references'
 import { useReadSync, useSessionReads, withServerReads } from '@/hooks/use-session-reads'
 import { Folder, Menu, MessageSquare, MoreHorizontal, Plus, RefreshCw, Settings, Square, Terminal, WifiOff, X } from 'lucide-react'
 import {
@@ -2033,11 +2034,13 @@ function App() {
   const isOverview = overviewSelected && selectedSessionID === null
   const isUserSkills = userSkillsSelected && selectedSessionID === null
   const isGlobalView = isOverview || isUserSkills
+  const fileDirectory = useRef({ sessionID: '', path: '' })
   const unavailableSessionRoute = !loadingSessions && isSessionLocation() && !selectedSession &&
     serverReachable
 
   return (
     <ClientDebugContext.Provider value={clientDebug}>
+    <FileDirectory.Provider value={fileDirectory}>
     <main className="app-shell">
       <div className="hidden min-h-0 shrink-0 lg:flex" style={paneWidthStyle(paneWidths.left)}>
         {list}
@@ -2485,6 +2488,7 @@ function App() {
       />
       {clientDebug ? <ClientDebugPanel readSnapshot={readDebugSnapshot} onClose={toggleClientDebug} /> : null}
     </main>
+    </FileDirectory.Provider>
     </ClientDebugContext.Provider>
   )
 }

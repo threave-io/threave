@@ -597,6 +597,7 @@ export type WorkspaceFileContent = {
 }
 
 export type WorkspaceSearchResponse = {
+  root_path: string
   query: string
   path: string
   results: WorkspaceSearchResult[]
@@ -1176,11 +1177,12 @@ export async function uploadSessionFiles(sessionID: string, files: File[], path 
   )
 }
 
-export async function searchSessionFiles(sessionID: string, query: string, path = '') {
+export async function searchSessionFiles(sessionID: string, query: string, path = '', options?: { pathsOnly: boolean; signal: AbortSignal }) {
   const params = new URLSearchParams({ q: query })
   if (path) params.set('path', path)
+  if (options?.pathsOnly) params.set('mode', 'paths')
   return requestJSON<WorkspaceSearchResponse>(
-    withQuery(`/api/sessions/${encodeURIComponent(sessionID)}/files/search`, params),
+    withQuery(`/api/sessions/${encodeURIComponent(sessionID)}/files/search`, params), { signal: options?.signal },
   )
 }
 

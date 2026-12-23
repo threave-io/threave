@@ -1,3 +1,4 @@
+import { FileDirectory } from '@/lib/file-references'
 import Editor from '@monaco-editor/react'
 import {
   Code2,
@@ -13,7 +14,7 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
+import { useContext, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type {
@@ -162,6 +163,11 @@ export function WorkspaceFileBrowser({
   const refreshing = loading || searching
   const isAtWorkspaceRoot = currentPath === ''
   const pathLabel = useMemo(() => basename(currentPath) || 'Workspace', [currentPath])
+
+  const fileDirectoryRef = useContext(FileDirectory)
+  useEffect(() => {
+    if (fileDirectoryRef) fileDirectoryRef.current = { sessionID, path: currentPath }
+  }, [fileDirectoryRef, sessionID, currentPath])
 
   function navigateToDirectory(path: string) {
     setCurrentPath(path)

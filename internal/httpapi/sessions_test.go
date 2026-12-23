@@ -276,6 +276,14 @@ func TestSessionFileAPIsListSearchAndReadWorkspaceFiles(t *testing.T) {
 		t.Fatalf("expected name search result, got %#v", searchResponse.Results[0])
 	}
 
+	for q, count := range map[string]int{"src/main": 1, "needle": 0} {
+		rec := get(handler, "/api/sessions/"+session.ID+"/files/search?mode=paths&q="+q)
+		var paths workspaceSearchResponse
+		decodeJSON(t, rec, &paths)
+		if paths.RootPath != workspace || len(paths.Results) != count {
+			t.Fatalf("paths search %s: %#v", q, paths)
+		}
+	}
 	contentSearchRec := get(handler, "/api/sessions/"+session.ID+"/files/search?q=needle")
 	if contentSearchRec.Code != http.StatusOK {
 		t.Fatalf("expected content search status %d, got %d with body %s", http.StatusOK, contentSearchRec.Code, contentSearchRec.Body.String())

@@ -1,3 +1,5 @@
+import { FileReferencePicker } from './file-reference-picker'
+import { displayDraft, fileLink, FileDirectory, type FileTag } from '@/lib/file-references'
 import { modelChoices } from '@/lib/model-label'
 import { OptionMenu } from '@/components/composer-option-menu'
 import { claudeModelOptions, claudeEffortOptions } from '@/lib/agent-presets'
@@ -21,6 +23,7 @@ import {
   type ChangeEvent,
   type CSSProperties,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -223,7 +226,10 @@ export function PromptComposer({
   )
   const [selectedSkills, setSelectedSkills] = useState<SkillReference[]>(() => loadSelectedSkills(sessionID))
   const { storageError: draftStorageError, markRestored: markDraftRestored } = useComposerDraftStorage(sessionID, { draft: content, selectedSkills })
-  const promptSelectionRef = useRef({ start: content.length, end: content.length })
+  const draft = useMemo(() => displayDraft(content), [content])
+  const directory = useContext(FileDirectory)
+  const [picker, setPicker] = useState<{ start: number; path: string } | null>(null)
+  const promptSelectionRef = useRef({ start: draft.text.length, end: draft.text.length })
   const [skills, setSkills] = useState<AgentSkill[]>([])
   const [skillErrors, setSkillErrors] = useState<AgentSkillError[]>([])
   const [skillsLoading, setSkillsLoading] = useState(false)
@@ -748,9 +754,9 @@ export function PromptComposer({
     if (!insertionNeedsFocusRef.current) return
     insertionNeedsFocusRef.current = false
     textareaRef.current?.focus({ preventScroll: true })
-    textareaRef.current?.setSelectionRange(content.length, content.length)
-    promptSelectionRef.current = { start: content.length, end: content.length }
-  }, [content])
+    textareaRef.current?.setSelectionRange(draft.text.length, draft.text.length)
+    promptSelectionRef.current = { start: draft.text.length, end: draft.text.length }
+  }, [draft])
 
   useEffect(() => {
     removedQueueIDsRef.current.clear()
@@ -943,6 +949,16 @@ export function PromptComposer({
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    const { selectionStart, selectionEnd } = event.currentTarget
+    if (event.key === 'Backspace' && selectionStart === selectionEnd) {
+      const tag = draft.tags.find((item) => item.end === selectionStart)
+      if (tag) {
+        event.preventDefault()
+        setContent(draft.edit(draft.text.slice(0, tag.start) + draft.text.slice(tag.end), tag.start))
+        restorePromptSelection(tag.start)
+        return
+      }
+    }
     if (skillTypeahead && suggestedSkills.length > 0) {
       if (event.key === 'ArrowDown') {
         event.preventDefault()
@@ -985,7 +1001,7 @@ export function PromptComposer({
     }
     if (event.shiftKey) {
       event.preventDefault()
-      insertTextareaNewline(event.currentTarget, setContent)
+      insertTextareaNewline(event.currentTarget, (value) => setContent(draft.edit(value, selectionStart + 1)))
       return
     }
     if (!telegramCommand && sessionStatus === 'running') {
@@ -1006,8 +1022,13 @@ export function PromptComposer({
     adoptedDraftRef.current = null
     const nextContent = event.target.value
     const caret = event.target.selectionStart ?? nextContent.length
-    publishComposerActivity(sessionID, Math.abs(nextContent.length - content.length))
-    setContent(nextContent)
+    publishComposerActivity(sessionID, Math.abs(nextContent.length - draft.text.length))
+    setContent(draft.edit(nextContent, caret))
+    if (sessionID && !offline && nextContent[caret - 1] === '@' &&
+        (caret === 1 || /[\s([{]/.test(nextContent[caret - 2])) &&
+        nextContent.slice(0, caret - 1) + nextContent.slice(caret) === draft.text) {
+      setPicker({ start: caret - 1, path: directory?.current.sessionID === sessionID ? directory.current.path : '' })
+    }
     promptSelectionRef.current = {
       start: caret,
       end: event.target.selectionEnd ?? caret,
@@ -1031,18 +1052,18 @@ export function PromptComposer({
     })
 
     if (fromTypeahead && skillTypeahead) {
-      const insertion = insertInlineSkillToken(content, skill.name, skillTypeahead.start, skillTypeahead.end)
-      setContent(insertion.content)
+      const insertion = insertInlineSkillToken(draft.text, skill.name, skillTypeahead.start, skillTypeahead.end)
+      setContent(draft.edit(insertion.content, insertion.caret))
       promptSelectionRef.current = { start: insertion.caret, end: insertion.caret }
       restorePromptSelection(insertion.caret)
     } else if (!contentHasSkillToken(content, skill.name)) {
       const insertion = insertInlineSkillToken(
-        content,
+        draft.text,
         skill.name,
         promptSelectionRef.current.start,
         promptSelectionRef.current.end,
       )
-      setContent(insertion.content)
+      setContent(draft.edit(insertion.content, insertion.caret))
       promptSelectionRef.current = { start: insertion.caret, end: insertion.caret }
       restorePromptSelection(insertion.caret)
     }
@@ -1376,6 +1397,22 @@ export function PromptComposer({
           dragActive && 'border-primary/70 bg-primary/5 ring-2 ring-primary/20',
         )}
       >
+        {picker && sessionID && !inputDisabled && (
+          <FileReferencePicker sessionID={sessionID} initialPath={picker.path}
+            onClose={() => {
+              setPicker(null)
+              restorePromptSelection(picker.start + 1)
+            }}
+            onPick={(path) => {
+              const before = draft.text.slice(0, picker.start)
+              const after = draft.text.slice(picker.start + 1)
+              const link = fileLink(path)
+              setContent(draft.edit(before + link + after, before.length + link.length))
+              setPicker(null)
+              restorePromptSelection(before.length + 1 + path.split('/').pop()!.length)
+            }}
+          />
+        )}
         {skillTypeahead ? (
           <SkillSuggestionList
             skills={suggestedSkills}
@@ -1398,9 +1435,10 @@ export function PromptComposer({
           </div>
         ) : null}
         <div className="relative">
-          {selectedSkills.length > 0 ? (
+          {selectedSkills.length > 0 || draft.tags.length > 0 ? (
             <InlineSkillHighlights
-              content={content}
+              tags={draft.tags}
+              content={draft.text}
               selected={selectedSkills}
               skills={skills}
               scrollTop={promptScrollTop}
@@ -1410,8 +1448,17 @@ export function PromptComposer({
             ref={textareaRef}
             aria-label="Prompt"
             placeholder={promptPlaceholder}
-            value={content}
+            value={draft.text}
             onChange={handleContentChange}
+            onMouseMove={(event) => {
+              const input = event.currentTarget
+              const chips = input.parentElement?.querySelectorAll<HTMLElement>('[data-file-path]')
+              const hovered = Array.from(chips ?? []).find((chip) =>
+                Array.from(chip.getClientRects()).some((rect) =>
+                  event.clientX >= rect.left && event.clientX <= rect.right &&
+                  event.clientY >= rect.top && event.clientY <= rect.bottom))
+              input.title = hovered?.dataset.filePath ?? ''
+            }}
             onSelect={(event) => {
               promptSelectionRef.current = {
                 start: event.currentTarget.selectionStart ?? content.length,
@@ -1987,6 +2034,7 @@ function SkillAccent({ skill }: { skill: AgentSkill }) {
 }
 
 function InlineSkillHighlights({
+  tags,
   content,
   selected,
   skills,
@@ -1996,8 +2044,16 @@ function InlineSkillHighlights({
   selected: SkillReference[]
   skills: AgentSkill[]
   scrollTop: number
+  tags: FileTag[]
 }) {
-  const segments = inlineSkillHighlightSegments(content, selected, skills)
+  const segments: { text: string; reference?: SkillReference; skill?: AgentSkill; path?: string }[] = []
+  let cursor = 0
+  for (const tag of tags) {
+    segments.push(...inlineSkillHighlightSegments(content.slice(cursor, tag.start), selected, skills))
+    segments.push({ text: content.slice(tag.start, tag.end), path: tag.path })
+    cursor = tag.end
+  }
+  segments.push(...inlineSkillHighlightSegments(content.slice(cursor), selected, skills))
   return (
     <div
       aria-hidden="true"
@@ -2009,6 +2065,12 @@ function InlineSkillHighlights({
         style={{ transform: `translateY(-${scrollTop}px)` }}
       >
         {segments.map((segment, index) => {
+          if (segment.path) return (
+            <span key={index} data-file-path={segment.path} data-testid="inline-file-chip"
+              className="-mx-0.5 rounded-md bg-primary/15 px-0.5 py-0.5 ring-1 ring-inset ring-primary/30">
+              {segment.text}
+            </span>
+          )
           if (!segment.reference) return <span key={index}>{segment.text}</span>
           const color = validSkillColor(segment.skill?.brand_color)
           return (

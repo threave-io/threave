@@ -2428,3 +2428,12 @@ test('shows elapsed compaction time in the live activity row', () => {
     vi.useRealTimers()
   }
 })
+
+test('opens explicit user file references with encoded characters and no extension', async () => {
+  const onOpenFilePath = vi.fn()
+  render(<ChatTranscript onOpenFilePath={onOpenFilePath} events={[
+    event(1, 'user.message.completed', 'user', 'completed', { text: 'Review [@my #file](/opt/project/my%20%23file)' }),
+  ]} />)
+  await userEvent.click(screen.getByRole('link', { name: '@my #file' }))
+  expect(onOpenFilePath).toHaveBeenCalledWith('/opt/project/my #file')
+})
