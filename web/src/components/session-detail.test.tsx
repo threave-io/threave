@@ -569,14 +569,14 @@ test('follow-ups remain editable while a run is active without submitting or ste
 })
 
 
-function goalFixture(status: 'saved' | 'active' | 'paused' | 'completed', revision: number, objective = 'Ship the update') {
+function goalFixture(status: 'saved' | 'active' | 'paused' | 'blocked' | 'completed', revision: number, objective = 'Ship the update') {
   return {
     session_id: baseSession.id, objective, status, revision, last_event_seq: revision,
     created_at: baseSession.created_at, updated_at: baseSession.updated_at,
   }
 }
 
-test('goal drafts survive Escape and save independently from starting work', async () => {
+test('goal drafts are discarded on Escape and primary actions minimize before Cancel clears the goal', async () => {
   const mutations: [string, string, unknown][] = []
   let goal: ReturnType<typeof goalFixture> | null = null
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
@@ -599,30 +599,28 @@ test('goal drafts survive Escape and save independently from starting work', asy
   fireEvent.change(editor, { target: { value: 'Ship the update' } })
   fireEvent.keyDown(editor, { key: 'Escape' })
   fireEvent.click(screen.getByRole('button', { name: 'Goal' }))
-  expect(screen.getByLabelText('Objective')).toHaveValue('Ship the update')
-  const save = screen.getByRole('button', { name: 'Save' })
-  await waitFor(() => expect(save).toBeEnabled())
-  fireEvent.click(save)
-  await screen.findByText('Saved')
-  expect(mutations).toEqual([['PUT', '/api/sessions/sess_1/goal', { objective: 'Ship the update', revision: 0 }]])
-  for (const [label, state] of [['Start goal', 'Active'], ['Pause', 'Paused'], ['Resume', 'Active']]) {
-    const button = await screen.findByRole('button', { name: label })
+  expect(screen.getByLabelText('Objective')).toHaveValue('')
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
+  expect(mutations).toEqual([])
+  fireEvent.change(screen.getByLabelText('Objective'), { target: { value: 'Ship the update' } })
+  for (const [label, state] of [['Start', 'Active'], ['Pause', 'Paused'], ['Resume', 'Active']]) {
+    const button = screen.getByRole('button', { name: label })
     await waitFor(() => expect(button).toBeEnabled())
+    expect(button.nextElementSibling).toHaveTextContent('Cancel')
     fireEvent.click(button)
     await screen.findByText(state)
-    if (label === 'Start goal') {
-      const summary = screen.getByRole('button', { name: /Goal\s*Active/ })
-      expect(summary).toHaveAttribute('aria-expanded', 'false')
-      expect(summary).toHaveFocus()
-      fireEvent.click(summary)
-    }
+    const summary = screen.getByRole('button', { name: /Goal.*Ship the update/ })
+    expect(summary).toHaveAttribute('aria-expanded', 'false')
+    expect(summary).toHaveFocus()
+    fireEvent.click(summary)
   }
-  const clear = screen.getByRole('button', { name: 'Clear' })
-  await waitFor(() => expect(clear).toBeEnabled())
-  fireEvent.click(clear)
-  fireEvent.click(screen.getByRole('button', { name: 'Clear goal' }))
+  const cancel = screen.getByRole('button', { name: 'Cancel' })
+  await waitFor(() => expect(cancel).toBeEnabled())
+  fireEvent.click(cancel)
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Session goal' })).not.toBeInTheDocument())
-  expect(mutations.slice(1)).toEqual([
+  expect(mutations).toEqual([
+    ['PUT', '/api/sessions/sess_1/goal', { objective: 'Ship the update', revision: 0 }],
     ['POST', '/api/sessions/sess_1/goal/start', { revision: 4 }],
     ['POST', '/api/sessions/sess_1/goal/pause', { revision: 5 }],
     ['POST', '/api/sessions/sess_1/goal/resume', { revision: 6 }],
@@ -641,7 +639,7 @@ test('starting a new goal minimizes the editor and keeps the objective visible',
   renderDetail()
   fireEvent.click(screen.getByRole('button', { name: 'Goal' }))
   fireEvent.change(screen.getByLabelText('Objective'), { target: { value: 'Ship the update' } })
-  const start = screen.getByRole('button', { name: 'Start goal' })
+  const start = screen.getByRole('button', { name: 'Start' })
   await waitFor(() => expect(start).toBeEnabled())
   fireEvent.click(start)
   const summary = await screen.findByRole('button', { name: /Goal\s*Active\s*Ship the update/ })
@@ -665,12 +663,81 @@ test('SSE refreshes goals, offline edits stay local, and historical message pins
   goal = goalFixture('completed', 5)
   rerenderDetail(view.rerender, { events, liveEvents: [event(5, 'session.goal.completed', {})] })
   await screen.findByText('Completed')
-  rerenderDetail(view.rerender, { events, offline: true })
   fireEvent.click(screen.getByRole('button', { name: 'Goal' }))
-  expect(screen.getByRole('button', { name: 'Reopen' })).toBeDisabled()
+  const done = screen.getByRole('button', { name: 'Done' })
+  expect(done.querySelector('svg')).toBeInTheDocument()
+  expect(done.nextElementSibling).toHaveTextContent('Cancel')
+  rerenderDetail(view.rerender, { events, offline: true })
+  expect(done).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
   expect(screen.getByLabelText('Objective')).toBeEnabled()
-  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
+})
+
+test('Done clears a completed goal immediately and returns focus to the composer', async () => {
+  let goal: ReturnType<typeof goalFixture> | null = goalFixture('completed', 5)
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    if (!url.includes('/goal')) return Response.json({ messages: [] })
+    if (init?.method === 'DELETE') goal = null
+    return Response.json({ goal })
+  })
+  vi.stubGlobal('fetch', fetch)
+  renderDetail()
+  await screen.findByText('Completed')
+  const toggle = screen.getByRole('button', { name: 'Goal' })
+  fireEvent.click(toggle)
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Session goal' })).toBeNull())
+  expect(fetch).toHaveBeenCalledWith('/api/sessions/sess_1/goal?revision=5', expect.objectContaining({ method: 'DELETE' }))
+  expect(toggle).toHaveFocus()
+})
+
+test('a blocked goal resumes and minimizes', async () => {
+  let goal = goalFixture('blocked', 3)
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/goal/resume')) goal = goalFixture('active', 4)
+    return Response.json(url.includes('/goal') ? { goal } : { messages: [] })
+  }))
+  renderDetail()
+  await screen.findByText('Blocked')
+  fireEvent.click(screen.getByRole('button', { name: 'Goal' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+  await screen.findByText('Active')
+  expect(screen.getByRole('button', { name: /Goal.*Ship the update/ })).toHaveAttribute('aria-expanded', 'false')
+})
+
+test('Goal moves prompt text into the objective and preserves edits when adding more', async () => {
+  const onSubmitPrompt = vi.fn()
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ messages: [], goal: null })))
+  await act(async () => { renderDetail({ onSubmitPrompt }) })
+  const prompt = screen.getByLabelText('Prompt')
+  const goal = screen.getByRole('button', { name: 'Goal' })
+  fireEvent.change(prompt, { target: { value: 'Ship the update\nCheck mobile' } })
+  fireEvent.click(goal)
+  const objective = screen.getByLabelText('Objective')
+  expect(objective).toHaveFocus()
+  expect(objective).toHaveValue('Ship the update\nCheck mobile')
+  expect(prompt).toHaveValue('')
+  fireEvent.change(prompt, { target: { value: 'Run tests' } })
+  fireEvent.click(goal)
+  expect(objective).toHaveValue('Ship the update\nCheck mobile\n\nRun tests')
+  expect(prompt).toHaveValue('')
+  expect(onSubmitPrompt).not.toHaveBeenCalled()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
+})
+
+test('Goal toggles an existing goal without taking the prompt draft', async () => {
+  const goal = goalFixture('paused', 3)
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ messages: [], goal })))
+  renderDetail()
+  await screen.findByText('Paused')
+  const prompt = screen.getByLabelText('Prompt')
+  fireEvent.change(prompt, { target: { value: 'Keep this message' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Goal' }))
+  expect(screen.getByRole('button', { name: 'Resume' })).toBeVisible()
+  expect(screen.queryByLabelText('Objective')).toBeNull()
+  expect(prompt).toHaveValue('Keep this message')
 })
 
 test('the slash shortcut and completed plan action open the editor without sending a prompt', async () => {
@@ -716,7 +783,7 @@ test('plan conversion persists Build mode before starting and preserves the save
     event(1, 'agent.plan.completed', { item_id: 'plan_1', text: 'Implement and verify' }),
   ] })
   fireEvent.click(screen.getByRole('button', { name: 'Implement as goal' }))
-  const start = screen.getByRole('button', { name: 'Start goal' })
+  const start = screen.getByRole('button', { name: 'Start' })
   await waitFor(() => expect(start).toBeEnabled())
   fireEvent.click(start)
   expect(await screen.findByRole('alert')).toHaveTextContent('Run slot unavailable')
@@ -737,7 +804,7 @@ test('completion arriving during Start refreshes the panel after the mutation se
   const view = renderDetail()
   await screen.findByText('Saved')
   fireEvent.click(screen.getByRole('button', { name: 'Goal' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Start goal' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/sessions/sess_1/goal/start', expect.anything()))
   goal = goalFixture('completed', 6)
   rerenderDetail(view.rerender, { liveEvents: [event(6, 'session.goal.completed', {})] })

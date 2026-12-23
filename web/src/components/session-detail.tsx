@@ -608,6 +608,7 @@ function SessionDetailContent({
             offline={offline}
             submissionBlocked={!pendingLoaded || pendingSubmissions.length > 0}
             goalControl={session.archived_at ? undefined : {
+              canCreate: goalControl.canCreate,
               active: goalControl.expanded || goalControl.goal?.status === 'active',
               expanded: goalControl.expanded,
               panelID: goalControl.id,

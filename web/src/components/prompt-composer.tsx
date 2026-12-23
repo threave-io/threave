@@ -124,12 +124,13 @@ type Props = {
   offline?: boolean
   submissionBlocked?: boolean
   goalControl?: {
+    canCreate: boolean
     active: boolean
     expanded: boolean
     panelID: string
     toggleRef: RefObject<HTMLButtonElement | null>
     onToggle: () => void
-    onShortcut: (objective?: string) => void
+    onShortcut: (objective?: string) => boolean
     prepareRunRef: RefObject<((fromPlan: boolean) => Promise<void>) | null>
   }
   prepareBeforeClear?: boolean
@@ -883,10 +884,20 @@ export function PromptComposer({
     }, 0)
   }
 
+  function movePromptToGoal() {
+    if (!goalControl || submitting || queueActionPending) return
+    const objective = goalCommand ? goalCommand[1]?.trim() : content
+    if (!goalControl.onShortcut(objective)) return
+    historyRef.current = null
+    setContent('')
+    setSelectedSkills([])
+    setSkillTypeahead(null)
+    setPicker(null)
+  }
+
   async function submitPrompt(forceRestoreFocus = false, steer = false) {
     if (goalCommand && goalControl) {
-      goalControl.onShortcut(goalCommand[1]?.trim())
-      setContent('')
+      movePromptToGoal()
       return
     }
     if (submitActionRef.current || (steer ? !canSendNow : !canSubmit)) {
@@ -1684,7 +1695,7 @@ export function PromptComposer({
               aria-pressed={goalControl.active}
               aria-expanded={goalControl.expanded}
               aria-controls={goalControl.expanded ? goalControl.panelID : undefined}
-              onClick={goalControl.onToggle}
+              onClick={goalControl.canCreate && content.trim() ? movePromptToGoal : goalControl.onToggle}
               className={cn(
                 'composer-goal inline-flex h-8 items-center gap-1.5 rounded-full px-2 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-emerald-600 pointer-coarse:h-10',
                 goalControl.active

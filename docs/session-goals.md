@@ -46,15 +46,22 @@ when the session stream emits `session.goal.created`, `session.goal.updated`,
 
 ## Composer and execution
 
-Select **Goal** next to **Plan**, or type `/goal` followed by an optional
-objective. **Save** keeps the objective without starting work. **Start goal**
-uses the current session options. Saving a changed objective during a run
-stops that goal run. Start the revised goal explicitly when ready.
+When no goal is set, select **Goal** to move message text into the objective
+editor. Additional text is appended to an open draft. With an existing goal,
+the button toggles the panel and leaves the message untouched. You can also type `/goal` followed by an optional
+objective. **Start** launches the objective with the current session options.
+Closing the editor discards unsubmitted changes. If the server accepts the
+objective but cannot start a run, the saved goal remains available to start.
+
+**Pause** stops the active goal run. **Resume** continues a paused or blocked
+goal. Start, Pause and Resume minimize the panel. **Cancel** clears the goal
+and hides the panel, stopping its run if active. **Done** clears a completed
+goal and hides the panel. Both leave the transcript and event history intact.
 
 With Plan enabled, the agent prepares a plan and the goal pauses for review.
 Turn off Plan before resuming to implement the original objective. **Implement
 as goal** on a completed plan opens an editable objective based on the plan.
-Saving or starting that conversion switches Plan off.
+Starting that conversion switches Plan off.
 
 Each start or resume can run up to five provider turns under one Threave run.
 A continuation requires new reported progress. Repeated progress, missing
