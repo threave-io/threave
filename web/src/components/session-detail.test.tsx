@@ -610,6 +610,12 @@ test('goal drafts survive Escape and save independently from starting work', asy
     await waitFor(() => expect(button).toBeEnabled())
     fireEvent.click(button)
     await screen.findByText(state)
+    if (label === 'Start goal') {
+      const summary = screen.getByRole('button', { name: /Goal\s*Active/ })
+      expect(summary).toHaveAttribute('aria-expanded', 'false')
+      expect(summary).toHaveFocus()
+      fireEvent.click(summary)
+    }
   }
   const clear = screen.getByRole('button', { name: 'Clear' })
   await waitFor(() => expect(clear).toBeEnabled())
@@ -622,6 +628,26 @@ test('goal drafts survive Escape and save independently from starting work', asy
     ['POST', '/api/sessions/sess_1/goal/resume', { revision: 6 }],
     ['DELETE', '/api/sessions/sess_1/goal?revision=7', null],
   ])
+})
+
+test('starting a new goal minimizes the editor and keeps the objective visible', async () => {
+  let goal: ReturnType<typeof goalFixture> | null = null
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (!url.includes('/goal')) return Response.json({ messages: [] })
+    if (init?.method === 'PUT') goal = goalFixture('saved', 1, 'Ship the update')
+    if (url.endsWith('/start')) goal = goalFixture('active', 2, 'Ship the update')
+    return Response.json({ goal })
+  }))
+  renderDetail()
+  fireEvent.click(screen.getByRole('button', { name: 'Goal' }))
+  fireEvent.change(screen.getByLabelText('Objective'), { target: { value: 'Ship the update' } })
+  const start = screen.getByRole('button', { name: 'Start goal' })
+  await waitFor(() => expect(start).toBeEnabled())
+  fireEvent.click(start)
+  const summary = await screen.findByRole('button', { name: /Goal\s*Active\s*Ship the update/ })
+  expect(summary).toHaveAttribute('aria-expanded', 'false')
+  expect(summary).toHaveFocus()
+  expect(screen.queryByLabelText('Objective')).toBeNull()
 })
 
 test('SSE refreshes goals, offline edits stay local, and historical message pins are hidden', async () => {

@@ -39,6 +39,25 @@ test('unsaved file edits survive offline transitions and remount', () => {
   expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
 })
 
+test('renders a linked README screenshot and opens the linked workspace file', () => {
+  const alt = 'OpenDAC emulator showing Midnight Train on Now Playing with WAV bitrate, playback bars, and progress'
+  renderFile(`[![${alt}](docs/simulator/emulator.png)](sim/README.md)`)
+
+  const image = screen.getByRole('img', { name: alt })
+  expect(image).toHaveAttribute('src', '/api/sessions/session-1/files/raw?path=docs%2Fsimulator%2Femulator.png')
+  expect(image.closest('a')).toHaveAttribute('href', '/sessions/session-1/files/sim%2FREADME.md')
+})
+
+test('resolves nested Markdown images and preserves remote URLs', () => {
+  renderWorkspaceFile({
+    ...markdownFile('![Local](../images/my%20file.png?v=2) ![Remote](https://example.com/img.png) ![Outside](../../../outside.png)'),
+    path: 'docs/sim/README.md',
+  })
+  expect(screen.getByAltText('Local')).toHaveAttribute('src', '/api/sessions/session-1/files/raw?path=docs%2Fimages%2Fmy+file.png')
+  expect(screen.getByAltText('Remote')).toHaveAttribute('src', 'https://example.com/img.png')
+  expect(screen.getByAltText('Outside')).not.toHaveAttribute('src')
+})
+
 test('renders Mermaid fences as diagrams with strict security', async () => {
   renderFile('# Architecture\n\n```mermaid\nflowchart LR\n  api --> db\n```\n\n```ts\nconst value = 1\n```')
 
@@ -103,6 +122,30 @@ test('keeps invalid Mermaid source readable', async () => {
   expect(alert).toHaveTextContent('Unable to render Mermaid diagram: Parse error on line 2')
   expect(alert.nextElementSibling).toHaveTextContent(/graph TD\s+a --/)
   expect(screen.getByRole('heading', { name: 'Broken diagram' })).toBeInTheDocument()
+})
+
+test.each(['page.html', 'page.HTM'])('previews %s in a sandbox and reflects unsaved edits', (name) => {
+  const content = '<h1>Original</h1><script>alert(1)</script>'
+  renderWorkspaceFile({ ...markdownFile(content), name, path: name, media_type: 'text/html' })
+
+  const frame = screen.getByTitle(`Preview ${name}`)
+  expect(frame).toHaveAttribute('sandbox', '')
+  expect(frame.getAttribute('srcdoc')).toContain("default-src 'none'")
+  expect(frame.getAttribute('srcdoc')).toContain(content)
+  expect(screen.queryByText('Original')).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  const editor = screen.getByLabelText('File editor')
+  expect(editor).toHaveValue(content)
+  fireEvent.change(editor, { target: { value: '<p>Draft</p>' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  expect(screen.getByTitle(`Preview ${name}`).getAttribute('srcdoc')).toContain('<p>Draft</p>')
+})
+
+test('shows truncated HTML as read-only source', () => {
+  renderWorkspaceFile({ ...markdownFile('<p>Partial'), name: 'page.html', path: 'page.html', truncated: true })
+  expect(screen.getByText('<p>Partial')).toBeInTheDocument()
+  expect(screen.queryByTitle('Preview page.html')).toBeNull()
 })
 
 test('previews images and exposes open and download actions', () => {

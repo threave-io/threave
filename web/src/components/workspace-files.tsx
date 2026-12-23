@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type {
   Session,
@@ -34,6 +34,7 @@ import {
   uploadSessionFiles,
 } from '@/lib/api'
 import { Button } from '@/components/ui/button'
+import { sessionPath } from '@/lib/routes'
 import { cn } from '@/lib/utils'
 import { readFileDraft, writeFileDraft } from '@/lib/file-drafts'
 
@@ -461,12 +462,14 @@ export function WorkspaceFileContentView({
   const mediaPreviewable = previewKind !== 'none'
   const markdown = !mediaPreviewable && file.encoding !== 'binary' && isMarkdownFile(file)
   const editable = !mediaPreviewable && file.encoding === 'utf-8' && !file.truncated
+  const html = editable && editorLanguageForFile(file) === 'html'
+  const previewable = markdown || html
   const textPreviewTruncated = file.encoding !== 'binary' && file.truncated
   const displayPath = file.path || file.name
   const previewURL = sessionID ? sessionFileRawURL(sessionID, file.path) : ''
   const rawURL = sessionID ? sessionFileRawURL(sessionID, file.path, { raw: true }) : ''
   const downloadURL = sessionID ? sessionFileRawURL(sessionID, file.path, { download: true }) : ''
-  const [mode, setMode] = useState<FileViewMode>(markdown && focusedLine <= 0 ? 'preview' : 'edit')
+  const [mode, setMode] = useState<FileViewMode>(previewable && focusedLine <= 0 ? 'preview' : 'edit')
   const [draft, setDraft] = useState(() => readFileDraft(sessionID, file.path)?.draft ?? file.content)
   const [baseContent, setBaseContent] = useState(() => readFileDraft(sessionID, file.path)?.base.content ?? file.content)
   const [saveState, setSaveState] = useState<FileSaveState>('clean')
@@ -495,7 +498,7 @@ export function WorkspaceFileContentView({
 
   useEffect(() => {
     clearSaveResetTimer()
-    setMode(markdown && focusedLine <= 0 ? 'preview' : 'edit')
+    setMode(previewable && focusedLine <= 0 ? 'preview' : 'edit')
     const saved = readFileDraft(sessionID, file.path)
     setDraft(saved?.draft ?? file.content)
     setBaseContent(saved?.base.content ?? file.content)
@@ -511,7 +514,7 @@ export function WorkspaceFileContentView({
     file.name,
     file.preview_kind,
     focusedLine,
-    markdown,
+    previewable,
     sessionID,
   ])
 
@@ -600,7 +603,7 @@ export function WorkspaceFileContentView({
               </a>
             </Button>
           ) : null}
-          {markdown && editable ? (
+          {previewable && editable ? (
             <div className="flex items-center rounded-md border border-border/70 bg-background/60 p-0.5">
               <Button
                 type="button"
@@ -677,19 +680,16 @@ export function WorkspaceFileContentView({
           <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
             No inline preview is available for this file type.
           </div>
-        ) : markdown ? (
-          mode === 'preview' ? (
-            <MarkdownFilePreview content={draft} resolvedTheme={resolvedTheme} />
-          ) : (
-            <WorkspaceFileEditor
-              key={`${file.path}:${focusedLine}`}
-              file={file}
-              value={draft}
-              resolvedTheme={resolvedTheme}
-              onChange={handleDraftChange}
-              focusedLine={focusedLine}
-            />
-          )
+        ) : html && mode === 'preview' ? (
+          <iframe
+            className="block h-full w-full rounded-md border-0 bg-white"
+            title={`Preview ${displayPath}`}
+            sandbox=""
+            referrerPolicy="no-referrer"
+            srcDoc={htmlPreviewDocument(draft)}
+          />
+        ) : markdown && mode === 'preview' ? (
+          <MarkdownFilePreview sessionID={sessionID} filePath={displayPath} content={draft} resolvedTheme={resolvedTheme} />
         ) : editable ? (
           <WorkspaceFileEditor
             key={`${file.path}:${focusedLine}`}
@@ -925,16 +925,60 @@ function WorkspaceFileEditor({
   )
 }
 
-function MarkdownFilePreview({ content, resolvedTheme }: { content: string; resolvedTheme: 'light' | 'dark' }) {
+function htmlPreviewDocument(content: string) {
+  // A sandbox alone still lets relative assets request URLs from the app.
+  const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'"
+  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}">${content}`
+}
+
+function markdownFileURL(url: string, key: string, sessionID: string, filePath: string) {
+  if (!sessionID || !url || /^(?:[a-z][a-z0-9+.-]*:|\/\/|[?#])/i.test(url)) {
+    return defaultUrlTransform(url)
+  }
+
+  // Resolve Markdown references against the document, independent of the browser route.
+  const parts = url.startsWith('/') ? [] : filePath.split('/').slice(0, -1)
+  const [path] = url.split(/[?#]/, 1)
+  try {
+    for (const segment of decodeURIComponent(path).split('/')) {
+      if (!segment || segment === '.') continue
+      if (segment === '..') {
+        if (!parts.length) return undefined
+        parts.pop()
+      } else {
+        parts.push(segment)
+      }
+    }
+  } catch {
+    return undefined
+  }
+
+  const target = parts.join('/')
+  if (!target) return undefined
+  const hash = url.includes('#') ? url.slice(url.indexOf('#')) : ''
+  if (key === 'src') return sessionFileRawURL(sessionID, target) + hash
+  return sessionPath(sessionID, 'files', target) + url.slice(path.length)
+}
+
+function MarkdownFilePreview({ content, resolvedTheme, sessionID, filePath }: {
+  content: string
+  resolvedTheme: 'light' | 'dark'
+  sessionID: string
+  filePath: string
+}) {
   return (
     <article className="mx-auto min-h-full max-w-3xl rounded-md bg-background/72 px-6 py-5 text-sm leading-7 text-foreground shadow-sm ring-1 ring-border/60">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        urlTransform={(url, key) => markdownFileURL(url, key, sessionID, filePath)}
         components={{
           h1: ({ children }) => <h1 className="mb-4 mt-0 text-2xl font-semibold leading-tight">{children}</h1>,
           h2: ({ children }) => <h2 className="mb-3 mt-7 text-xl font-semibold leading-tight">{children}</h2>,
           h3: ({ children }) => <h3 className="mb-2 mt-6 text-base font-semibold leading-tight">{children}</h3>,
           p: ({ children }) => <p className="my-3 first:mt-0 last:mb-0">{children}</p>,
+          img: ({ src, alt, title }) => (
+            <img src={src} alt={alt ?? ''} title={title} className="inline-block h-auto max-w-full" />
+          ),
           a: ({ children, href }) => (
             <a href={href} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">
               {children}

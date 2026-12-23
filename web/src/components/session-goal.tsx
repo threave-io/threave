@@ -1,4 +1,4 @@
-import { ChevronDown, Target } from 'lucide-react'
+import { ChevronDown, Play, Save, Target } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -153,13 +153,17 @@ export function useSessionGoal({
         }
         writeDraft(null)
         setEditing(false)
-        summary.current?.focus()
       }
       if (next && (action === 'start' || action === 'pause' || action === 'resume')) {
         if (action !== 'pause') await prepareRun(false)
         next = await transitionSessionGoal(sessionID, action, next.revision)
       }
       setGoal(next)
+      if (action === 'start' || action === 'save-start') {
+        setExpanded(false)
+        setConfirmClear(false)
+      }
+      if (saving || action === 'start') summary.current?.focus()
     } catch (error) {
       setActionError(errorMessage(error))
     } finally {
@@ -185,7 +189,7 @@ export function SessionGoalPanel({ control }: { control: ReturnType<typeof useSe
       id={id}
       aria-label="Session goal"
       aria-busy={busy}
-      className="mx-2 shrink-0 overflow-hidden rounded-lg border border-emerald-600/35 bg-surface shadow-sm sm:mx-3 dark:border-emerald-400/35"
+      className="mx-3 shrink-0 overflow-hidden rounded-xl border border-emerald-600/35 bg-surface shadow-sm dark:border-emerald-400/35"
     >
       <button
         ref={control.summary}
@@ -228,9 +232,15 @@ export function SessionGoalPanel({ control }: { control: ReturnType<typeof useSe
               <p className="line-clamp-2 text-xs text-muted-foreground" title={goal.objective}>Saved objective · {goal.objective}</p>
             ) : null}
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" size="sm" variant="outline" disabled={disabled || !control.objective.trim()}>Save</Button>
-              <Button type="button" size="sm" variant="outline" disabled={disabled || running || goal?.status === 'active' || !control.objective.trim()} onClick={() => void control.act('save-start')}>Start goal</Button>
+              <Button type="submit" size="sm" variant="outline" disabled={disabled || !control.objective.trim()}>
+                <Save aria-hidden="true" />
+                Save
+              </Button>
               <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={control.closeEditor}>Cancel</Button>
+              <Button type="button" size="sm" className="ml-auto" disabled={disabled || running || goal?.status === 'active' || !control.objective.trim()} onClick={() => void control.act('save-start')}>
+                <Play aria-hidden="true" />
+                Start goal
+              </Button>
             </div>
           </form>
         ) : goal ? (
@@ -241,17 +251,18 @@ export function SessionGoalPanel({ control }: { control: ReturnType<typeof useSe
               <Button size="sm" variant="outline" disabled={busy} onClick={() => control.openEditor()}>Edit</Button>
               {goal.status === 'active' ? <Button size="sm" variant="outline" disabled={disabled} onClick={() => void control.act('pause')}>Pause</Button> : null}
               {goal.status === 'paused' || goal.status === 'blocked' ? <Button size="sm" variant="outline" disabled={disabled || running} onClick={() => void control.act('resume')}>Resume</Button> : null}
-              {goal.status === 'saved' || goal.status === 'completed' ? (
-                <Button size="sm" variant="outline" disabled={disabled || running} onClick={() => void control.act('start')}>
-                  {goal.status === 'completed' ? 'Reopen' : 'Start goal'}
-                </Button>
-              ) : null}
               {control.confirmClear ? (
                 <>
                   <Button size="sm" variant="destructive" disabled={disabled} onClick={() => void control.act('clear')}>Clear goal</Button>
                   <Button size="sm" variant="ghost" disabled={busy} onClick={() => control.setConfirmClear(false)}>Cancel</Button>
                 </>
               ) : <Button size="sm" variant="ghost" disabled={disabled} onClick={() => control.setConfirmClear(true)}>Clear</Button>}
+              {goal.status === 'saved' || goal.status === 'completed' ? (
+                <Button size="sm" className="ml-auto" disabled={disabled || running} onClick={() => void control.act('start')}>
+                  <Play aria-hidden="true" />
+                  {goal.status === 'completed' ? 'Reopen' : 'Start goal'}
+                </Button>
+              ) : null}
             </div>
           </>
         ) : null}
