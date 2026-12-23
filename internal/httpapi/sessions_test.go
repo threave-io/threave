@@ -1981,6 +1981,64 @@ func TestArchiveSessionSetsArchivedAtAndHidesFromList(t *testing.T) {
 	}
 }
 
+func TestArchiveSessionTree(t *testing.T) {
+	ctx := context.Background()
+	db, _, _, handler := newIntegrationAPI(t, ctx, fake.New())
+	root := createIntegrationSession(t, ctx, db)
+	other := createIntegrationSession(t, ctx, db)
+	spawn := func(parent store.Session) store.Session {
+		t.Helper()
+		child, err := db.CreateSession(ctx, store.CreateSessionParams{
+			AgentType: "fake", ParentSessionID: parent.ID, MaxLineageDepth: 6,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return child
+	}
+	child := spawn(root)
+	grandchild := spawn(child)
+	sibling := spawn(root)
+	path := "/api/sessions/" + root.ID + "/archive"
+	check := func(session store.Session, archived bool) {
+		t.Helper()
+		got, err := db.GetSession(ctx, session.ID)
+		if err != nil || (got.ArchivedAt != nil) != archived {
+			t.Fatalf("session %s expected archived=%t, got %v, err=%v", session.ID, archived, got.ArchivedAt, err)
+		}
+	}
+	if _, err := db.UpdateSessionStatus(ctx, store.UpdateSessionStatusParams{ID: grandchild.ID, Status: store.SessionStatusRunning}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := postJSON(handler, path, ""); rec.Code != http.StatusConflict {
+		t.Fatalf("expected conflict, got %d %s", rec.Code, rec.Body.String())
+	}
+	for _, session := range []store.Session{root, child, grandchild, sibling} {
+		check(session, false)
+	}
+	if _, err := db.UpdateSessionStatus(ctx, store.UpdateSessionStatusParams{ID: grandchild.ID, Status: store.SessionStatusIdle}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := postJSON(handler, path, ""); rec.Code != http.StatusOK {
+		t.Fatalf("archive: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, session := range []store.Session{root, child, grandchild, sibling} {
+		check(session, true)
+		assertEventTypes(t, listIntegrationEvents(t, ctx, db, session.ID), []string{"schedule.archived", "session.archived"})
+	}
+	check(other, false)
+	for _, session := range []store.Session{root, grandchild} {
+		if _, err := db.RestoreSession(ctx, store.RestoreSessionParams{ID: session.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rec := postJSON(handler, path, ""); rec.Code != http.StatusOK {
+		t.Fatalf("archive again: %d %s", rec.Code, rec.Body.String())
+	}
+	check(grandchild, true)
+	assertEventTypes(t, listIntegrationEvents(t, ctx, db, child.ID), []string{"schedule.archived", "session.archived"})
+}
+
 func TestArchiveRunningSessionReturnsConflict(t *testing.T) {
 	ctx := context.Background()
 	dbStore, _, _, handler := newIntegrationAPI(t, ctx, fake.New())

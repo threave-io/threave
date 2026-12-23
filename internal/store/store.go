@@ -450,16 +450,30 @@ func (s *Store) ArchiveSession(ctx context.Context, params ArchiveSessionParams)
 		return Session{}, fmt.Errorf("%w: session id is required", ErrInvalidArgument)
 	}
 
-	now := s.now()
-	result, err := s.db.ExecContext(
-		ctx,
-		`UPDATE sessions
-		 SET archived_at = COALESCE(archived_at, ?), pinned_at = NULL, updated_at = ?
-		 WHERE id = ?`,
-		formatTime(now),
-		formatTime(now),
-		params.ID,
-	)
+	now := formatTime(s.now())
+	query := `UPDATE sessions SET archived_at = COALESCE(archived_at, ?), pinned_at = NULL, updated_at = ? WHERE id = ?`
+	args := []any{now, now, params.ID}
+	if params.DescendantIDs != nil {
+		// Recheck membership and running status in the write itself. A child
+		// may have started or been created while previews were stopping.
+		ids, err := json.Marshal(append([]string{params.ID}, params.DescendantIDs...))
+		if err != nil {
+			return Session{}, err
+		}
+		query = `WITH RECURSIVE tree(id) AS (
+		  SELECT id FROM sessions WHERE id = ?1
+		  UNION
+		  SELECT s.id FROM sessions s JOIN tree ON s.parent_session_id = tree.id
+		), targets AS MATERIALIZED (
+		  SELECT id, status FROM sessions WHERE id IN tree AND (id = ?1 OR archived_at IS NULL)
+		)
+		UPDATE sessions SET archived_at = COALESCE(archived_at, ?2), pinned_at = NULL, updated_at = ?2
+		WHERE id IN (SELECT id FROM targets)
+		  AND (SELECT COUNT(*) FROM targets) = json_array_length(?3)
+		  AND NOT EXISTS (SELECT 1 FROM targets WHERE status = ?4 OR id NOT IN (SELECT value FROM json_each(?3)))`
+		args = []any{params.ID, now, string(ids), SessionStatusRunning}
+	}
+	result, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return Session{}, fmt.Errorf("archive session: %w", err)
 	}
@@ -469,6 +483,9 @@ func (s *Store) ArchiveSession(ctx context.Context, params ArchiveSessionParams)
 		return Session{}, fmt.Errorf("check archived session rows: %w", err)
 	}
 	if rowsAffected == 0 {
+		if params.DescendantIDs != nil {
+			return Session{}, ErrArchiveConflict
+		}
 		return Session{}, fmt.Errorf("%w: session %s", ErrNotFound, params.ID)
 	}
 

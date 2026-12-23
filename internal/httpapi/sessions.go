@@ -851,19 +851,48 @@ func (api API) archiveSessionHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "running session cannot be archived")
 		return
 	}
-	if err := api.stopHostedPreview(r.Context(), sessionID); err != nil {
-		writeError(w, http.StatusConflict, "failed to stop the hosted preview before archiving: "+err.Error())
-		return
+	targets := []store.Session{session}
+	params := store.ArchiveSessionParams{ID: sessionID, DescendantIDs: []string{}}
+	if lineage, ok := api.store.(sessionChildrenStore); ok {
+		// Traverse archived ancestors too, since a child can be restored independently.
+		children, err := lineage.ListSessionChildren(r.Context(), sessionID, true, true)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to load subagent sessions")
+			return
+		}
+		for _, child := range children {
+			if child.ArchivedAt != nil {
+				continue
+			}
+			if child.Status == store.SessionStatusRunning {
+				writeError(w, http.StatusConflict, "wait for running subagents to finish before archiving")
+				return
+			}
+			targets = append(targets, child)
+			params.DescendantIDs = append(params.DescendantIDs, child.ID)
+		}
 	}
-	if api.schedules != nil {
-		if err := api.schedules.PauseForArchive(r.Context(), sessionID); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to pause schedules before archiving")
+	for _, target := range targets {
+		if err := api.stopHostedPreview(r.Context(), target.ID); err != nil {
+			writeError(w, http.StatusConflict, "failed to stop the hosted preview before archiving: "+err.Error())
 			return
 		}
 	}
+	if api.schedules != nil {
+		for _, target := range targets {
+			if err := api.schedules.PauseForArchive(r.Context(), target.ID); err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to pause schedules before archiving")
+				return
+			}
+		}
+	}
 
-	archived, err := api.store.ArchiveSession(r.Context(), store.ArchiveSessionParams{ID: session.ID})
+	archived, err := api.store.ArchiveSession(r.Context(), params)
 	if err != nil {
+		if errors.Is(err, store.ErrArchiveConflict) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "session not found")
 			return
@@ -875,7 +904,17 @@ func (api API) archiveSessionHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to archive session")
 		return
 	}
-	if err := api.appendSessionArchiveUpdated(r.Context(), archived, "session.archived"); err != nil {
+	var eventErr error
+	targets[0] = archived
+	for _, target := range targets {
+		if target.ID != archived.ID {
+			target.ArchivedAt, target.UpdatedAt = &archived.UpdatedAt, archived.UpdatedAt
+		}
+		if err := api.appendSessionArchiveUpdated(r.Context(), target, "session.archived"); err != nil {
+			eventErr = err
+		}
+	}
+	if eventErr != nil {
 		writeError(w, http.StatusInternalServerError, "failed to persist session archive update")
 		return
 	}

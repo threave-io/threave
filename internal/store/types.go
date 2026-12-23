@@ -367,6 +367,9 @@ type UpdateSessionPinParams struct {
 
 type ArchiveSessionParams struct {
 	ID string
+	// A non-nil slice requests an atomic tree archive and must match the
+	// unarchived descendants prepared by the caller.
+	DescendantIDs []string
 }
 
 type RestoreSessionParams struct {

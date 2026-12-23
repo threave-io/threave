@@ -1148,6 +1148,33 @@ func TestListSessionsFiltersByStatus(t *testing.T) {
 	}
 }
 
+func TestArchiveSessionRejectsChangedTree(t *testing.T) {
+	ctx := context.Background()
+	db := newTestStore(t, ctx)
+	root := createTestSession(t, ctx, db)
+	params := ArchiveSessionParams{ID: root.ID, DescendantIDs: []string{}}
+	child, err := db.CreateSession(ctx, CreateSessionParams{AgentType: "codex", ParentSessionID: root.ID, MaxLineageDepth: 6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ArchiveSession(ctx, params); !errors.Is(err, ErrArchiveConflict) {
+		t.Fatalf("expected conflict after child creation, got %v", err)
+	}
+	params.DescendantIDs = []string{child.ID}
+	if _, err := db.UpdateSessionStatus(ctx, UpdateSessionStatusParams{ID: child.ID, Status: SessionStatusRunning}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ArchiveSession(ctx, params); !errors.Is(err, ErrArchiveConflict) {
+		t.Fatalf("expected conflict after child started, got %v", err)
+	}
+	for _, id := range []string{root.ID, child.ID} {
+		session, err := db.GetSession(ctx, id)
+		if err != nil || session.ArchivedAt != nil {
+			t.Fatalf("expected %s to remain active, archived=%v err=%v", id, session.ArchivedAt, err)
+		}
+	}
+}
+
 func TestArchiveSessionHidesSessionFromLists(t *testing.T) {
 	ctx := context.Background()
 	store := newTestStore(t, ctx)

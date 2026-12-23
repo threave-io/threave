@@ -2718,7 +2718,9 @@ function ArchiveSessionConfirmDialog({
           <DialogDescription>
             {isArchived
               ? 'Return this session to the active list.'
-              : 'Hide this session from the active list. Its event history and files remain stored.'}
+              : (session?.child_count ?? 0) > 0
+                ? 'This session has subagents. Archiving it will also archive all nested subagent sessions. Event history and files will be kept.'
+                : 'Archive this session and any subagent sessions. Event history and files will be kept.'}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">

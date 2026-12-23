@@ -2888,9 +2888,9 @@ test.each(['opencode', 'claude'] as const)('%s clear requires dialog confirmatio
   )
 })
 
-test('archive requires dialog confirmation', async () => {
+test('archive requires dialog confirmation and warns about nested subagents', async () => {
   const user = userEvent.setup()
-  const fetch = fetchMock()
+  const fetch = fetchMock({ sessions: [{ ...firstSession, child_count: 1 }, secondSession] })
   vi.stubGlobal('fetch', fetch)
 
   render(<App />)
@@ -2898,7 +2898,7 @@ test('archive requires dialog confirmation', async () => {
   await user.click(await screen.findByRole('button', { name: 'Archive selected session' }))
 
   const dialog = await screen.findByRole('dialog', { name: 'Archive session?' })
-  expect(dialog).toBeInTheDocument()
+  expect(dialog).toHaveAccessibleDescription(/This session has subagents.*all nested subagent sessions/)
   expect(within(dialog).getByText('Inspect repo')).toBeInTheDocument()
   expect(fetch).not.toHaveBeenCalledWith(
     '/api/sessions/sess_1/archive',
