@@ -29,3 +29,16 @@ function storedRailContentMode(): RailContentMode {
   const stored = window.localStorage.getItem(railContentStorageKey)
   return isRailContentMode(stored) ? stored : 'files'
 }
+
+export function useDesktopLayout() {
+  const [desktop, setDesktop] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1024)
+  useEffect(() => {
+    function update() {
+      setDesktop(window.innerWidth >= 1024)
+    }
+    update()
+    window.addEventListener('resize', update)
+    return () => window.removeEventListener('resize', update)
+  }, [])
+  return desktop
+}

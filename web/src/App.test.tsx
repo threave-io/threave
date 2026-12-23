@@ -173,7 +173,7 @@ test('Cmd/Ctrl+D toggles client debug without restarting SSE, refetching history
   expect(screen.getByRole('complementary', { name: 'Client debug' })).toBeVisible()
   expect(prompt).toHaveValue('Unsent draft stays here')
   expect(prompt).toHaveFocus()
-  expect(FakeEventSource.instances).toHaveLength(1)
+  expect(activityEventSources()).toHaveLength(1)
   expect(source.closed).toBe(false)
   expect(historyRequests()).toBe(requestsBefore)
 
@@ -227,7 +227,7 @@ test('debug reports stream errors and foreground resyncs without changing recove
   expect(panel.getByText('1 · errors 1')).toBeVisible()
   act(() => document.dispatchEvent(new Event('visibilitychange')))
   await waitFor(() => expect(panel.getByText(/foreground return/)).toBeVisible(), { timeout: 2500 })
-  expect(FakeEventSource.instances.filter((item) => !item.closed)).toHaveLength(1)
+  expect(activityEventSources().filter((item) => !item.closed)).toHaveLength(1)
 })
 
 test('initial gateway failure recovers automatically without an online event or reload', async () => {
@@ -240,7 +240,7 @@ test('initial gateway failure recovers automatically without an online event or 
   render(<App />)
   await screen.findByText('Session unavailable offline')
   unavailable = false
-  await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1), { timeout: 8000 })
+  await waitFor(() => expect(activityEventSources()).toHaveLength(1), { timeout: 8000 })
   expect(screen.queryByTestId('offline-session-status')).not.toBeInTheDocument()
   expect(screen.queryByText('HTTP 502')).not.toBeInTheDocument()
 }, 10000)
@@ -351,7 +351,7 @@ test('global activity multiplexes selected transient output into the transcript'
   })
 
   expect(await screen.findByText('Multiplexed answer')).toBeInTheDocument()
-  expect(FakeEventSource.instances).toHaveLength(1)
+  expect(activityEventSources()).toHaveLength(1)
 })
 
 test('switching to a background session restores its complete in-progress message', async () => {
@@ -375,7 +375,7 @@ test('switching to a background session restores its complete in-progress messag
 
   await user.click(screen.getAllByRole('button', { name: /Write docs/ })[0])
   expect(await screen.findByText('First half second half')).toBeInTheDocument()
-  expect(FakeEventSource.instances).toHaveLength(1)
+  expect(activityEventSources()).toHaveLength(1)
 })
 
 test('live snapshot repairs an incomplete background message before selection', async () => {
@@ -425,7 +425,7 @@ test('selecting a background session keeps its global events while hydrating the
       ([url]) => String(url) === '/api/sessions/sess_2/events?tail=true&turns=50&max_bytes=2097152',
     ),
   ).toHaveLength(1)
-  expect(FakeEventSource.instances).toHaveLength(1)
+  expect(activityEventSources()).toHaveLength(1)
 })
 
 test('background queue lifecycle is current when its session is selected', async () => {
@@ -449,7 +449,7 @@ test('background queue lifecycle is current when its session is selected', async
   })
   await user.click(screen.getAllByRole('button', { name: /Write docs/ })[0])
 
-  expect(FakeEventSource.instances).toHaveLength(1)
+  expect(activityEventSources()).toHaveLength(1)
   expect(await screen.findByText('Background follow-up')).toBeInTheDocument()
   act(() => {
     activitySource.emit({
@@ -602,7 +602,7 @@ test('global activity reconnects from its latest cursor without refetching the s
       expect(FakeEventSource.instances.filter((source) => source.url.startsWith('/api/sessions/activity/stream')))
         .toHaveLength(2)
       expect(fetch.mock.calls.filter(([url]) => String(url) === '/api/sessions?limit=50')).toHaveLength(1)
-      expect(FakeEventSource.instances.at(-1)?.url).toContain('after_cursor=42')
+      expect(activityEventSources().at(-1)?.url).toContain('after_cursor=42')
     },
     { timeout: 10_000 },
   )
@@ -645,14 +645,14 @@ test('replay overflow reconciles selected and background transcripts without ope
 
   await waitFor(() => {
     expect(fetch.mock.calls.filter(([url]) => String(url) === '/api/sessions?limit=50')).toHaveLength(2)
-    expect(FakeEventSource.instances.at(-1)?.url).toContain('after_cursor=80')
+    expect(activityEventSources().at(-1)?.url).toContain('after_cursor=80')
   })
   await screen.findByText('Recovered sess_1')
   expect(tailRequests).toEqual(['sess_1', 'sess_2', 'sess_1'])
   await user.click(screen.getAllByRole('button', { name: /Write docs/ })[0])
   await screen.findByText('Recovered sess_2')
   expect(tailRequests).toEqual(['sess_1', 'sess_2', 'sess_1', 'sess_2'])
-  expect(FakeEventSource.instances.filter((source) => !source.closed)).toHaveLength(1)
+  expect(activityEventSources().filter((source) => !source.closed)).toHaveLength(1)
   // A queued callback from the replaced stream must not jump the new cursor.
   act(() => activitySource.emit({ ...event(90, 'user.message.completed', { text: 'Obsolete stream' }, 'sess_2'), global_seq: 900 }))
   expect(screen.queryByText('Obsolete stream')).not.toBeInTheDocument()
@@ -694,8 +694,8 @@ test.each(['visibilitychange', 'pageshow'] as const)('foreground %s repairs a si
   await act(async () => resolveSnapshot(jsonResponse({ sessions: [firstSession], event_cursor: 80 })))
   await screen.findByText('While this device was asleep')
   expect(prompt).toHaveValue('Keep my draft')
-  expect(FakeEventSource.instances.at(-1)?.url).toContain('after_cursor=80')
-  expect(FakeEventSource.instances.filter((source) => !source.closed)).toHaveLength(1)
+  expect(activityEventSources().at(-1)?.url).toContain('after_cursor=80')
+  expect(activityEventSources().filter((source) => !source.closed)).toHaveLength(1)
   expect(fetch.mock.calls.filter(([url]) => String(url).includes('/events?tail='))).toHaveLength(2)
   visibility.mockRestore()
 })
@@ -1293,7 +1293,7 @@ test('primary navigation has four views and only the active Settings section loa
   await screen.findByRole('region', { name: 'Session configuration' })
   expect(logs.closed).toBe(true)
   expect(activity.closed).toBe(false)
-  expect(FakeEventSource.instances.filter((source) => !source.closed)).toHaveLength(1)
+  expect(activityEventSources().filter((source) => !source.closed)).toHaveLength(1)
 })
 
 test('settings arrow keys follow the card layout without activating a focused tab on resize', async () => {
@@ -1904,7 +1904,7 @@ test('initial session load fetches the recent event window and streams after the
     ),
   )
   await findEventSource('/api/sessions/activity/stream')
-  expect(FakeEventSource.instances).toHaveLength(1)
+  expect(activityEventSources()).toHaveLength(1)
 }, 10_000)
 
 test('a global event arriving during tail load cannot be replaced by the older response', async () => {
@@ -1940,7 +1940,7 @@ test('a global event arriving during tail load cannot be replaced by the older r
 
   expect(await screen.findByText('Older tail answer')).toBeInTheDocument()
   expect(screen.getByText('Racing global answer')).toBeInTheDocument()
-  expect(FakeEventSource.instances).toHaveLength(1)
+  expect(activityEventSources()).toHaveLength(1)
 })
 
 test('successful prompt submit renders immediately and reconciles with the live stream', async () => {
@@ -1994,7 +1994,7 @@ test('successful prompt submit renders immediately and reconciles with the live 
     }))
   })
   await waitFor(() => expect(screen.getAllByText('Fresh prompt')).toHaveLength(1))
-  expect(FakeEventSource.instances).toHaveLength(1)
+  expect(activityEventSources()).toHaveLength(1)
 })
 
 test('successful prompt submit keeps the current transcript visible while awaiting its stream event', async () => {
@@ -2076,7 +2076,7 @@ test('switching back to a cached session restores transcript before replaying st
     fetch.mock.calls.filter(([url]) => String(url) === '/api/sessions/sess_1/events?tail=true&turns=50&max_bytes=2097152'),
   ).toHaveLength(1)
 
-  expect(FakeEventSource.instances).toHaveLength(1)
+  expect(activityEventSources()).toHaveLength(1)
   const replaySource = initialSource
   act(() => {
     replaySource?.emit(event(41, 'user.message.completed', { text: 'Replayed update' }))
@@ -2123,7 +2123,7 @@ test('reviewing history buffers live events until jumping without reconnecting t
   expect(await screen.findByText('Live answer')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Scroll to latest and resume auto-scroll' })).not.toBeInTheDocument()
   expect(tailRequests).toBe(1)
-  expect(FakeEventSource.instances).toHaveLength(1)
+  expect(activityEventSources()).toHaveLength(1)
 })
 
 test('global activity stream marks another session pending input', async () => {
@@ -2729,28 +2729,107 @@ test('file change diff actions open absolute paths in the file editor', async ()
   )
 })
 
-test('streamed mutating git commands refresh the file browser', async () => {
-  const fetch = fetchMock({ fileEntry: true })
+test('watcher events, run completion and foregrounding refresh both file browsers', async () => {
+  const user = userEvent.setup()
+  const initialFetch = fetchMock({ fileEntry: true })
+  const changedFetch = fetchMock({ fileEntry: true, fileName: 'renamed.go' })
+  let changed = false
+  const fetch = vi.fn((url: RequestInfo | URL, init?: RequestInit) =>
+    changed && url === '/api/sessions/sess_1/files' ? changedFetch(url, init) : initialFetch(url, init),
+  )
   vi.stubGlobal('fetch', fetch)
-  const requestedURLs = () => fetch.mock.calls.map(([url]) => String(url))
+  const listRequests = () => fetch.mock.calls.filter(([url]) => url === '/api/sessions/sess_1/files')
 
   render(<App />)
-
   await screen.findByRole('button', { name: /main\.go/i })
-  await waitFor(() => expect(requestedURLs().filter((url) => url === '/api/sessions/sess_1/files')).toHaveLength(1))
-  const sessionSource = await findEventSource('/api/sessions/activity/stream')
+  await user.click(screen.getAllByRole('button', { name: 'Show files' })[0])
+  await screen.findAllByRole('button', { name: /main\.go/i })
+  expect(listRequests()).toHaveLength(1)
 
+  const watcher = await findEventSource('/api/sessions/sess_1/files/stream')
+  const activity = await findEventSource('/api/sessions/activity/stream')
   act(() => {
-    sessionSource.emit(
-      event(41, 'tool.call.completed', {
-        item_id: 'tool_1',
-        item_type: 'commandExecution',
-        command: "/bin/zsh -lc 'git pull --rebase'",
-      }),
-    )
+    activity.emit(event(41, 'tool.call.started', { item_id: 'git', command: 'git status' }))
+    activity.emit(event(42, 'file.change.completed', { paths: ['main.go'] }))
   })
+  await act(() => new Promise((resolve) => window.setTimeout(resolve, 200)))
+  expect(listRequests()).toHaveLength(1)
 
-  await waitFor(() => expect(requestedURLs().filter((url) => url === '/api/sessions/sess_1/files')).toHaveLength(2))
+  changed = true
+  act(() => {
+    watcher.emitControl('ready', {})
+    watcher.emitControl('changed', {})
+    watcher.emitControl('changed', {})
+  })
+  await waitFor(() => expect(screen.getAllByRole('button', { name: /renamed\.go/i })).toHaveLength(2))
+  expect(listRequests()).toHaveLength(2)
+  act(() => watcher.emitControl('ready', {}))
+  await waitFor(() => expect(listRequests()).toHaveLength(3))
+  act(() => activity.emit(event(43, 'agent.run.completed', {})))
+  await waitFor(() => expect(listRequests()).toHaveLength(4))
+  act(() => window.dispatchEvent(new Event('focus')))
+  await waitFor(() => expect(listRequests()).toHaveLength(5))
+  act(() => {
+    activity.emit(event(44, 'tool.call.completed', { item_id: 'git', command: 'git status' }))
+    activity.emit(event(45, 'tool.call.completed', { item_id: 'check', command: 'git status --short' }))
+  })
+  await waitFor(() => expect(listRequests()).toHaveLength(6))
+})
+
+test('the open file refreshes from disk and warns about external edits and deletion while preserving a draft', async () => {
+  const user = userEvent.setup()
+  const fetch = fetchMock({ fileEntry: true })
+  let diskContent: string | null = 'package main\n'
+  vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url) !== '/api/sessions/sess_1/files/content?path=main.go') return fetch(url, init)
+    if (diskContent === null) return jsonResponse({ error: 'file not found' }, 404)
+    return jsonResponse({
+      name: 'main.go', path: 'main.go', content: diskContent, encoding: 'utf-8',
+      size_bytes: diskContent.length, modified_at: '2026-06-12T16:00:00Z', truncated: false,
+    })
+  }))
+
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: /main\.go/i }))
+  const watcher = await findEventSource('/api/sessions/sess_1/files/stream')
+  const editor = await screen.findByLabelText('File editor')
+  expect(editor).toHaveValue('package main\n')
+
+  diskContent = 'package changed\n'
+  act(() => watcher.emitControl('changed', {}))
+  await waitFor(() => expect(editor).toHaveValue('package changed\n'))
+
+  await user.type(editor, '// local draft')
+  diskContent = 'package external\n'
+  act(() => watcher.emitControl('changed', {}))
+  expect(await screen.findByText('This file changed on disk. Your draft is preserved.')).toBeInTheDocument()
+  expect(editor).toHaveValue('package changed\n// local draft')
+
+  diskContent = null
+  act(() => watcher.emitControl('changed', {}))
+  expect(await screen.findByText('This file was deleted from disk. Your draft is preserved.')).toBeInTheDocument()
+  expect(editor).toHaveValue('package changed\n// local draft')
+})
+
+test('switching workspaces closes the old watcher and bypasses earlier directory cache entries', async () => {
+  const user = userEvent.setup()
+  const fetch = fetchMock({ fileEntry: true })
+  vi.stubGlobal('fetch', fetch)
+  const firstWorkspaceLists = () => fetch.mock.calls.filter(([url]) => url === '/api/sessions/sess_1/files')
+
+  render(<App />)
+  await screen.findByRole('button', { name: /main\.go/i })
+  const watcher = await findEventSource('/api/sessions/sess_1/files/stream')
+  expect(firstWorkspaceLists()).toHaveLength(1)
+
+  act(() => watcher.emitControl('changed', {}))
+  await user.click(screen.getByText('Write docs'))
+  await findEventSource('/api/sessions/sess_2/files/stream')
+  expect(watcher.closed).toBe(true)
+
+  await user.click(screen.getByText('Inspect repo'))
+  await screen.findByRole('button', { name: /main\.go/i })
+  expect(firstWorkspaceLists()).toHaveLength(2)
 })
 
 test.each(['codex', 'claude'] as const)('%s compact requires dialog confirmation', async (agentType) => {
@@ -3310,6 +3389,10 @@ class FakeResizeObserver {
   disconnect() {}
 }
 
+function activityEventSources() {
+  return FakeEventSource.instances.filter((source) => source.url.startsWith('/api/sessions/activity/stream'))
+}
+
 async function findEventSource(urlPrefix: string) {
   await waitFor(() => expect(findExistingEventSource(urlPrefix)).toBeTruthy())
   return findExistingEventSource(urlPrefix)!
@@ -3367,9 +3450,9 @@ function event(seq: number, type: string, payload: Record<string, unknown>, sess
   }
 }
 
-function jsonResponse(body: unknown) {
+function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
-    status: 200,
+    status,
     headers: { 'Content-Type': 'application/json' },
   })
 }

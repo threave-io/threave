@@ -148,6 +148,23 @@ test('shows truncated HTML as read-only source', () => {
   expect(screen.queryByTitle('Preview page.html')).toBeNull()
 })
 
+test('refreshes a clean document in place without leaving source mode', () => {
+  const props = { sessionID: 'session', resolvedTheme: 'dark' as const, onFileSaved: vi.fn() }
+  const view = render(<WorkspaceFileContentView {...props} file={markdownFile('Original')} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  view.rerender(<WorkspaceFileContentView {...props} file={markdownFile('External change')} />)
+  expect(screen.getByLabelText('File editor')).toHaveValue('External change')
+})
+
+test('reloads a preview when the image changes at the same URL', () => {
+  const file = binaryFile({ name: 'a.png', path: 'a.png', preview_kind: 'image' })
+  const props = { sessionID: 'session', resolvedTheme: 'dark' as const, onFileSaved: vi.fn() }
+  const view = render(<WorkspaceFileContentView {...props} file={file} />)
+  const original = screen.getByRole('img')
+  view.rerender(<WorkspaceFileContentView {...props} file={{ ...file, modified_at: '2026-12-20T00:00:00Z' }} />)
+  expect(screen.getByRole('img')).not.toBe(original)
+})
+
 test('previews images and exposes open and download actions', () => {
   renderWorkspaceFile(
     binaryFile({

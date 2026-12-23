@@ -33,6 +33,7 @@ import (
 	runcontrol "github.com/threave-io/threave/internal/session"
 	"github.com/threave-io/threave/internal/store"
 	"github.com/threave-io/threave/internal/telegram"
+	"github.com/threave-io/threave/internal/workspacewatch"
 )
 
 const (
@@ -223,6 +224,7 @@ type API struct {
 	notifications     NotificationService
 	workdir           string
 	workspaces        workspaceConfig
+	workspaceWatches  *workspacewatch.Manager
 	staticAssets      fs.FS
 	agentAPIURL       string
 	executable        string
@@ -288,6 +290,7 @@ type eventHistoryResult struct {
 func NewRouter(deps ...Dependencies) http.Handler {
 	api := API{
 		performance:       &performanceDiagnosticsStore{},
+		workspaceWatches:  &workspacewatch.Manager{},
 		agentOptionsMu:    &sync.Mutex{},
 		sessionStarts:     &[64]sync.Mutex{},
 		maxLineageDepth:   defaultMaxLineageDepth,
@@ -365,6 +368,7 @@ func NewRouter(deps ...Dependencies) http.Handler {
 		r.Post("/api/sessions/{sessionId}/archive", api.archiveSessionHandler)
 		r.Post("/api/sessions/{sessionId}/restore", api.restoreSessionHandler)
 		r.Get("/api/sessions/{sessionId}/files", api.sessionFilesHandler)
+		r.Get("/api/sessions/{sessionId}/files/stream", api.sessionFilesStreamHandler)
 		r.Post("/api/sessions/{sessionId}/files/upload", api.uploadSessionFilesHandler)
 		r.Get("/api/sessions/{sessionId}/files/content", api.sessionFileContentHandler)
 		r.Put("/api/sessions/{sessionId}/files/content", api.updateSessionFileContentHandler)

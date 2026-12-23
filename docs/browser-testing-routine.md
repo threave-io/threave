@@ -213,3 +213,11 @@ Capture traces/screenshots and a sanitized request ledger on failure. Keep servi
 4. Reproduce each fix with the original steps and a focused regression before broader smoke testing.
 5. Require physical installed-PWA evidence before claiming mobile cold-offline, keyboard, or background-termination coverage.
 6. Save a dated report and update finding statuses; do not turn an isolated passing test into a blanket “all good.”
+
+## Live workspace files
+
+Run `node web/scripts/workspace-watch.mjs` from the repository root with Go, Node, Git, the web dependencies and Playwright Chromium installed. It creates a temporary Git workspace, database and home directory, then opens the same Threave session in two isolated Chromium contexts against a loopback Go server and Vite. No agent run or human-test data is needed.
+
+The test changes the workspace directly on disk. It checks that the sidebar and Files view follow creation, rename, deletion, modification, commit, restoration of a tracked build artifact and branch switching without a page refresh. It also checks that an open preview updates, reports deletion and eventually picks up an edit in a skipped cache directory.
+
+The live-only `/api/sessions/{sessionId}/files/stream` sends `ready` and `changed` signals. Both cause the client to fetch current server data. A shared watcher samples metadata about every 300 ms per viewed root, with longer pauses on slow filesystems. Roots with excluded or over-budget subtrees also trigger revalidation after about 15 seconds without changes. These signals carry no file contents and add no session history. A change that is completely undone between samples may never be visible.

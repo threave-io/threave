@@ -14,7 +14,6 @@ import {
   latestTokenUsage,
   pendingUserInputRequest,
   pendingPermissionRequests,
-  shouldRefreshWorkspaceFilesForEvent,
   statusFromEvent,
 } from '@/lib/events'
 
@@ -255,55 +254,6 @@ test('failed session status updates are not treated as transcript errors', () =>
 
   expect(groups.map((group) => group.kind)).toEqual(['error', 'unknown'])
   expect(groups[1]?.label).toBe('Session status')
-})
-
-test('workspace file refreshes are derived from file changes and mutating git commands', () => {
-  expect(shouldRefreshWorkspaceFilesForEvent(event(1, 'file.change.completed', { paths: ['web/src/App.tsx'] }))).toBe(
-    true,
-  )
-
-  expect(
-    shouldRefreshWorkspaceFilesForEvent(
-      event(2, 'tool.call.completed', {
-        item_type: 'commandExecution',
-        command: `/bin/zsh -lc "git add web/src/App.tsx && git commit -F - <<'EOF'
-Refresh files after git commands
-EOF
-git push"`,
-      }),
-    ),
-  ).toBe(true)
-
-  expect(
-    shouldRefreshWorkspaceFilesForEvent(
-      event(3, 'tool.call.completed', {
-        item_type: 'commandExecution',
-        command: "/bin/zsh -lc 'cd /repo && git pull --rebase'",
-      }),
-    ),
-  ).toBe(true)
-
-  expect(
-    shouldRefreshWorkspaceFilesForEvent(
-      event(4, 'tool.call.completed', {
-        item_type: 'commandExecution',
-        command: `/bin/zsh -lc 'git tag -fa v0.1.1 -m "Gorchestra v0.1.1" && git push --force origin v0.1.1'`,
-      }),
-    ),
-  ).toBe(true)
-
-  expect(
-    shouldRefreshWorkspaceFilesForEvent(
-      event(5, 'tool.call.completed', {
-        item_type: 'commandExecution',
-        command: "/bin/zsh -lc 'git status --short && git log --oneline --decorate -7 && git rev-parse HEAD'",
-      }),
-    ),
-  ).toBe(false)
-
-  expect(
-    shouldRefreshWorkspaceFilesForEvent(event(6, 'tool.call.started', { command: "/bin/zsh -lc 'git pull'" })),
-  ).toBe(false)
 })
 
 test('pending user input request is derived from replayed events', () => {

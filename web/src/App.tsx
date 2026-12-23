@@ -58,10 +58,10 @@ import {
   isDebugOnlyEvent,
   isGoalEvent,
   isTransientEvent,
+  isCommandCompletion,
   isTerminalEvent,
   knownEventTypes,
   lastSeq,
-  shouldRefreshWorkspaceFilesForEvent,
   statusFromEvent,
 } from '@/lib/events'
 import { invalidateSessionEventTails, useSessionEvents, type StreamState } from '@/hooks/use-session-events'
@@ -70,8 +70,9 @@ import { useFavicon } from '@/hooks/use-favicon'
 import { usePushNotifications } from '@/hooks/use-push-notifications'
 import { useReleaseUpdate } from '@/hooks/use-release-update'
 import { useClientPerformanceTelemetry } from '@/hooks/use-client-performance-telemetry'
-import { useRailContentPreference } from '@/hooks/use-rail-content'
+import { useDesktopLayout, useRailContentPreference } from '@/hooks/use-rail-content'
 import { useTheme } from '@/hooks/use-theme'
+import { useWorkspaceFileRefresh } from '@/hooks/use-workspace-file-refresh'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -156,6 +157,8 @@ type PaneWidths = {
   right: number
 }
 type AppView = SessionRouteView
+type OpenWorkspaceFile = { workspace: string, file: WorkspaceFileContent }
+type WorkspaceFileNotice = 'changed' | 'draft-conflict' | 'deleted'
 type PendingSessionAction = {
   action: SessionContextAction
   sessionID: string
@@ -222,9 +225,9 @@ function App() {
   const [confirmSessionAction, setConfirmSessionAction] = useState<PendingSessionAction | null>(null)
   const [pendingSessionAction, setPendingSessionAction] = useState<PendingSessionAction | null>(null)
   const [paneWidths, setPaneWidths] = useState<PaneWidths>(() => loadPaneWidths())
-  const [openWorkspaceFile, setOpenWorkspaceFile] = useState<WorkspaceFileContent | null>(null)
+  const [openFile, setOpenFile] = useState<OpenWorkspaceFile | null>(null)
+  const [workspaceFileNotice, setWorkspaceFileNotice] = useState<WorkspaceFileNotice | null>(null)
   const [workspaceFileDirty, setWorkspaceFileDirty] = useState(false)
-  const [fileRefreshKey, setFileRefreshKey] = useState(0)
   const [eventRefreshKey, setEventRefreshKey] = useState(0)
   const [goalRevision, setGoalRevision] = useState(0)
   const [historySyncKey, setHistorySyncKey] = useState(0)
@@ -252,7 +255,8 @@ function App() {
   const selectedSessionIDRef = useRef<string | null>(selectedSessionID)
   const overviewSelectedRef = useRef(overviewSelected)
   const appViewRef = useRef<AppView>(appView)
-  const openWorkspaceFileRef = useRef<WorkspaceFileContent | null>(openWorkspaceFile)
+  const openFileRef = useRef<OpenWorkspaceFile | null>(null)
+  const workspaceFileDirtyRef = useRef(false)
   const sessionsRef = useRef<Session[]>(initialSessionState.sessions)
   const showArchivedSessionsRef = useRef(showArchivedSessions)
   const sessionListLoadedRef = useRef(initialSessionState.seededCachedSession)
@@ -270,6 +274,34 @@ function App() {
     () => sessions.find((session) => session.id === selectedSessionID) ?? null,
     [selectedSessionID, sessions],
   )
+  const workspaceSessionID = selectedSession?.id
+  const workspace = selectedSession ? workspaceIdentity(selectedSession) : ''
+  const openWorkspaceFile = openFile?.workspace === workspace ? openFile.file : null
+  const openWorkspaceFilePath = openWorkspaceFile?.path
+  const railContent = useRailContentPreference()
+  const desktop = useDesktopLayout()
+  const filesVisible = appView === 'files' || (desktop && railContent.mode === 'files')
+  const { fileRefreshKey, scheduleWorkspaceFileRefresh } = useWorkspaceFileRefresh(
+    workspaceSessionID, workspace, serverReachable && filesVisible, selectedSession?.status === 'running',
+  )
+
+  const setWorkspaceFile = useCallback((next: OpenWorkspaceFile | null) => {
+    openFileRef.current = next
+    setOpenFile(next)
+  }, [])
+
+  const handleWorkspaceFileDirty = useCallback((dirty: boolean) => {
+    workspaceFileDirtyRef.current = dirty
+    setWorkspaceFileDirty(dirty)
+  }, [])
+
+  const showWorkspaceFile = useCallback((sessionID: string, workspace: string, file: WorkspaceFileContent) => {
+    const saved = readFileDraft(sessionID, file.path)
+    const conflict = saved && saved.base.content !== file.content && saved.draft !== file.content
+    handleWorkspaceFileDirty(Boolean(saved && saved.draft !== file.content))
+    setWorkspaceFileNotice(conflict ? 'draft-conflict' : null)
+    setWorkspaceFile({ workspace, file: conflict ? saved.base : file })
+  }, [handleWorkspaceFileDirty, setWorkspaceFile])
   const serverNotificationAttentionSeqBySession = useMemo(
     () => notificationAttentionSeqsFromSessions(sessions),
     [sessions],
@@ -304,7 +336,6 @@ function App() {
   )
   useReadSync(serverReachable && dismissibleNotifications.length > 0, sync)
   const theme = useTheme()
-  const railContent = useRailContentPreference()
   const release = useReleaseUpdate()
   const pushNotifications = usePushNotifications()
   const playSessionStopSound = pushNotifications.playSessionStopSound
@@ -483,12 +514,14 @@ function App() {
       setAppView(view)
       setFocusedEventSeq(0)
       setFocusedFileLine(0)
+      const session = sessionsRef.current.find((item) => item.id === selectedSessionIDRef.current)
+      const workspace = session ? workspaceIdentity(session) : ''
       writeSelectedSessionRoute(
         selectedSessionIDRef.current,
         historyMode,
         view,
         sessionsRef.current,
-        view === 'files' ? (filePath ?? openWorkspaceFileRef.current?.path ?? null) : null,
+        view === 'files' ? (filePath ?? (openFileRef.current?.workspace === workspace ? openFileRef.current.file.path : null)) : null,
       )
     },
     [],
@@ -611,10 +644,6 @@ function App() {
   }, [appView])
 
   useEffect(() => {
-    openWorkspaceFileRef.current = openWorkspaceFile
-  }, [openWorkspaceFile])
-
-  useEffect(() => {
     sessionsRef.current = sessions
   }, [sessions])
 
@@ -700,50 +729,91 @@ function App() {
 
   useEffect(() => {
     setShowDebugEvents(loadSessionDebugPreference(selectedSessionID))
-    setOpenWorkspaceFile(null)
   }, [selectedSessionID])
 
   useEffect(() => {
-    if (appView !== 'files') {
-      return
+    if (openFileRef.current && openFileRef.current.workspace !== workspace) {
+      setWorkspaceFile(null)
+      handleWorkspaceFileDirty(false)
+      setWorkspaceFileNotice(null)
     }
+  }, [handleWorkspaceFileDirty, setWorkspaceFile, workspace])
 
-    const route = selectedSessionRouteFromLocation()
-    if (route.view !== 'files') {
-      return
-    }
+  const fileRoute = selectedSessionRouteFromLocation()
+  const routeSessionID = resolveSessionRouteSessionID(fileRoute, sessions) ??
+    preferredSessionIDForRouteSlug(fileRoute, sessions, selectedSessionID)
+  const routeMatchesWorkspace = appView === 'files' && fileRoute.view === 'files' &&
+    routeSessionID === workspaceSessionID
+  const routeFilePath = routeMatchesWorkspace ? fileRoute.filePath : null
 
-    if (!route.filePath) {
-      if (openWorkspaceFileRef.current) {
-        setOpenWorkspaceFile(null)
+  useEffect(() => {
+    if (!routeMatchesWorkspace || !workspaceSessionID) return
+    if (!routeFilePath) {
+      if (openFileRef.current) {
+        setWorkspaceFile(null)
+        handleWorkspaceFileDirty(false)
+        setWorkspaceFileNotice(null)
       }
       return
     }
-
-    if (!selectedSessionID || !selectedSession || openWorkspaceFileRef.current?.path === route.filePath) {
-      return
-    }
+    if (openWorkspaceFilePath === routeFilePath) return
 
     let cancelled = false
     setError('')
-    void getSessionFileContent(selectedSessionID, route.filePath)
-      .then((content) => {
-        if (!cancelled) {
-          setOpenWorkspaceFile(content)
-        }
+    void getSessionFileContent(workspaceSessionID, routeFilePath)
+      .then((file) => {
+        if (!cancelled) showWorkspaceFile(workspaceSessionID, workspace, file)
       })
       .catch((openError) => {
-        if (!cancelled) {
-          const saved = readFileDraft(selectedSessionID, route.filePath!)
-          if (saved) setOpenWorkspaceFile(saved.base)
-          else setError(messageFromError(openError))
+        if (cancelled) return
+        const saved = readFileDraft(workspaceSessionID, routeFilePath)
+        if (saved) {
+          showWorkspaceFile(workspaceSessionID, workspace, saved.base)
+          if (openError instanceof APIError && openError.status === 404) setWorkspaceFileNotice('deleted')
+        } else {
+          setError(messageFromError(openError))
         }
       })
 
-    return () => {
-      cancelled = true
-    }
-  }, [appView, selectedSession, selectedSessionID])
+    return () => { cancelled = true }
+  }, [
+    fileRefreshKey, handleWorkspaceFileDirty, openWorkspaceFilePath, routeFilePath, routeMatchesWorkspace,
+    setWorkspaceFile, showWorkspaceFile, workspace, workspaceSessionID,
+  ])
+
+  const previousFileRefreshKey = useRef(fileRefreshKey)
+  useEffect(() => {
+    if (previousFileRefreshKey.current === fileRefreshKey) return
+    previousFileRefreshKey.current = fileRefreshKey
+    const current = openFileRef.current
+    if (!serverReachable || !workspaceSessionID || !current || current.workspace !== workspace) return
+
+    let cancelled = false
+    void getSessionFileContent(workspaceSessionID, current.file.path).then((latest) => {
+      if (cancelled || openFileRef.current !== current || selectedSessionIDRef.current !== workspaceSessionID) return
+      if (sameWorkspaceFile(latest, current.file)) {
+        setWorkspaceFileNotice((notice) => notice === 'changed' ? notice : null)
+        return
+      }
+      if (workspaceFileDirtyRef.current || readFileDraft(workspaceSessionID, current.file.path)) {
+        const diskContentChanged = latest.content !== current.file.content ||
+          latest.encoding !== current.file.encoding || latest.truncated !== current.file.truncated
+        setWorkspaceFileNotice(diskContentChanged ? 'draft-conflict' : null)
+        return
+      }
+      setWorkspaceFile({ workspace, file: latest })
+      setWorkspaceFileNotice('changed')
+    }).catch((refreshError) => {
+      if (cancelled || openFileRef.current !== current || selectedSessionIDRef.current !== workspaceSessionID) return
+      if (refreshError instanceof APIError && refreshError.status === 404) setWorkspaceFileNotice('deleted')
+    })
+
+    return () => { cancelled = true }
+  }, [fileRefreshKey, serverReachable, setWorkspaceFile, workspace, workspaceSessionID])
+
+  useEffect(() => {
+    if (workspaceFileNotice === 'draft-conflict' && !workspaceFileDirty) scheduleWorkspaceFileRefresh()
+  }, [scheduleWorkspaceFileRefresh, workspaceFileDirty, workspaceFileNotice])
 
   useEffect(() => {
     if (!selectedSessionID || selectedSession) {
@@ -839,9 +909,8 @@ function App() {
       } else if (!knownSession?.muted && event.seq > (knownSession?.mute_seq ?? 0)) {
         playSessionStopSound(event)
       }
-      if (shouldRefreshWorkspaceFilesForEvent(event) && selected) {
-        setFileRefreshKey((value) => value + 1)
-      }
+      // Reconcile after commands (including read-only git status) without parsing shell syntax.
+      if (selected && (isTerminalEvent(event.type) || isCommandCompletion(event))) scheduleWorkspaceFileRefresh()
       const terminalUnselected = isTerminalEvent(event.type) && !selected
       if (terminalUnselected && event.seq >= latestSessionSeq(knownSession ?? null)) {
         markSessionUnseenAfter(event.session_id, event.seq)
@@ -862,6 +931,7 @@ function App() {
       playSessionStopSound,
       refreshSession,
       scheduleDashboardRefresh,
+      scheduleWorkspaceFileRefresh,
       selectOverview,
       acknowledgeSessionNotification,
     ],
@@ -1503,9 +1573,10 @@ function App() {
     }
     const updated = await updateSessionWorkspace(selectedSessionID, workspacePath)
     applySession(updated)
-    setOpenWorkspaceFile(null)
-    setWorkspaceFileDirty(false)
-    setFileRefreshKey((value) => value + 1)
+    if (selectedSessionIDRef.current !== selectedSessionID) return
+    setWorkspaceFile(null)
+    handleWorkspaceFileDirty(false)
+    setWorkspaceFileNotice(null)
     if (appViewRef.current === 'files') {
       writeSelectedSessionRoute(selectedSessionID, 'replace', 'files', sessionsRef.current)
     }
@@ -1680,29 +1751,39 @@ function App() {
           selectedSessionID,
           workspaceRelativeFilePath(path, selectedSession.workspace_path),
         )
-        setOpenWorkspaceFile(content)
+        const currentSession = sessionsRef.current.find((item) => item.id === selectedSessionIDRef.current)
+        if (!currentSession || workspaceIdentity(currentSession) !== workspace) return
+        showWorkspaceFile(selectedSessionID, workspace, content)
         selectAppView('files', 'push', content.path)
       } catch (openError) {
         setError(messageFromError(openError))
       }
     },
-    [selectAppView, selectedSession, selectedSessionID],
+    [selectAppView, selectedSession, selectedSessionID, showWorkspaceFile, workspace],
   )
 
   const handleOpenWorkspaceFile = useCallback(
     (file: WorkspaceFileContent) => {
-      setOpenWorkspaceFile(file)
-      setWorkspaceFileDirty(false)
+      if (!workspaceSessionID || selectedSessionIDRef.current !== workspaceSessionID) return
+      showWorkspaceFile(workspaceSessionID, workspace, file)
       selectAppView('files', 'push', file.path)
     },
-    [selectAppView],
+    [selectAppView, showWorkspaceFile, workspace, workspaceSessionID],
   )
 
+  const handleSavedWorkspaceFile = useCallback((file: WorkspaceFileContent) => {
+    const current = openFileRef.current
+    if (selectedSessionIDRef.current !== workspaceSessionID || current?.workspace !== workspace || current.file.path !== file.path) return
+    setWorkspaceFile({ workspace, file })
+    setWorkspaceFileNotice(null)
+  }, [setWorkspaceFile, workspace, workspaceSessionID])
+
   const handleCloseWorkspaceFile = useCallback(() => {
-    setOpenWorkspaceFile(null)
-    setWorkspaceFileDirty(false)
+    setWorkspaceFile(null)
+    handleWorkspaceFileDirty(false)
+    setWorkspaceFileNotice(null)
     writeSelectedSessionRoute(selectedSessionIDRef.current, 'push', 'files', sessionsRef.current)
-  }, [])
+  }, [handleWorkspaceFileDirty, setWorkspaceFile])
 
   async function handleSpotlightResult(result: SpotlightSearchResult) {
     setError('')
@@ -1715,13 +1796,14 @@ function App() {
       setMobileListOpen(false)
       setOverviewSelected(false)
       setUserSkillsSelected(false)
-      setWorkspaceFileDirty(false)
+      handleWorkspaceFileDirty(false)
 
       if ((result.kind === 'file' || result.kind === 'agent_instruction') && result.path) {
         const file = await getSessionFileContent(session.id, result.path)
+        if (selectedSessionIDRef.current !== session.id) return
         appViewRef.current = 'files'
         setAppView('files')
-        setOpenWorkspaceFile(file)
+        showWorkspaceFile(session.id, workspaceIdentity(session), file)
         setFocusedEventSeq(0)
         setFocusedFileLine(result.line_number ?? 0)
         writeSpotlightResultRoute(session, 'files', result.path, {
@@ -1733,7 +1815,7 @@ function App() {
       appViewRef.current = 'session'
       setAppView('session')
       setComposerFocusRequest((current) => current + 1)
-      setOpenWorkspaceFile(null)
+      setWorkspaceFile(null)
       setFocusedFileLine(0)
       setFocusedEventSeq(result.event_seq ?? 0)
       setFocusedEventRequest((current) => current + 1)
@@ -2185,6 +2267,15 @@ function App() {
                   archivePending={selectedSession ? archivingSessionID === selectedSession.id : false}
                 />
               </div>
+              {openWorkspaceFile && workspaceFileNotice ? (
+                <p role="status" className="shrink-0 border-b px-4 py-2 text-sm">
+                  {workspaceFileNotice === 'deleted'
+                    ? (workspaceFileDirty ? 'This file was deleted from disk. Your draft is preserved.' : 'This file was deleted from disk.')
+                    : workspaceFileNotice === 'draft-conflict'
+                      ? 'This file changed on disk. Your draft is preserved.'
+                      : 'This file changed on disk.'}
+                </p>
+              ) : null}
               <WorkspaceFilesView
                 session={selectedSession}
                 resolvingSessionID={resolvingSelectedSessionID}
@@ -2192,9 +2283,9 @@ function App() {
                 selectedFile={openWorkspaceFile}
                 resolvedTheme={theme.resolvedTheme}
                 onOpenFile={handleOpenWorkspaceFile}
-                onFileSaved={setOpenWorkspaceFile}
+                onFileSaved={handleSavedWorkspaceFile}
                 onCloseFile={handleCloseWorkspaceFile}
-                onDirtyChange={setWorkspaceFileDirty}
+                onDirtyChange={handleWorkspaceFileDirty}
                 focusedLine={focusedFileLine}
                 offline={!serverReachable}
               />
@@ -3068,6 +3159,16 @@ function cachedSessionForRoute(route: SessionRoute) {
     return readCachedSessionSnapshotBySlug(route.sessionSlug)
   }
   return null
+}
+
+function workspaceIdentity(session: Session) {
+  return JSON.stringify([session.id, session.workspace_path])
+}
+
+function sameWorkspaceFile(a: WorkspaceFileContent, b: WorkspaceFileContent) {
+  return a.content === b.content && a.modified_at === b.modified_at && a.size_bytes === b.size_bytes &&
+    a.name === b.name && a.encoding === b.encoding && a.media_type === b.media_type &&
+    a.preview_kind === b.preview_kind && a.truncated === b.truncated
 }
 
 function selectedSessionRouteFromLocation() {

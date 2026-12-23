@@ -477,6 +477,7 @@ export function WorkspaceFileContentView({
   const [conflictingFile, setConflictingFile] = useState<WorkspaceFileContent | null>(null)
   const [mediaError, setMediaError] = useState(false)
   const mountedRef = useRef(true)
+  const savedFileRef = useRef<WorkspaceFileContent | null>(null)
   const draftRef = useRef(draft)
   useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false } }, [])
   useEffect(() => { draftRef.current = draft }, [draft])
@@ -497,8 +498,16 @@ export function WorkspaceFileContentView({
   }, [])
 
   useEffect(() => {
-    clearSaveResetTimer()
     setMode(previewable && focusedLine <= 0 ? 'preview' : 'edit')
+  }, [sessionID, file.path, focusedLine, previewable])
+
+  useEffect(() => {
+    // The save handler already reconciled the editor, including any newer keystrokes.
+    if (savedFileRef.current === file) {
+      savedFileRef.current = null
+      return
+    }
+    clearSaveResetTimer()
     const saved = readFileDraft(sessionID, file.path)
     setDraft(saved?.draft ?? file.content)
     setBaseContent(saved?.base.content ?? file.content)
@@ -506,17 +515,7 @@ export function WorkspaceFileContentView({
     setSaveError('')
     setMediaError(false)
     setConflictingFile(null)
-  }, [
-    clearSaveResetTimer,
-    file.content,
-    file.modified_at,
-    file.path,
-    file.name,
-    file.preview_kind,
-    focusedLine,
-    previewable,
-    sessionID,
-  ])
+  }, [clearSaveResetTimer, file, sessionID])
 
   useEffect(() => clearSaveResetTimer, [clearSaveResetTimer])
 
@@ -549,6 +548,7 @@ export function WorkspaceFileContentView({
         if (mountedRef.current) setSaveError('File saved, but local draft storage could not be updated. Copy any remaining edits before leaving.')
       }
       if (!mountedRef.current) return
+      savedFileRef.current = updated
       onFileSaved(updated)
       setBaseContent(updated.content)
       setDraft(remainingDraft)
@@ -674,7 +674,7 @@ export function WorkspaceFileContentView({
           mediaError ? (
             <MediaPreviewFallback file={file} />
           ) : (
-            <WorkspaceMediaPreview file={file} src={previewURL} onError={() => setMediaError(true)} />
+            <WorkspaceMediaPreview key={file.modified_at} file={file} src={previewURL} onError={() => setMediaError(true)} />
           )
         ) : file.encoding === 'binary' ? (
           <div className="flex h-full items-center justify-center text-sm text-muted-foreground">

@@ -1187,7 +1187,7 @@ func applyGitStatusesToSearchResults(rootPath string, entries []workspaceSearchR
 }
 
 func gitStatusesForWorkspace(rootPath string) map[string]string {
-	cmd := exec.Command("git", "-C", rootPath, "status", "--porcelain=v1", "-z")
+	cmd := exec.Command("git", "-C", rootPath, "--no-optional-locks", "status", "--porcelain=v1", "-z")
 	output, err := cmd.Output()
 	if err != nil || len(output) == 0 {
 		return nil

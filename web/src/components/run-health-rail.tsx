@@ -19,7 +19,7 @@ import type { LucideIcon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { AgentEvent, Session, WorkspaceFileContent } from '@/lib/api'
 import type { StreamState } from '@/hooks/use-session-events'
-import type { RailContentMode } from '@/hooks/use-rail-content'
+import { useDesktopLayout, type RailContentMode } from '@/hooks/use-rail-content'
 import type { TokenUsageSummary, TranscriptSequenceRange } from '@/lib/events'
 import { activeRunActivity, activeThinking, eventLabel, groupEvents, latestTokenUsage } from '@/lib/events'
 import { BlocksGame } from '@/components/blocks-game'
@@ -333,19 +333,6 @@ function RailContentPicker({ mode, onChange }: { mode: RailContentMode; onChange
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
   )
-}
-
-function useDesktopLayout() {
-  const [desktop, setDesktop] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1024)
-  useEffect(() => {
-    function update() {
-      setDesktop(window.innerWidth >= 1024)
-    }
-    update()
-    window.addEventListener('resize', update)
-    return () => window.removeEventListener('resize', update)
-  }, [])
-  return desktop
 }
 
 function ActiveChatDot({
