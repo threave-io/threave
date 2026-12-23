@@ -62,6 +62,24 @@ test('starts in the minibar directory, searches globally and submits the selecte
   expect(onSubmit.mock.calls.at(0)?.at(0)).toBe('Review [@a.ts](/repo/other/a.ts) now')
 })
 
+test('Tab opens the highlighted folder and completes the highlighted file without submitting', async () => {
+  const { user, onSubmit } = setup()
+  const prompt = screen.getByLabelText('Prompt')
+  await user.type(prompt, 'Review @')
+  await screen.findByRole('option', { name: '..' })
+  await user.tab()
+  await screen.findByRole('option', { name: 'src' })
+  expect(screen.getByRole('combobox', { name: 'Search workspace' })).toHaveFocus()
+  await user.keyboard('a.ts')
+  await screen.findByText('other/a.ts')
+  await user.keyboard('{ArrowDown}')
+  await user.tab()
+  await waitFor(() => expect(prompt).toHaveFocus())
+  expect(prompt).toHaveValue('Review @a.ts')
+  expect(screen.getByTestId('inline-file-chip')).toHaveAttribute('data-file-path', '/repo/other/a.ts')
+  expect(onSubmit).not.toHaveBeenCalled()
+})
+
 test('browses folders, restores a draft and removes a whole tag', async () => {
   const { user, view, unmount } = setup()
   await user.type(screen.getByLabelText('Prompt'), 'me@example.org @')

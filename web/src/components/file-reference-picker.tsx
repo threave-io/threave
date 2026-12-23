@@ -72,7 +72,10 @@ export function FileReferencePicker({ sessionID, initialPath, onPick, onClose }:
             if (event.nativeEvent.isComposing) return
             if (event.key === 'Escape') { event.preventDefault(); onClose() }
             if (event.key === 'Backspace' && !query && directory) { event.preventDefault(); navigate(parent) }
-            if (event.key === 'Enter') { event.preventDefault(); if (rows[index]) select(rows[index]) }
+            if (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey && rows[index])) {
+              event.preventDefault()
+              if (rows[index]) select(rows[index])
+            }
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault()
               if (rows.length) setIndex((index + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length)
