@@ -76,6 +76,9 @@ const queueShortcutLabel = 'Cmd/Ctrl+Shift+Enter'
 const composerAutoFocusMediaQuery = '(hover: hover) and (pointer: fine)'
 const noQueueEvents: AgentEvent[] = []
 
+type HistoryPage = { entries: { text: string; skills: SkillReference[] }[]; before?: number }
+type HistoryCursor = HistoryPage & { index: number; value: string; loading?: boolean }
+
 export type PromptInsertion = {
   sessionID: string
   prompt: string
@@ -89,6 +92,8 @@ type Props = {
   sessionAgentOptionsSeq?: number
   sessionStatus?: 'idle' | 'running' | 'failed'
   steeringRunID?: string
+  getPromptHistory?: () => HistoryPage
+  loadOlderPrompts?: (before: number) => Promise<HistoryPage>
   hasPendingUserInput?: boolean
   latestTerminalEvent?: AgentEvent | null
   queueEvents?: AgentEvent[]
@@ -192,6 +197,8 @@ export function PromptComposer({
   sessionAgentOptionsSeq = 0,
   sessionStatus = 'idle',
   steeringRunID = '',
+  getPromptHistory,
+  loadOlderPrompts,
   hasPendingUserInput = false,
   queueEvents = noQueueEvents,
   queueRefreshKey = 0,
@@ -229,6 +236,7 @@ export function PromptComposer({
   const draft = useMemo(() => displayDraft(content), [content])
   const directory = useContext(FileDirectory)
   const [picker, setPicker] = useState<{ start: number; path: string } | null>(null)
+  const historyRef = useRef<HistoryCursor | null>(null)
   const promptSelectionRef = useRef({ start: draft.text.length, end: draft.text.length })
   const [skills, setSkills] = useState<AgentSkill[]>([])
   const [skillErrors, setSkillErrors] = useState<AgentSkillError[]>([])
@@ -947,6 +955,49 @@ export function PromptComposer({
     await submitPrompt()
   }
 
+  async function navigateHistory(step: 1 | -1) {
+    if (!getPromptHistory) return
+    // Snapshot on first Up so incoming messages cannot shift the history cursor.
+    let history = historyRef.current
+    if (!history || history.value !== content) {
+      history = { ...getPromptHistory(), index: -1, value: '' }
+      historyRef.current = history
+    }
+    const index = history.index + step
+    if (index >= history.entries.length) {
+      if (history.loading) return
+      history.loading = true
+      try {
+        while (loadOlderPrompts && !offline && history.before && index >= history.entries.length) {
+          const before = history.before
+          const page = await loadOlderPrompts(before)
+          if (historyRef.current !== history || currentDraftRef.current.content !== content ||
+              currentDraftRef.current.attachments.length || !lifetimeRef.current.active) return
+          history.entries.push(...page.entries)
+          history.before = page.before && page.before < before ? page.before : undefined
+        }
+      } catch (error) {
+        onError?.(error instanceof Error ? error.message : 'Failed to load older messages')
+        return
+      } finally {
+        history.loading = false
+      }
+      if (index >= history.entries.length) {
+        if (!history.entries.length) historyRef.current = null
+        return
+      }
+    }
+    const entry = history.entries[index]
+    const references = skillsSupported ? entry?.skills ?? [] : []
+    const value = ensureInlineSkillTokens(entry?.text ?? '', references)
+    historyRef.current = entry ? { ...history, index, value, loading: false } : null
+    adoptedDraftRef.current = null
+    insertionNeedsFocusRef.current = value !== content
+    setContent(value)
+    setSelectedSkills(references)
+    setSkillTypeahead(null)
+  }
+
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return
     const { selectionStart, selectionEnd } = event.currentTarget
@@ -981,6 +1032,15 @@ export function PromptComposer({
       setSkillTypeahead(null)
       return
     }
+    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && getPromptHistory &&
+        !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey &&
+        !hasAttachments && selectionStart === selectionEnd) {
+      if ((!content && !hasSelectedSkills && event.key === 'ArrowUp') || historyRef.current?.value === content) {
+        event.preventDefault()
+        void navigateHistory(event.key === 'ArrowUp' ? 1 : -1)
+        return
+      }
+    }
     if (event.key !== 'Enter') {
       return
     }
@@ -994,7 +1054,7 @@ export function PromptComposer({
       void enqueueDraft(true)
       return
     }
-    if ((event.metaKey || event.ctrlKey) && showSendNow) {
+    if (((event.metaKey || event.ctrlKey) && showSendNow) || (!event.shiftKey && canSendNow)) {
       event.preventDefault()
       void submitPrompt(true, true)
       return
@@ -1019,6 +1079,7 @@ export function PromptComposer({
   }
 
   function handleContentChange(event: ChangeEvent<HTMLTextAreaElement>) {
+    historyRef.current = null
     adoptedDraftRef.current = null
     const nextContent = event.target.value
     const caret = event.target.selectionStart ?? nextContent.length
@@ -1681,7 +1742,7 @@ export function PromptComposer({
                 disabled={!canSendNow}
                 onClick={() => void submitPrompt(false, true)}
                 aria-label="Send now"
-                title="Send to the current run now (Cmd/Ctrl+Enter). Keeps the current model and settings."
+                title="Send to the current run now (Enter or Cmd/Ctrl+Enter). Keeps the current model and settings."
                 className="h-8 px-2.5 text-sm"
               >
                 <Send />

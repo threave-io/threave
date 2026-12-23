@@ -116,7 +116,7 @@ test.each(['queue', 'steer'])('keeps Markdown when using %s', async (mode) => {
   await user.type(prompt, '@')
   await user.click(await screen.findByRole('option', { name: 'a.ts' }))
   await waitFor(() => expect(prompt).toHaveFocus())
-  await user.keyboard(mode === 'queue' ? '{Enter}' : '{Control>}{Enter}{/Control}')
+  await user.keyboard(mode === 'queue' ? '{Control>}{Shift>}{Enter}{/Shift}{/Control}' : '{Enter}')
   const args = onSubmit.mock.calls[0]
   expect(args[0]).toBe('[@a.ts](/repo/src/a.ts)')
   expect(args[3]).toBe(mode === 'queue')

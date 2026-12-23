@@ -29,7 +29,7 @@ test.each(['codex', 'claude', 'opencode'] as const)('%s Send now passes the run 
   expect(screen.getByLabelText('Prompt')).toHaveValue('')
 })
 
-test.each(['metaKey', 'ctrlKey'])('%s+Enter sends now while Enter and Cmd/Ctrl+Shift+Enter still queue', async (modifier) => {
+test.each(['metaKey', 'ctrlKey'])('%s+Enter and Enter send now while Cmd/Ctrl+Shift+Enter queues', async (modifier) => {
   const { props } = setup()
   const prompt = screen.getByLabelText('Prompt')
   fireEvent.keyDown(prompt, { key: 'Enter', [modifier]: true })
@@ -43,7 +43,9 @@ test.each(['metaKey', 'ctrlKey'])('%s+Enter sends now while Enter and Cmd/Ctrl+S
   }
   expect(props.onSubmit).toHaveBeenCalledTimes(3)
   const calls = (props.onSubmit as ReturnType<typeof vi.fn>).mock.calls
-  expect(calls.slice(1).every(call => call[3] === true && call[6] === undefined)).toBe(true)
+  expect(calls[1][6]).toBe('run1')
+  expect(calls[2][3]).toBe(true)
+  expect(calls[2][6]).toBeUndefined()
 })
 
 test.each([{ offline: true }, { submissionBlocked: true }, { steeringRunID: '' }, { hasPendingUserInput: true }])('Send now is disabled with %j', (override) => {
@@ -91,4 +93,17 @@ test('IME confirmation does not send or queue', () => {
   const { props } = setup()
   fireEvent.keyDown(screen.getByLabelText('Prompt'), { key: 'Enter', ctrlKey: true, isComposing: true })
   expect(props.onSubmit).not.toHaveBeenCalled()
+})
+
+test.each(['codex', 'claude', 'opencode'] as const)('plain Enter steers a running %s session', async (agentType) => {
+  const { props } = setup({ agentType })
+  fireEvent.keyDown(screen.getByLabelText('Prompt'), { key: 'Enter' })
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledExactlyOnceWith('Change direction', undefined, [], false, [], undefined, 'run1'))
+})
+
+test('Enter still queues on a provider without steering', async () => {
+  const { props } = setup({ agentType: 'pi' })
+  fireEvent.keyDown(screen.getByLabelText('Prompt'), { key: 'Enter' })
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce())
+  expect(vi.mocked(props.onSubmit).mock.calls[0][3]).toBe(true)
 })

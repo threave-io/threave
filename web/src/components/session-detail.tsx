@@ -20,6 +20,8 @@ import { SessionTitle } from '@/components/session-title-editor'
 import { UserInputCard } from '@/components/user-input-card'
 import {
   activeRunActivity,
+  messageSkills,
+  payloadText,
   steeringRunIDForEvents,
   activeStreamingResponse,
   activeThinking,
@@ -33,7 +35,7 @@ import {
   type TranscriptSequenceRange,
 } from '@/lib/events'
 import { cn } from '@/lib/utils'
-import { getMessageSubmissionStatus } from '@/lib/api'
+import { getMessageSubmissionStatus, listEventTurnsBefore } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { pendingSubmissionsChanged, readPendingSubmissions, removePendingSubmission, savePendingSubmission, type PendingSubmission, type SubmissionStatus } from '@/lib/pending-submissions'
@@ -579,6 +581,16 @@ function SessionDetailContent({
             sessionAgentOptionsSeq={session.last_event_seq}
             sessionStatus={session.status}
             steeringRunID={steeringRunID}
+            loadOlderPrompts={async (before) => {
+              const result = await listEventTurnsBefore(session.id, before)
+              return promptHistoryPage(session.id, result.events, result.page?.has_older ?? true)
+            }}
+            getPromptHistory={() => {
+              // When viewing an older page, start at the live tail and page across the gap.
+              const source = hasNewerEvents && liveEvents?.length && !offline
+                ? liveEvents : [...events, ...(liveEvents ?? [])]
+              return promptHistoryPage(session.id, source, !offline && (hasOlderEvents || hasNewerEvents))
+            }}
             hasPendingUserInput={blockingUserInput}
             latestTerminalEvent={latestTerminal}
             queueEvents={queueEvents}
@@ -610,6 +622,21 @@ function SessionDetailContent({
       </div>
     </section>
   )
+}
+
+function promptHistoryPage(sessionID: string, events: AgentEvent[], hasOlder: boolean) {
+  const messages = new Map<number, AgentEvent>()
+  let first = Infinity
+  for (const event of events) {
+    if (event.session_id !== sessionID || event.seq <= 0 || event.transient) continue
+    first = Math.min(first, event.seq)
+    if (event.type === 'user.message.completed') messages.set(event.seq, event)
+  }
+  const entries = [...messages.values()]
+    .sort((a, b) => b.seq - a.seq)
+    .map(({ payload }) => ({ text: payloadText(payload), skills: messageSkills(payload) }))
+    .filter(({ text, skills }) => text.trim() || skills.length)
+  return { entries, before: hasOlder && Number.isFinite(first) && first > 1 ? first : undefined }
 }
 
 function measureBottomStackHeight(element: HTMLElement) {

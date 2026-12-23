@@ -1593,7 +1593,7 @@ function chatMessageFromGroup(role: ChatTranscriptMessage['role'], group: EventG
     variant: messageVariant(role, group.kind),
     text: group.text,
     attachments: chatAttachmentsFromGroup(group),
-    skills: chatSkillsFromGroup(group),
+    skills: group.kind === 'user-message' ? messageSkills(group.events[0]?.payload) : [],
     status: group.status,
     createdAt: group.events[0]?.created_at ?? '',
     completedAt: latestGroupTimestamp(group),
@@ -1685,9 +1685,7 @@ function chatAttachmentsFromGroup(group: EventGroup): ChatTranscriptAttachment[]
   })
 }
 
-function chatSkillsFromGroup(group: EventGroup): SkillReference[] {
-  if (group.kind !== 'user-message') return []
-  const payload = group.events[0]?.payload
+export function messageSkills(payload: unknown): SkillReference[] {
   if (!isRecord(payload) || !Array.isArray(payload.skills)) return []
   return payload.skills.flatMap((skill): SkillReference[] => {
     if (!isRecord(skill) || typeof skill.name !== 'string' || typeof skill.path !== 'string') return []

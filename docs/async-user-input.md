@@ -34,8 +34,8 @@ synthetic sessions; physical iOS and a live model round-trip remain manual check
 ## Send now (generic steering)
 
 During a Codex, Claude, or OpenCode message run, the composer also offers **Send now**, without needing
-an open question. Cmd/Ctrl+Enter sends to the active run; plain Enter and
-Cmd/Ctrl+Shift+Enter still queue the draft for a later run. Shift+Enter inserts a
+an open question. Enter and Cmd/Ctrl+Enter send to the active run when steering is available.
+Cmd/Ctrl+Shift+Enter queues the draft for a later run. Shift+Enter inserts a
 newline. Queue and Stop retain their existing behavior. Narrow layouts use an
 accessible send icon and wrap controls when needed.
 

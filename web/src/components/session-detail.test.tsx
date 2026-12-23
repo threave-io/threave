@@ -744,3 +744,64 @@ test('completion arriving during Start refreshes the panel after the mutation se
   resolveStart(Response.json({ goal: goalFixture('active', 5) }))
   await screen.findByText('Completed')
 })
+
+test('arrow history combines visible and live user messages and protects edits', () => {
+  const userMessage = (seq: number, text: string) => ({
+    ...event(seq, 'user.message.completed', { text }), role: 'user' as const,
+  })
+  const second = userMessage(3, 'Second')
+  const onSubmitPrompt = vi.fn()
+  renderDetail({
+    events: [userMessage(1, 'First'), event(2, 'agent.message.completed', { text: 'Reply' }), second],
+    liveEvents: [second, userMessage(4, 'Read [@file.ts](/repo/file.ts)'), userMessage(5, '')],
+    onSubmitPrompt,
+  })
+  const prompt = screen.getByLabelText('Prompt')
+  const up = () => fireEvent.keyDown(prompt, { key: 'ArrowUp' })
+  const down = () => fireEvent.keyDown(prompt, { key: 'ArrowDown' })
+  down()
+  expect(prompt).toHaveValue('')
+  up()
+  expect(prompt).toHaveValue('Read @file.ts')
+  expect(screen.getByTestId('inline-file-chip')).toHaveAttribute('data-file-path', '/repo/file.ts')
+  up()
+  expect(prompt).toHaveValue('Second')
+  up()
+  up()
+  expect(prompt).toHaveValue('First')
+  down()
+  expect(prompt).toHaveValue('Second')
+  down()
+  down()
+  expect(prompt).toHaveValue('')
+  up()
+  fireEvent.change(prompt, { target: { value: 'My edit' } })
+  up()
+  down()
+  expect(prompt).toHaveValue('My edit')
+  expect(onSubmitPrompt).not.toHaveBeenCalled()
+})
+
+test('Up continues into earlier pages and Down retraces recalled prompts without changing the transcript', async () => {
+  const userMessage = (seq: number, text: string) => ({
+    ...event(seq, 'user.message.completed', { text }), role: 'user' as const,
+  })
+  const fetch = vi.fn(async (url: string) => {
+    if (url.includes('before_seq=10')) return Response.json({ events: [userMessage(5, 'Middle')], page: { has_older: true } })
+    if (url.includes('before_seq=5')) return Response.json({ events: [userMessage(1, 'First')], page: { has_older: false } })
+    return Response.json({ messages: [] })
+  })
+  vi.stubGlobal('fetch', fetch)
+  const onLoadOlderEvents = vi.fn()
+  renderDetail({ events: [userMessage(10, 'Latest')], hasOlderEvents: true, onLoadOlderEvents })
+  const prompt = screen.getByLabelText('Prompt')
+  for (const text of ['Latest', 'Middle', 'First']) {
+    fireEvent.keyDown(prompt, { key: 'ArrowUp' })
+    await waitFor(() => expect(prompt).toHaveValue(text))
+  }
+  for (const text of ['Middle', 'Latest', '']) {
+    fireEvent.keyDown(prompt, { key: 'ArrowDown' })
+    expect(prompt).toHaveValue(text)
+  }
+  expect(onLoadOlderEvents).not.toHaveBeenCalled()
+})
