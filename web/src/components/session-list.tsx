@@ -1,14 +1,14 @@
 import * as ContextMenu from '@radix-ui/react-context-menu'
-import { Archive, Bell, BellOff, BookOpen, ChevronDown, ChevronRight, FolderInput, GitBranch, LayoutDashboard, MessageSquare, Pin, Plus, RotateCcw, Search } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { Archive, Bell, BellOff, BookOpen, ChevronDown, ChevronRight, ChevronsDownUp, FolderInput, GitBranch, LayoutDashboard, MessageSquare, Pin, Plus, RotateCcw, Search } from 'lucide-react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { useSessionGroupPreference } from '@/hooks/use-session-group-preference'
 import { agentLabels, type Session } from '@/lib/api'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { StatusBadge } from '@/components/status-badge'
 import { sessionAttention } from '@/lib/session-attention'
 import { cn } from '@/lib/utils'
+import './session-list.css'
 
 type Props = {
   sessions: Session[]
@@ -66,14 +66,20 @@ export function SessionList({
   variant = 'full',
 }: Props) {
   const showHeader = variant === 'full'
-  const { collapsedSessionIDs, toggleSessionGroup } = useSessionGroupPreference()
-  const treeRows = buildSessionTreeRows(sessions, collapsedSessionIDs)
+  const { collapsedSessionIDs, toggleSessionGroup, collapseSessionGroups } = useSessionGroupPreference()
+  const treeRows = buildSessionTreeRows(sessions, collapsedSessionIDs, errorSessionIDs, lastSeenSeqBySession)
+
+  const shortcuts = new Map(sessions.slice(0, 5).map((session, index) => [session.id, String(index + 1)]))
+  const parentIDs = new Set(sessions.map(session => session.parent_session_id))
+  const parents = sessions.filter(session => parentIDs.has(session.id)).map(session => session.id)
+  const showShortcuts = useShortcutModifier()
 
   return (
     <aside
+      data-shortcuts={showShortcuts || undefined}
       aria-label="Sessions"
       className={cn(
-        'flex h-full w-full min-h-0 flex-col',
+        'session-sidebar flex h-full w-full min-h-0 min-w-0 flex-col',
         variant === 'full' ? 'command-sidebar border-r border-border/70' : 'bg-transparent',
       )}
     >
@@ -109,7 +115,7 @@ export function SessionList({
           onClick={onOverview}
           aria-current={overviewSelected ? 'page' : undefined}
           className={cn(
-            'group flex w-full items-center gap-2.5 rounded-md border border-transparent px-2.5 py-2 text-left text-sm font-medium transition-colors hover:border-border/70 hover:bg-background/54 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+            'group flex h-10 w-full items-center gap-2.5 rounded-md border border-transparent px-2.5 py-2 text-left text-sm font-medium transition-colors hover:border-border/70 hover:bg-background/54 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
             overviewSelected && 'border-primary/30 bg-background/80 shadow-sm',
           )}
         >
@@ -122,7 +128,7 @@ export function SessionList({
           onClick={onUserSkills}
           aria-current={userSkillsSelected ? 'page' : undefined}
           className={cn(
-            'group mt-1 flex w-full items-center gap-2.5 rounded-md border border-transparent px-2.5 py-2 text-left text-sm font-medium transition-colors hover:border-border/70 hover:bg-background/54 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+            'group mt-0.5 flex h-10 w-full items-center gap-2.5 rounded-md border border-transparent px-2.5 py-2 text-left text-sm font-medium transition-colors hover:border-border/70 hover:bg-background/54 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
             userSkillsSelected && 'border-primary/30 bg-background/80 shadow-sm',
           )}
         >
@@ -135,7 +141,7 @@ export function SessionList({
           aria-label="Search"
           disabled={!onSearch}
           onClick={onSearch}
-          className="group mt-1 flex w-full items-center gap-2.5 rounded-md border border-transparent px-2.5 py-2 text-left text-sm font-medium transition-colors hover:border-border/70 hover:bg-background/54 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+          className="group mt-0.5 flex h-10 w-full items-center gap-2.5 rounded-md border border-transparent px-2.5 py-2 text-left text-sm font-medium transition-colors hover:border-border/70 hover:bg-background/54 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
         >
           <Search className="size-4 text-muted-foreground" />
           <span className="flex-1">Search</span>
@@ -143,6 +149,21 @@ export function SessionList({
         </button>
       </div>
 
+      <div className="flex h-10 shrink-0 items-center justify-between pl-5 pr-4 text-muted-foreground">
+        <h2 className="text-[11px] font-semibold uppercase tracking-widest">Sessions</h2>
+        {parents.length > 0 && (
+          <button
+            type="button"
+            aria-label="Collapse all sessions"
+            title="Collapse all sessions"
+            className="grid size-7 place-items-center rounded hover:text-foreground disabled:opacity-40"
+            disabled={!treeRows.some(row => row.hasChildren && !collapsedSessionIDs.has(row.session.id))}
+            onClick={() => collapseSessionGroups(parents)}
+          >
+            <ChevronsDownUp className="size-4" />
+          </button>
+        )}
+      </div>
       <ScrollArea className="flex-1">
         {loading && sessions.length === 0 ? (
           <div className="flex h-full min-h-40 items-center justify-center p-4 text-sm text-muted-foreground">
@@ -151,12 +172,14 @@ export function SessionList({
         ) : sessions.length === 0 ? (
           <div className="p-4 text-sm text-muted-foreground">No sessions yet.</div>
         ) : (
-          <div className="session-list-rows space-y-1.5 p-2.5">
-            {treeRows.map(({ session, depth, hasChildren }, index) => (
+          <div className="session-list-rows px-2.5 pb-2.5">
+            {treeRows.map(({ session, depth, hasChildren, branches, summary }) => (
               <SessionRow
                 key={session.id}
                 session={session}
-                shortcut={index < 5 ? String(index + 1) : undefined}
+                shortcut={shortcuts.get(session.id)}
+                branches={branches}
+                summary={summary}
                 selected={selectedSessionID === session.id}
                 hasError={errorSessionIDs.has(session.id)}
                 attention={sessionAttention(session, lastSeenSeqBySession)}
@@ -200,6 +223,8 @@ function SessionRow({
   onMove,
   onArchive,
   depth,
+  branches,
+  summary,
   hasChildren,
   expanded,
   onToggle,
@@ -220,6 +245,8 @@ function SessionRow({
   onMove?: () => void
   onArchive?: () => void
   depth: number
+  branches: boolean[]
+  summary?: ReturnType<typeof summarizeHiddenSessions>
   hasChildren: boolean
   expanded: boolean
   onToggle: () => void
@@ -234,26 +261,35 @@ function SessionRow({
       data-parent-session-id={session.parent_session_id || undefined}
       data-lineage-depth={depth}
       data-pinned={pinned ? 'true' : undefined}
-      className={cn(
-        'session-row group flex w-full items-center rounded-md border border-transparent transition-colors hover:border-border/70 hover:bg-background/54 focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring',
-        selected && 'border-primary/30 bg-background/80 shadow-sm',
-        archived &&
-          'border-dashed border-border/80 bg-surface-muted/65 text-muted-foreground hover:border-border hover:bg-surface-muted/80',
-      )}
-      style={{
-        marginInlineStart: `${Math.min(depth, 4) * 12}px`,
-        width: `calc(100% - ${Math.min(depth, 4) * 12}px)`,
-      }}
+      className="session-row"
+      data-archived={archived || undefined}
+      style={{ '--depth': depth } as CSSProperties}
     >
+      {branches.map((continues, level) => {
+        const direct = level === depth - 1
+        if (!direct && !continues) return null
+        return (
+          <span
+            key={level}
+            aria-hidden="true"
+            className={cn('session-guide', direct && 'branch', !continues && 'last')}
+            style={{ '--level': level } as CSSProperties}
+          />
+        )
+      })}
       {hasChildren ? (
         <button
           type="button"
           aria-label={`${expanded ? 'Collapse' : 'Expand'} ${title}`}
           aria-expanded={expanded}
+          title={summary?.label}
+          aria-description={summary?.label}
           onClick={onToggle}
-          className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground max-md:-my-1 max-md:size-11 pointer-coarse:-my-1 pointer-coarse:size-11"
+          className="session-disclosure"
         >
-          {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+          <span className="session-chevron" aria-hidden="true">
+            {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+          </span>
         </button>
       ) : null}
       <button
@@ -261,58 +297,37 @@ function SessionRow({
         onClick={onSelect}
         aria-current={selected ? 'true' : undefined}
         aria-label={archived ? `${title} archived` : title}
-        className={cn(
-          'grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 py-2 pr-2.5 text-left focus-visible:outline-none',
-          hasChildren ? 'pl-1' : 'pl-2.5',
-        )}
+        className="session-select"
+        title={`${title} · ${agentLabels[session.agent_type]}`}
       >
-        <StatusBadge status={session.status} attention={attention} hasError={hasError} />
-        <span
-          className="flex min-w-0 items-center gap-1.5 text-sm font-medium"
-        >
-          <span
-            className={cn(
-              'truncate',
-              archived && 'text-muted-foreground line-through decoration-muted-foreground/60',
-            )}
-          >
-            {title}
-          </span>
-          {session.muted && <span title="Session muted" aria-label="Session muted" role="img">
-            <BellOff className="size-3.5 text-muted-foreground" aria-hidden="true" />
-          </span>}
-          <Badge
-            aria-hidden="true"
-            variant="outline"
-            className="hidden min-h-4 shrink-0 whitespace-nowrap rounded px-1.5 py-0 text-[9px] font-normal leading-4 text-muted-foreground group-hover:inline-flex"
-          >
-            {agentLabels[session.agent_type]}
-          </Badge>
+        <span className="session-status" title={summary?.label}>
+          <StatusBadge className="size-full" status={session.status} attention={attention} hasError={hasError} />
+          {summary && <span aria-hidden="true" className="session-child-status" data-state={summary.state} />}
         </span>
+        <span className="session-identity">
+          <span className="truncate">{title}</span>
+          {session.muted && (
+            <span title="Session muted" aria-label="Session muted" role="img" className="shrink-0">
+              <BellOff className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            </span>
+          )}
+          <span aria-hidden="true" className="session-host">{agentLabels[session.agent_type]}</span>
+        </span>
+        {shortcut && <ShortcutReveal shortcut={shortcut} />}
       </button>
-      <div className="flex h-8 shrink-0 items-center">
-        {shortcut ? (
-          <ShortcutReveal shortcut={shortcut} trailingGap />
-        ) : null}
-        {!archived && (pinned || onPinChange) ? (
-          <button
-            type="button"
-            aria-label={onPinChange ? (pinned ? 'Unpin session' : 'Pin session') : 'Pinned session'}
-            title={onPinChange ? (pinned ? `Unpin ${title}` : `Pin ${title} to top`) : `${title} is pinned`}
-            disabled={pinPending || !onPinChange}
-            onClick={() => onPinChange?.(!pinned)}
-            className={cn(
-              'flex size-8 items-center justify-center rounded transition-all hover:bg-background/70',
-              pinPending && 'opacity-40',
-              pinned
-                ? 'text-primary opacity-100'
-                : 'text-muted-foreground opacity-100 md:pointer-events-none md:opacity-0 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100',
-            )}
-          >
-            <Pin className={cn('size-4', pinned && 'fill-primary/20')} />
-          </button>
-        ) : null}
-      </div>
+      {!archived && (pinned || onPinChange) ? (
+        <button
+          type="button"
+          aria-label={onPinChange ? (pinned ? 'Unpin session' : 'Pin session') : 'Pinned session'}
+          title={onPinChange ? (pinned ? `Unpin ${title}` : `Pin ${title} to top`) : `${title} is pinned`}
+          disabled={pinPending || !onPinChange}
+          onClick={() => onPinChange?.(!pinned)}
+          aria-pressed={pinned}
+          className="session-pin"
+        >
+          <Pin className={cn('size-4', pinned && 'fill-primary/20')} />
+        </button>
+      ) : null}
     </div>
   )
 
@@ -389,12 +404,16 @@ const contextMenuItemClass =
 type SessionTreeRow = {
   session: Session
   depth: number
+  branches: boolean[]
+  summary?: ReturnType<typeof summarizeHiddenSessions>
   hasChildren: boolean
 }
 
 function buildSessionTreeRows(
   sessions: Session[],
   collapsed: ReadonlySet<string>,
+  errors: ReadonlySet<string>,
+  lastSeen: Record<string, number>,
 ) {
   const byID = new Map(sessions.map((session) => [session.id, session]))
   const children = new Map<string, Session[]>()
@@ -410,38 +429,79 @@ function buildSessionTreeRows(
   }
   const rows: SessionTreeRow[] = []
   const visited = new Set<string>()
-  const visit = (session: Session, depth: number) => {
+  const visit = (session: Session, branches: boolean[]) => {
     if (visited.has(session.id)) return
     visited.add(session.id)
     const descendants = children.get(session.id) ?? []
-    rows.push({ session, depth, hasChildren: descendants.length > 0 })
-    if (!collapsed.has(session.id)) descendants.forEach((child) => visit(child, depth + 1))
+    const summary = collapsed.has(session.id) && descendants.length
+      ? summarizeHiddenSessions(descendants, children, errors, lastSeen)
+      : undefined
+    rows.push({ session, branches, depth: branches.length, hasChildren: descendants.length > 0, summary })
+    if (!collapsed.has(session.id)) {
+      descendants.forEach((child, index) => visit(child, [...branches, index < descendants.length - 1]))
+    }
   }
-  roots.forEach((session) => visit(session, 0))
+  roots.forEach((session) => visit(session, []))
   return rows
 }
 
-function ShortcutHint({ shortcut }: { shortcut: string }) {
-  const modifier = navigator.platform.toLowerCase().includes('mac') ? '⌘' : 'Ctrl '
-  return (
-    <kbd
-      aria-hidden="true"
-      className="inline-flex w-9 shrink-0 items-center justify-center rounded border border-border/70 bg-background/70 px-1 py-0.5 text-[10px] font-medium text-muted-foreground"
-    >
-      {modifier}{shortcut}
-    </kbd>
-  )
+function summarizeHiddenSessions(
+  descendants: Session[],
+  children: Map<string, Session[]>,
+  errors: ReadonlySet<string>,
+  lastSeen: Record<string, number>,
+) {
+  const counts = { error: 0, waiting: 0, unseen: 0, running: 0 }
+  const pending = [...descendants]
+  while (pending.length) {
+    const child = pending.pop()!
+    pending.push(...(children.get(child.id) ?? []))
+    if (child.muted || child.archived_at) continue
+
+    const attention = sessionAttention(child, lastSeen)
+    if (errors.has(child.id) || child.status === 'failed') counts.error++
+    else if (attention === 'pending-input' || attention === 'pending-permission') counts.waiting++
+    else if (attention === 'unseen-idle') counts.unseen++
+    else if (child.status === 'running') counts.running++
+  }
+
+  const state = (['error', 'waiting', 'unseen', 'running'] as const).find(key => counts[key])
+  if (!state) return
+  const details = [
+    counts.error && `${counts.error} with errors`,
+    counts.waiting && `${counts.waiting} awaiting input or approval`,
+    counts.unseen && `${counts.unseen} finished with unseen results`,
+    counts.running && `${counts.running} running`,
+  ].filter(Boolean).join(' · ')
+  return { state, label: `Subsessions: ${details}` }
 }
 
-function ShortcutReveal({ shortcut, trailingGap = false }: { shortcut: string; trailingGap?: boolean }) {
-  return (
-    <span
-      className={cn(
-        'pointer-events-none hidden overflow-hidden opacity-0 transition-[width,margin,opacity] duration-150 md:inline-flex md:w-0 md:group-hover:w-9 md:group-hover:opacity-100 md:group-focus-within:w-9 md:group-focus-within:opacity-100',
-        trailingGap && 'md:group-hover:mr-1 md:group-focus-within:mr-1',
-      )}
-    >
-      <ShortcutHint shortcut={shortcut} />
-    </span>
-  )
+function isMac() {
+  return navigator.platform.toLowerCase().includes('mac')
+}
+
+function useShortcutModifier() {
+  const [held, setHeld] = useState(false)
+  useEffect(() => {
+    const key = isMac() ? 'Meta' : 'Control'
+    const update = (event: KeyboardEvent) => {
+      if (event.key === key) setHeld(event.type === 'keydown')
+    }
+    const clear = () => setHeld(false)
+    window.addEventListener('keydown', update, true)
+    window.addEventListener('keyup', update, true)
+    window.addEventListener('blur', clear)
+    document.addEventListener('visibilitychange', clear)
+    return () => {
+      window.removeEventListener('keydown', update, true)
+      window.removeEventListener('keyup', update, true)
+      window.removeEventListener('blur', clear)
+      document.removeEventListener('visibilitychange', clear)
+    }
+  }, [])
+  return held
+}
+
+function ShortcutReveal({ shortcut }: { shortcut: string }) {
+  return <kbd aria-hidden="true" className="sidebar-shortcut">{isMac() ? '⌘' : 'Ctrl '}{shortcut}</kbd>
 }

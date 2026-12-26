@@ -13,6 +13,14 @@ export function useSessionGroupPreference() {
     const next = parseSnapshot(readSnapshot())
     if (next.has(sessionID)) next.delete(sessionID)
     else next.add(sessionID)
+    save(next)
+  }
+
+  function collapseSessionGroups(ids: string[]) {
+    save(new Set([...parseSnapshot(readSnapshot()), ...ids]))
+  }
+
+  function save(next: Set<string>) {
     fallbackSnapshot = JSON.stringify([...next])
     try {
       window.localStorage.setItem(sessionGroupStorageKey, fallbackSnapshot)
@@ -24,7 +32,7 @@ export function useSessionGroupPreference() {
     window.dispatchEvent(new Event(changeEvent))
   }
 
-  return { collapsedSessionIDs, toggleSessionGroup }
+  return { collapsedSessionIDs, toggleSessionGroup, collapseSessionGroups }
 }
 
 function readSnapshot(): string | null {

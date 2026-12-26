@@ -507,7 +507,7 @@ function App() {
   }, [])
 
   const selectAppView = useCallback(
-    (view: AppView, historyMode: Exclude<SessionRouteHistoryMode, 'none'> = 'push', filePath: string | null = null) => {
+    (view: AppView, historyMode: Exclude<SessionRouteHistoryMode, 'none'> = 'push', filePath: string | null = null, fromChat = false) => {
       if (view === 'session') {
         setComposerFocusRequest((current) => current + 1)
       }
@@ -523,6 +523,7 @@ function App() {
         view,
         sessionsRef.current,
         view === 'files' ? (filePath ?? (openFileRef.current?.workspace === workspace ? openFileRef.current.file.path : null)) : null,
+        fromChat,
       )
     },
     [],
@@ -1755,7 +1756,7 @@ function App() {
         const currentSession = sessionsRef.current.find((item) => item.id === selectedSessionIDRef.current)
         if (!currentSession || workspaceIdentity(currentSession) !== workspace) return
         showWorkspaceFile(selectedSessionID, workspace, content)
-        selectAppView('files', 'push', content.path)
+        selectAppView('files', 'push', content.path, appViewRef.current === 'session')
       } catch (openError) {
         setError(messageFromError(openError))
       }
@@ -1783,6 +1784,13 @@ function App() {
     setWorkspaceFile(null)
     handleWorkspaceFileDirty(false)
     setWorkspaceFileNotice(null)
+    if (window.history.state?.fromChat) {
+      // Stop the file route from reopening the preview while Back is pending.
+      appViewRef.current = 'session'
+      setAppView('session')
+      window.history.back()
+      return
+    }
     writeSelectedSessionRoute(selectedSessionIDRef.current, 'push', 'files', sessionsRef.current)
   }, [handleWorkspaceFileDirty, setWorkspaceFile])
 
@@ -3245,6 +3253,7 @@ function writeSelectedSessionRoute(
   view: AppView = 'session',
   sessions: Session[] = [],
   filePath: string | null = null,
+  fromChat = false,
 ) {
   if (typeof window === 'undefined') {
     return
@@ -3271,7 +3280,7 @@ function writeSelectedSessionRoute(
     window.history.replaceState({}, '', url)
     return
   }
-  window.history.pushState({}, '', url)
+  window.history.pushState(fromChat ? { fromChat } : {}, '', url)
 }
 
 function writeSpotlightResultRoute(

@@ -65,7 +65,7 @@ test('session list exposes spotlight search without the old filter controls', as
   expect(onSearch).toHaveBeenCalledOnce()
 })
 
-test('session list shows hover-only shortcuts for the first five sessions', () => {
+test('session list shows shortcuts for the first five sessions', () => {
   const extraSessions = [
     sessionFixture('sess_3', 'Third'),
     sessionFixture('sess_4', 'Fourth'),
@@ -87,15 +87,6 @@ test('session list shows hover-only shortcuts for the first five sessions', () =
     `${modifier}5`,
   ])
   const sessionRows = container.querySelectorAll('.session-row')
-  expect(sessionRows[0].querySelector('kbd')?.parentElement).toHaveClass(
-    'hidden',
-    'overflow-hidden',
-    'opacity-0',
-    'md:inline-flex',
-    'md:w-0',
-    'md:group-hover:w-9',
-    'md:group-hover:opacity-100',
-  )
   expect(sessionRows[4].querySelector('kbd')).toHaveTextContent(`${modifier}5`)
   expect(sessionRows[5].querySelector('kbd')).toBeNull()
 })
@@ -125,14 +116,7 @@ test('session rows show status as a dot indicator', () => {
 test('session rows show the agent only as a lightweight hover badge and omit update time metadata', () => {
   const { container } = render(<SessionListHarness sessions={[sessions[0]]} />)
 
-  expect(screen.getByText('Fake')).toHaveClass(
-    'hidden',
-    'min-h-4',
-    'text-[9px]',
-    'font-normal',
-    'text-muted-foreground',
-    'group-hover:inline-flex',
-  )
+  expect(screen.getByText('Fake')).toHaveClass('session-host')
   expect(container.querySelector('.session-row-meta')).not.toBeInTheDocument()
 })
 
@@ -144,7 +128,7 @@ test.each([
 ] as const)('session rows label the %s agent badge as %s', (agentType, label) => {
   render(<SessionListHarness sessions={[{ ...sessions[0], agent_type: agentType }]} />)
 
-  expect(screen.getByText(label)).toHaveClass('hidden', 'group-hover:inline-flex')
+  expect(screen.getByText(label)).toHaveClass('session-host')
 })
 
 test('selected session row still shows the session status indicator', () => {
@@ -217,13 +201,13 @@ test('full session list uses the app icon instead of the text header', () => {
 
   expect(screen.getByRole('img', { name: 'Threave' })).toHaveAttribute('src', '/icon.svg')
   expect(screen.queryByText('Threave')).not.toBeInTheDocument()
-  expect(screen.queryByRole('heading', { name: 'Sessions' })).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Sessions' })).toBeInTheDocument()
 })
 
 test('embedded session list hides desktop header controls', () => {
   render(<SessionListHarness variant="embedded" />)
 
-  expect(screen.queryByRole('heading', { name: 'Sessions' })).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Sessions' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Theme: System' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Create session' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument()
@@ -237,8 +221,7 @@ test('pinned sessions use only a persistent highlighted pin treatment', () => {
 
   expect(container.querySelectorAll('.session-row')[0]).toHaveAttribute('data-session-id', pinned.id)
   expect(container.querySelector(`[data-session-id="${pinned.id}"]`)).toHaveAttribute('data-pinned', 'true')
-  expect(screen.getByRole('button', { name: 'Unpin session' })).toHaveClass('text-primary', 'opacity-100')
-  expect(screen.getByRole('button', { name: 'Unpin session' })).toHaveClass('justify-center')
+  expect(screen.getByRole('button', { name: 'Unpin session' })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.queryByText('Pinned')).not.toBeInTheDocument()
   expect(screen.queryByText('Recent')).not.toBeInTheDocument()
 })
@@ -315,59 +298,40 @@ test('session context menu targets archive and disables invalid child actions', 
   expect(screen.getByRole('menuitem', { name: 'Restore session' })).toBeInTheDocument()
 })
 
-test('unpinned session action stays visible on mobile and becomes hover-only on desktop', () => {
+test('unpinned sessions expose a separate toggle button', () => {
   render(<SessionListHarness sessions={[sessions[0]]} onPinChange={() => undefined} />)
-
-  expect(screen.getByRole('button', { name: 'Pin session' })).toHaveClass(
-    'size-8',
-    'justify-center',
-    'opacity-100',
-    'md:pointer-events-none',
-    'md:opacity-0',
-    'md:group-hover:pointer-events-auto',
-    'md:group-hover:opacity-100',
-  )
+  const pin = screen.getByRole('button', { name: 'Pin session' })
+  expect(pin).toHaveAttribute('aria-pressed', 'false')
+  expect(pin.parentElement).toHaveClass('session-row')
 })
 
-test.each([false, true])('pin sits close to the row edge without shrinking its target (pinned: %s)', (pinned) => {
-  render(<SessionListHarness sessions={[{
-    ...sessions[0], pinned_at: pinned ? '2026-09-09T12:00:00Z' : undefined,
-  }]} onPinChange={() => undefined} />)
-
-  const pin = screen.getByRole('button', { name: pinned ? 'Unpin session' : 'Pin session' })
-  expect(pin).toHaveClass('size-8', 'justify-center')
-  expect(pin.parentElement).not.toHaveClass('mr-1')
-  expect(pin.parentElement).not.toHaveClass('pr-2')
+test('modifier reveal clears when the key, window or document loses focus', () => {
+  const { container } = render(<SessionListHarness />)
+  const sidebar = container.querySelector('aside')
+  const key = navigator.platform.toLowerCase().includes('mac') ? 'Meta' : 'Control'
+  for (const clear of [
+    () => fireEvent.keyUp(window, { key }),
+    () => fireEvent.blur(window),
+    () => fireEvent(document, new Event('visibilitychange')),
+  ]) {
+    fireEvent.keyDown(window, { key })
+    expect(sidebar).toHaveAttribute('data-shortcuts', 'true')
+    clear()
+    expect(sidebar).not.toHaveAttribute('data-shortcuts')
+  }
 })
 
-test('session shortcuts consume row width only while hovered or focused', () => {
-  const { container } = render(
-    <SessionListHarness sessions={[sessions[0]]} onPinChange={() => undefined} />,
-  )
-
-  expect(screen.getByText(/O$/, { selector: 'kbd' })).toHaveClass('inline-flex', 'w-9', 'justify-center')
-  expect(container.querySelector('.session-row kbd')).toHaveClass('inline-flex', 'w-9', 'justify-center')
-  expect(container.querySelector('.session-row kbd')?.parentElement).toHaveClass(
-    'md:w-0',
-    'md:group-hover:w-9',
-    'md:group-focus-within:w-9',
-  )
-  expect(screen.getByRole('button', { name: 'Pin session' })).toHaveClass('size-8', 'justify-center')
-})
-
-test('navigation shortcuts slide in only while their row is hovered or focused', () => {
-  render(<SessionListHarness />)
-
-  const shortcutSlot = screen.getByText(/O$/, { selector: 'kbd' }).parentElement
-  expect(shortcutSlot).toHaveClass(
-    'hidden',
-    'overflow-hidden',
-    'opacity-0',
-    'md:inline-flex',
-    'md:w-0',
-    'md:group-hover:w-9',
-    'md:group-focus-within:w-9',
-  )
+test('collapse all includes nested groups and keeps shortcuts tied to the original session order', async () => {
+  const user = userEvent.setup()
+  const { container } = render(<SessionListHarness sessions={[
+    { ...sessionFixture('child', 'Child'), parent_session_id: 'root' },
+    sessionFixture('root', 'Root'),
+    { ...sessionFixture('leaf', 'Leaf'), parent_session_id: 'child' },
+  ]} />)
+  await user.click(screen.getByRole('button', { name: 'Collapse all sessions' }))
+  expect(container.querySelector('.session-row kbd')).toHaveTextContent(/2$/)
+  await user.click(screen.getByRole('button', { name: 'Expand Root' }))
+  expect(screen.getByRole('button', { name: 'Expand Child' })).toHaveAttribute('aria-expanded', 'false')
 })
 
 test('session list has no drag handle or drop target', () => {
@@ -394,9 +358,8 @@ test('session list renders expandable lineage without descendant count badges', 
   expect(screen.queryByText(/active$/)).not.toBeInTheDocument()
   expect(screen.queryByText(/waiting$/)).not.toBeInTheDocument()
   const toggle = parentRow?.querySelector('[aria-label="Collapse Parent"]')
-  expect(toggle).toHaveClass('size-5', 'max-md:size-11', 'pointer-coarse:size-11')
-  expect(toggle).not.toHaveClass('hover:bg-background/70')
-  expect(screen.getByRole('button', { name: 'Parent' })).toHaveClass('pl-1')
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(childRow?.querySelector('.session-guide')).toBeInTheDocument()
 
   await user.click(screen.getByRole('button', { name: 'Collapse Parent' }))
   expect(screen.queryByRole('button', { name: 'Child' })).not.toBeInTheDocument()
@@ -508,4 +471,48 @@ test.each([true, false])('session menu toggles mute when muted is %s', async (mu
   fireEvent.contextMenu(screen.getByRole('button', { name: 'Running work' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: muted ? 'Unmute session' : 'Mute session' }))
   expect(onMuteChange).toHaveBeenCalledWith('sess_running', !muted)
+})
+
+test('collapsed groups retain unseen results across expansion until read', async () => {
+  const user = userEvent.setup()
+  const parent = sessionFixture('parent', 'Parent')
+  const child = { ...sessionFixture('child', 'Child'), parent_session_id: parent.id }
+  const finished = { ...child, status: 'idle' as const, last_event_seq: 9 }
+  const { rerender } = render(<SessionListHarness sessions={[parent, child]} />)
+  const toggle = screen.getByRole('button', { name: 'Collapse Parent' })
+  await user.click(toggle)
+  expect(toggle).toHaveAccessibleDescription('Subsessions: 1 running')
+  rerender(<SessionListHarness sessions={[parent, finished]} />)
+  expect(toggle.closest('.session-row')?.querySelector('.session-status .session-child-status')).toHaveAttribute('data-state', 'unseen')
+  await user.click(toggle)
+  expect(toggle.closest('.session-row')?.querySelector('.session-status .session-child-status')).toBeNull()
+  await user.click(toggle)
+  expect(toggle).toHaveAccessibleDescription('Subsessions: 1 finished with unseen results')
+  rerender(<SessionListHarness sessions={[parent, finished]} lastSeenSeqBySession={{ child: 9 }} />)
+  expect(toggle.closest('.session-row')?.querySelector('.session-status .session-child-status')).toBeNull()
+  expect(toggle).not.toHaveAttribute('title')
+})
+
+test('hidden descendants prioritize errors, requests, unseen results and running work', () => {
+  window.localStorage.setItem(sessionGroupStorageKey, JSON.stringify(['root', 'child']))
+  const root = sessionFixture('root', 'Root')
+  const child = { ...sessionFixture('child', 'Child'), parent_session_id: root.id, muted: true }
+  const running = { ...sessionFixture('running', 'Running'), parent_session_id: child.id }
+  const finished = { ...running, id: 'done', status: 'idle' as const, event_count: 4 }
+  const waiting = { ...running, id: 'waiting', pending_permission_count: 1 }
+  const failed = { ...running, id: 'failed', status: 'failed' as const }
+  const group = [root, child, running, finished]
+  const { rerender } = render(<SessionListHarness sessions={[...group, waiting, failed]} />)
+  const toggle = screen.getByRole('button', { name: 'Expand Root' })
+  const indicator = () => toggle.closest('.session-row')?.querySelector('.session-status .session-child-status')
+  expect(indicator()).toHaveAttribute('data-state', 'error')
+  expect(toggle).toHaveAttribute('title', 'Subsessions: 1 with errors · 1 awaiting input or approval · 1 finished with unseen results · 1 running')
+  rerender(<SessionListHarness sessions={[...group, waiting]} />)
+  expect(indicator()).toHaveAttribute('data-state', 'waiting')
+  rerender(<SessionListHarness sessions={group} />)
+  expect(indicator()).toHaveAttribute('data-state', 'unseen')
+  rerender(<SessionListHarness sessions={[root, child, running]} errorSessionIDs={new Set(['running'])} />)
+  expect(indicator()).toHaveAttribute('data-state', 'error')
+  rerender(<SessionListHarness sessions={[root, child]} />)
+  expect(indicator()).toBeNull()
 })

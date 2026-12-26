@@ -2620,6 +2620,23 @@ test('desktop pane resize handles update persisted widths', async () => {
   })
 })
 
+test('closing a file linked from a message returns to the same chat', async () => {
+  const user = userEvent.setup()
+  vi.stubGlobal('fetch', fetchMock({
+    fileEntry: true,
+    events: [event(1, 'agent.message.completed', { text: 'See [source](/repo/main.go).' })],
+  }))
+  render(<App />)
+
+  await user.click(await screen.findByRole('link', { name: 'source' }))
+  await user.click(await screen.findByRole('button', { name: 'Close file viewer' }))
+
+  expect(await screen.findByRole('link', { name: 'source' })).toBeInTheDocument()
+  await waitFor(() => expect(window.location.pathname).toBe('/sessions/inspect-repo'))
+  await user.click(screen.getAllByRole('button', { name: 'Show files' })[0])
+  expect(await screen.findByText('No file selected')).toBeInTheDocument()
+})
+
 test('file browser opens the inline files view', async () => {
   const user = userEvent.setup()
   vi.stubGlobal('fetch', fetchMock({ fileEntry: true }))
