@@ -164,6 +164,7 @@ func (api API) goalTurns(ctx context.Context, agent agents.Agent, input agents.A
 			break
 		}
 		input.ProviderSessionID = session.ProviderSessionID
+		input.Context = ""
 		input.Workdir = sessionWorkspacePath(session, api.workdir)
 		if err := emit(ctx, agents.AgentEvent{Type: "agent.goal.checkpoint", Role: "system", Status: "completed", Payload: map[string]any{"turn": turn, "text": progress}}); err != nil {
 			return result, terminal, err

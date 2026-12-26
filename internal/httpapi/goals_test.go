@@ -119,10 +119,21 @@ func (a *goalTestAgent) Run(ctx context.Context, input agents.AgentInput, emit a
 	}
 	text := "Goal continue: migrated first table"
 	if a.fallbackCalls > 1 {
-		if input.ProviderSessionID != "thread" || !strings.Contains(input.Message, "migrated first table") {
+		if input.Context != "" || input.ProviderSessionID != "thread" || !strings.Contains(input.Message, "migrated first table") {
 			return errors.New("lost progress")
 		}
 		text = "Goal completed: checked both tables"
+	}
+	if a.mode == "fallback" && a.fallbackCalls == 1 {
+		if !strings.Contains(input.Context, "This session is running inside Threave") {
+			return errors.New("missing introduction")
+		}
+		if err := emit(ctx, agents.AgentEvent{Type: "agent.run.started", Role: "assistant", Status: "started", Payload: map[string]any{
+			"provider": "codex", "provider_event_type": "thread/start", "thread_id": "thread",
+		}}); err != nil {
+			return err
+		}
+		return emit(ctx, agents.AgentEvent{Type: "agent.message.completed", Role: "assistant", Status: "completed", Payload: map[string]any{"text": text}})
 	}
 	return (finalResponseAgent{text: text}).Run(ctx, input, emit)
 }
@@ -138,7 +149,11 @@ func TestGoalRunOutcomes(t *testing.T) {
 			ctx := context.Background()
 			agent := &goalTestAgent{mode: tc.mode}
 			db, _, runs, handler := newIntegrationAPI(t, ctx, agent)
-			session := commandSession(t, db, agent.Type(), "thread")
+			thread := "thread"
+			if tc.mode == "fallback" {
+				thread = ""
+			}
+			session := commandSession(t, db, agent.Type(), thread)
 			if tc.mode == "plan" {
 				_, err := db.UpdateSessionAgentOptions(ctx, store.UpdateSessionAgentOptionsParams{ID: session.ID, AgentOptions: json.RawMessage(`{"codex":{"planning_mode":true}}`)})
 				if err != nil {

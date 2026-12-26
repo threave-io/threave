@@ -13,18 +13,7 @@ func delegationInstructions(session store.Session) string {
 	if d != nil && d.Mode == "disabled" {
 		return "Do the work yourself. Do not delegate to Threave children or native subagents."
 	}
-	defaults := "inherit its provider, resolved options, and workspace"
-	if d != nil {
-		defaults = "use this session's subagent defaults and workspace"
-	}
-	base := fmt.Sprintf(`You can use Threave's CLI to delegate independent work to child agents and monitor their exact runs. New runs automatically become children of this session and %s unless you override supported settings.
-
-To delegate a named task:
-  "$THREAVE_BIN" run --title "TASK NAME" --prompt-file task.md --detach --json
-
-The result contains the child session ID and exact run ID. Then use:
-  "$THREAVE_BIN" runs wait RUN_ID --timeout 10m --json
-  "$THREAVE_BIN" runs report RUN_ID --json`, defaults)
+	base := `Threave supports delegating work to child agents through "$THREAVE_BIN" run. Child agents share the current workspace by default.`
 	if d == nil {
 		return base
 	}

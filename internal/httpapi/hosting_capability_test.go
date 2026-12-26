@@ -30,28 +30,14 @@ func TestAgentRuntimeContextIntroducesOrchestrationAndDelegation(t *testing.T) {
 	context := (API{}).agentRuntimeContext(store.Session{
 		ID:            "sess_root",
 		WorkspacePath: t.TempDir(),
-	}, "run_root")
+	})
 	for _, expected := range []string{
 		"This session is running inside Threave",
-		"agent orchestration service",
-		"multiple concurrent agents",
-		"This is a root session.",
-		"Current session ID: sess_root",
-		"Current run ID: run_root",
-		"Parent session ID: none",
+		"It is a root session.",
 		"$THREAVE_SESSION_ID",
 		"$THREAVE_RUN_ID",
-		"delegate independent work to child agents",
-		"New runs automatically become children of this session",
-		`run --title "TASK NAME" --prompt-file task.md --detach --json`,
-		"runs wait RUN_ID --timeout 10m --json",
-		"runs report RUN_ID --json",
-		`search "QUERY" --session current --format ndjson`,
-		"You can search past chats across Threave sessions",
-		`search "QUERY" --session none --format ndjson`,
-		"Chat history search always spans sessions",
-		"it does not limit which chats are searched",
-		"Results include session IDs and history event sequence numbers",
+		`"$THREAVE_BIN" run`,
+		`"$THREAVE_BIN" search`,
 		`"$THREAVE_BIN" commands --json`,
 	} {
 		if !strings.Contains(context, expected) {
@@ -65,15 +51,10 @@ func TestAgentRuntimeContextIdentifiesDelegatedChild(t *testing.T) {
 		ID:              "sess_child",
 		ParentSessionID: "sess_parent",
 		WorkspacePath:   t.TempDir(),
-	}, "run_child")
+	})
 	for _, expected := range []string{
-		"This is a delegated child session.",
-		"Current session ID: sess_child",
-		"Current run ID: run_child",
-		"Parent session ID: sess_parent",
-		"You can search past chats across Threave sessions",
-		`search "QUERY" --session none --format ndjson`,
-		`search "QUERY" --session current --format ndjson`,
+		"It is a child session of sess_parent.",
+		`"$THREAVE_BIN" search`,
 	} {
 		if !strings.Contains(context, expected) {
 			t.Fatalf("runtime context missing %q: %s", expected, context)

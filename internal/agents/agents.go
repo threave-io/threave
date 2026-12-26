@@ -149,14 +149,14 @@ type SteeringBroker interface {
 // ProviderMessage composes the provider prompt without modifying the original
 // message.
 func (input AgentInput) ProviderMessage() string {
-	var parts []string
-	if runtimeContext := strings.TrimSpace(input.Context); runtimeContext != "" {
-		parts = append(parts, "<threave_context>\n"+runtimeContext+"\n</threave_context>")
+	context := strings.TrimSpace(input.Context)
+	if context == "" {
+		return input.Message
 	}
-	if input.Message != "" {
-		parts = append(parts, input.Message)
+	if input.Message == "" {
+		return context
 	}
-	return strings.Join(parts, "\n\n")
+	return input.Message + "\n\n" + context
 }
 
 // ApplyEnvironment adds run-scoped environment values to cmd without changing

@@ -10,19 +10,19 @@ import (
 
 func TestSessionWorkerInstructions(t *testing.T) {
 	parent := store.Session{AgentType: "codex", WorkspacePath: t.TempDir(), AgentOptions: json.RawMessage(`{"delegation":{"mode":"encouraged","prefer_threave":true,"agent":"direct","model":"qwen4","max_concurrent":3}}`)}
-	got := (API{}).agentRuntimeContext(parent, "run")
-	for _, want := range []string{"Delegate independent", "Use Threave child runs", "at most 3", "qwen4", "no tools", "run --title"} {
+	got := (API{}).agentRuntimeContext(parent)
+	for _, want := range []string{"Delegate independent", "Use Threave child runs", "at most 3", "qwen4", "no tools", `"$THREAVE_BIN" run`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q", want)
 		}
 	}
 	parent.AgentOptions = json.RawMessage(`{"delegation":{"mode":"disabled"}}`)
-	got = (API{}).agentRuntimeContext(parent, "run")
-	if strings.Contains(got, "run --title") || !strings.Contains(got, "Do not delegate") || !strings.Contains(got, "search ") {
+	got = (API{}).agentRuntimeContext(parent)
+	if strings.Contains(got, `"$THREAVE_BIN" run`) || !strings.Contains(got, "Do not delegate") || !strings.Contains(got, "search.") {
 		t.Error(got)
 	}
 	parent.AgentType = "direct"
-	if (API{}).agentRuntimeContext(parent, "run") != "" {
+	if (API{}).agentRuntimeContext(parent) != "" {
 		t.Error("direct received tool instructions")
 	}
 }

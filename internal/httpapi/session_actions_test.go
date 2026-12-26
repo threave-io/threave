@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -215,6 +216,14 @@ func TestBusySessionCommandsAdvanceQueue(t *testing.T) {
 			input := nextCommandTestInput(t, agent)
 			if input.Message != "follow-up" || input.ProviderSessionID != test.nextThread {
 				t.Fatalf("unexpected follow-up: %#v", input)
+			}
+			prompt := input.ProviderMessage()
+			if test.nextThread == "" {
+				if !strings.HasPrefix(prompt, "follow-up\n\nThis session is running inside Threave") {
+					t.Fatalf("missing introduction after clear: %q", prompt)
+				}
+			} else if prompt != "follow-up" {
+				t.Fatalf("unexpected context on resume: %q", prompt)
 			}
 			waitFor(t, func() bool { return !runs.Active(session.ID) })
 			count := 0

@@ -14,7 +14,7 @@ func TestAgentInputProviderMessageKeepsOriginalMessageSeparate(t *testing.T) {
 	}
 
 	got := input.ProviderMessage()
-	want := "<threave_context>\nHosting is available through threave host.\n</threave_context>\n\nbuild the app"
+	want := "build the app\n\nHosting is available through threave host."
 	if got != want {
 		t.Fatalf("expected provider message %q, got %q", want, got)
 	}

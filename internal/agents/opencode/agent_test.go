@@ -414,7 +414,7 @@ func runFakeOpenCode() {
 		case "session/prompt":
 			if expected := os.Getenv("GORCHESTRA_FAKE_OPENCODE_EXPECT_CONTEXT"); expected != "" {
 				prompt := fakeOpenCodePromptText(request)
-				if !strings.Contains(prompt, "<threave_context>\n"+expected+"\n</threave_context>") || !strings.HasSuffix(prompt, "\n\nhello") {
+				if prompt != "hello\n\n"+expected {
 					os.Exit(11)
 				}
 			}

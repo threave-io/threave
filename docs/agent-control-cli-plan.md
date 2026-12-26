@@ -142,49 +142,23 @@ provider process:
 - `THREAVE_SESSION_ID`: the current session, used as the default child parent.
 - `THREAVE_RUN_ID`: the exact current run, recorded as the child's spawning run.
 
-For normal message runs, it also prefixes the provider prompt with this text:
+For the first message of a new provider conversation, Threave appends a short
+introduction after a blank line. A typical root session receives the following text.
 
-```xml
-<threave_context>
-This session is running inside Threave, an agent orchestration service that coordinates multiple concurrent agents across supported providers.
-This is a root session.
+```text
+This session is running inside Threave, an orchestration platform for coding agents. It is a root session.
 
-Current session ID: sess_current
-Current run ID: run_current
-Parent session ID: none
+Threave supports delegating work to child agents through "$THREAVE_BIN" run. Child agents share the current workspace by default.
 
-The current session and run IDs are also available as $THREAVE_SESSION_ID and $THREAVE_RUN_ID.
-
-You can use Threave's CLI to delegate independent work to child agents and monitor their exact runs. New runs automatically become children of this session and inherit its provider, resolved options, and workspace unless you override supported settings.
-
-To delegate a named task:
-  "$THREAVE_BIN" run --title "TASK NAME" --prompt-file task.md --detach --json
-
-The result contains the child session ID and exact run ID. Then use:
-  "$THREAVE_BIN" runs wait RUN_ID --timeout 10m --json
-  "$THREAVE_BIN" runs report RUN_ID --json
-
-You can search past chats across Threave sessions to find earlier discussions, decisions, and agent work. Search session titles and durable chat history without workspace files:
-  "$THREAVE_BIN" search "QUERY" --session none --format ndjson
-
-To also search this session's workspace files:
-  "$THREAVE_BIN" search "QUERY" --session current --format ndjson
-
-Chat history search always spans sessions. The --session option only selects the workspace files to include; it does not limit which chats are searched. Results include session IDs and history event sequence numbers so you can identify the source.
-
-Use "$THREAVE_BIN" commands --json to discover the complete CLI contract. Use runs watch to stream activity. Child sessions share this workspace, so assign disjoint edits when delegating parallel work.
-
-The previous GORCHESTRA_BIN, GORCHESTRA_SESSION_ID, GORCHESTRA_RUN_ID, and GORCHESTRA_API_URL variables remain available for older tooling.
-</threave_context>
+Previous conversations can be searched with "$THREAVE_BIN" search. The current session and run IDs are available as $THREAVE_SESSION_ID and $THREAVE_RUN_ID. The command "$THREAVE_BIN" commands --json lists available commands.
 ```
 
-Delegated sessions receive the same bootstrap with `This is a delegated child
-session.` and their concrete parent session ID. They retain the delegation
-instructions because they may create deeper child sessions within the service's
-configured lineage limit.
+Child sessions identify their parent. Delegation settings can change the guidance.
+Resumed conversations skip the introduction. Clearing a conversation removes its
+provider session ID, so the next message receives a fresh introduction. Delivery
+instructions still accompany applicable turns. The UI stores the original message.
 
-The original user message follows after a blank line and remains separately
-persisted for the UI. Codex, Claude, OpenCode, and Pi all use the same
+Codex, Claude, OpenCode, and Pi all use the same
 `AgentInput.ProviderMessage()` wrapper. The deterministic fake test adapter does
 not invoke an external harness and intentionally reads the original message.
 
@@ -192,8 +166,8 @@ When `.gorchestra/host.yaml` exists in the session workspace, the context also
 includes:
 
 ```text
-This workspace has a Gorchestra hosted-preview recipe at .gorchestra/host.yaml.
-Use "$GORCHESTRA_BIN" host validate|status|start|stop|restart|check|logs|url to manage this session's preview. The CLI targets this session automatically through GORCHESTRA_SESSION_ID and GORCHESTRA_API_URL.
+This workspace has a Threave hosted-preview recipe at .gorchestra/host.yaml.
+The command "$THREAVE_BIN" host manages this session's preview.
 ```
 
 ### Foreground, detached, and background behavior

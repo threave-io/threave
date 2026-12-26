@@ -1582,7 +1582,7 @@ func runFakeAppServer(mode string) {
 		case "turn/start":
 			if expected := os.Getenv("GORCHESTRA_FAKE_CODEX_EXPECT_CONTEXT"); expected != "" {
 				prompt := fakeCodexPromptText(request.Params)
-				if !strings.Contains(prompt, "<threave_context>\n"+expected+"\n</threave_context>") || !strings.HasSuffix(prompt, "\n\nSay hello") {
+				if prompt != "Say hello\n\n"+expected {
 					os.Exit(11)
 				}
 			}
