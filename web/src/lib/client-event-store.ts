@@ -1,5 +1,5 @@
 import type { AgentEvent, EventHistoryResponse } from '@/lib/api'
-import { reconcileInputEvents, unresolvedInputEvents } from '@/lib/input-events'
+import { reconcileControlEvents, unresolvedControlEvents } from '@/lib/control-events'
 import { isTransientEvent, lastSeq } from '@/lib/events'
 import {
   appendBoundedEvent,
@@ -12,7 +12,7 @@ import { writeCachedSessionEvent as writePersistentCachedSessionEvent } from '@/
 
 export type ClientSessionEventSnapshot = {
   events: AgentEvent[]
-  inputEvents?: AgentEvent[]
+  controlEvents?: AgentEvent[]
   lastSeq: number
   oldestSeq: number
   hasOlderEvents: boolean
@@ -51,7 +51,7 @@ export function ingestClientEvent(event: AgentEvent) {
     if (current?.events.some((existing) => existing.id === event.id || existing.seq === event.seq)) return false
     const bounded = appendBoundedEvent(current?.events ?? [], event, sharedEventWindowPolicy)
     const snapshot = setEntry(event.session_id, bounded.events, {
-      inputEvents: current?.inputEvents,
+      controlEvents: current?.controlEvents,
       lastSeq: current?.lastSeq ?? cursors.get(event.session_id) ?? 0,
       hasOlderEvents: Boolean(current?.hasOlderEvents) || bounded.trimmedStart,
       hasNewerEvents: false,
@@ -67,7 +67,7 @@ export function ingestClientEvent(event: AgentEvent) {
   const current = entries.get(event.session_id)
   const bounded = appendBoundedEvent(current?.events ?? [], event, sharedEventWindowPolicy)
   const snapshot = setEntry(event.session_id, bounded.events, {
-    inputEvents: unresolvedInputEvents([...(current?.inputEvents ?? []), event]),
+    controlEvents: unresolvedControlEvents([...(current?.controlEvents ?? []), event]),
     lastSeq: event.seq,
     hasOlderEvents: Boolean(current?.hasOlderEvents) || bounded.trimmedStart || firstSeq(bounded.events) > 1,
     hasNewerEvents: false,
@@ -102,7 +102,7 @@ export function replaceClientLiveEvents(events: AgentEvent[], watermarks: Record
     const bounded = boundEventWindow([...durable, ...(liveBySession.get(sessionID) ?? [])], 'latest', sharedEventWindowPolicy)
     if (!current && bounded.events.length === 0) continue
     const snapshot = setEntry(sessionID, bounded.events, {
-      inputEvents: current?.inputEvents,
+      controlEvents: current?.controlEvents,
       lastSeq: current?.lastSeq ?? cursors.get(sessionID) ?? 0,
       hasOlderEvents: Boolean(current?.hasOlderEvents) || bounded.trimmedStart,
       hasNewerEvents: false,
@@ -129,7 +129,7 @@ export function replaceClientSessionLiveEvents(sessionID: string, events: AgentE
   const bounded = boundEventWindow(combined, 'latest', sharedEventWindowPolicy)
   if (!current && bounded.events.length === 0) return
   const snapshot = setEntry(sessionID, bounded.events, {
-    inputEvents: current?.inputEvents,
+    controlEvents: current?.controlEvents,
     lastSeq: current?.lastSeq ?? cursors.get(sessionID) ?? 0,
     hasOlderEvents: Boolean(current?.hasOlderEvents) || bounded.trimmedStart,
     hasNewerEvents: false,
@@ -158,7 +158,7 @@ export function seedClientSessionEvents(
     hasNewerEvents?: boolean
     tailHydrated?: boolean
     replace?: boolean
-    inputHistory?: EventHistoryResponse
+    controlHistory?: EventHistoryResponse
   } = {},
 ) {
   const durableEvents = events.filter((event) => !isTransientEvent(event))
@@ -174,9 +174,9 @@ export function seedClientSessionEvents(
   const cursor = Math.max(cursors.get(sessionID) ?? 0, options.lastSeq ?? 0, lastSeq(durableEvents))
   cursors.set(sessionID, cursor)
   return setEntry(sessionID, bounded.events, {
-    inputEvents: options.inputHistory
-      ? reconcileInputEvents(current?.inputEvents ?? [], options.inputHistory)
-      : unresolvedInputEvents([...(current?.inputEvents ?? []), ...durableEvents]),
+    controlEvents: options.controlHistory
+      ? reconcileControlEvents(current?.controlEvents ?? [], options.controlHistory)
+      : unresolvedControlEvents([...(current?.controlEvents ?? []), ...durableEvents]),
     lastSeq: cursor,
     hasOlderEvents:
       options.hasOlderEvents === true ||
@@ -231,19 +231,19 @@ function setEntry(
   events: AgentEvent[],
   options: Pick<
     ClientSessionEventSnapshot,
-    'lastSeq' | 'hasOlderEvents' | 'hasNewerEvents' | 'tailHydrated' | 'inputEvents'
+    'lastSeq' | 'hasOlderEvents' | 'hasNewerEvents' | 'tailHydrated' | 'controlEvents'
   >,
 ) {
   const entry: ClientSessionEventEntry = {
     events,
-    inputEvents: options.inputEvents,
+    controlEvents: options.controlEvents,
     lastSeq: Math.max(options.lastSeq, lastSeq(events.filter((event) => !isTransientEvent(event)))),
     oldestSeq: firstSeq(events),
     hasOlderEvents: options.hasOlderEvents,
     hasNewerEvents: options.hasNewerEvents,
     tailHydrated: options.tailHydrated,
     usedAt: Date.now(),
-    bytes: eventWindowStats(events).bytes + eventWindowStats(options.inputEvents ?? []).bytes,
+    bytes: eventWindowStats(events).bytes + eventWindowStats(options.controlEvents ?? []).bytes,
   }
   entries.set(sessionID, entry)
   evictOldEntries()
@@ -253,7 +253,7 @@ function setEntry(
 function snapshotFromEntry(entry: ClientSessionEventEntry): ClientSessionEventSnapshot {
   return {
     events: entry.events,
-    inputEvents: entry.inputEvents,
+    controlEvents: entry.controlEvents,
     lastSeq: entry.lastSeq,
     oldestSeq: entry.oldestSeq,
     hasOlderEvents: entry.hasOlderEvents,

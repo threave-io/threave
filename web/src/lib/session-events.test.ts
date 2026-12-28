@@ -108,3 +108,37 @@ test('tool, file and token events update durable counts once across gaps and tra
     status: 'running', read_seq: 8, updated_at: snapshot.updated_at,
   })
 })
+
+test('one of two questions can resolve during replay and the last one can be withdrawn', () => {
+  const a = { ...snapshot, pending_input: true, last_event_seq: 11 }
+  const first = event(12, 'agent.input.answered', {
+    request_id: 'a', session_pending_input_count: 1, session_pending_permission_count: 0,
+  })
+  const waiting = apply(a, first, first)
+  expect(waiting.pending_input).toBe(true)
+  expect(apply(waiting, event(14, 'agent.input.cancelled', {
+    request_id: 'b', session_pending_input_count: 0, session_pending_permission_count: 0,
+  })).pending_input).toBe(false)
+  expect(apply(waiting, event(14, 'agent.input.cancelled', { request_id: 'b' })).pending_input).toBe(false)
+})
+
+test('a late resolution cannot clear a permission in the next run', () => {
+  const start = [permission(10, 'p'), event(11, 'agent.run.completed', {}), event(12, 'agent.run.started', {}), permission(13, 'q')]
+  const late = event(15, 'agent.permission.resolved', {
+    request_id: 'p', session_pending_input_count: 0, session_pending_permission_count: 1,
+  })
+  expect(apply(snapshot, ...start, late).pending_permission_count).toBe(1)
+  expect(apply(apply(snapshot, ...start), late, late).pending_permission_count).toBe(1)
+  expect(pendingPermissionRequests([...start, late]).map(request => request.request_id)).toEqual(['q'])
+})
+
+test('invalid counts and non-control payloads cannot replace pending state', () => {
+  for (const count of [-1, 3.5, Number.MAX_SAFE_INTEGER + 1, '1', null]) {
+    const control = event(16, 'agent.permission.requested', {
+      session_pending_input_count: count, session_pending_permission_count: count,
+    })
+    expect(apply(snapshot, question, control)).toMatchObject({ pending_input: true, pending_permission_count: 1 })
+  }
+  const unrelated = event(20, 'tool.call.completed', { session_pending_input_count: 0, session_pending_permission_count: 3 })
+  expect(apply(snapshot, question, unrelated)).toMatchObject({ pending_input: true, pending_permission_count: 0 })
+})

@@ -665,6 +665,7 @@ export function pendingUserInputRequest(events: AgentEvent[]) {
   for (const event of sortedUniqueEvents(events)) {
     if (isTerminalEvent(event.type)) {
       latestTerminalSeq = event.seq
+      answered.clear()
     }
     if (event.type === 'agent.input.requested') {
       const request = userInputRequestFromEvent(event)
@@ -724,7 +725,10 @@ export function pendingPermissionRequests(events: AgentEvent[]): PendingPermissi
   const resolved = new Set<string>()
   let latestTerminalSeq = 0
   for (const event of sortedUniqueEvents(events)) {
-    if (isTerminalEvent(event.type)) latestTerminalSeq = event.seq
+    if (isTerminalEvent(event.type)) {
+      latestTerminalSeq = event.seq
+      resolved.clear()
+    }
     if (event.type === 'agent.permission.requested' && isRecord(event.payload)) {
       const requestID = payloadString(event.payload, ['request_id'])
       const options = Array.isArray(event.payload.options)

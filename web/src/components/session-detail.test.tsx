@@ -872,3 +872,14 @@ test('Up continues into earlier pages and Down retraces recalled prompts without
   }
   expect(onLoadOlderEvents).not.toHaveBeenCalled()
 })
+
+test('never presents an approval decision when the full request could not be loaded', () => {
+  const session = { ...baseSession, status: 'running' as const, pending_permission_count: 1 }
+  const view = renderDetail({ session, events: [event(1, 'agent.permission.requested', {
+    _gorchestra_truncated: true, session_pending_permission_count: 1,
+  })] })
+  expect(screen.getByText(/an approval is pending/i)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /allow once/i })).not.toBeInTheDocument()
+  rerenderDetail(view.rerender, { session: { ...session, pending_permission_count: 0 } })
+  expect(screen.queryByText(/an approval is pending/i)).toBeNull()
+})

@@ -186,6 +186,10 @@ function SessionDetailContent({
     () => (session?.status === 'running' ? pendingPermissionRequests(statusEvents) : []),
     [session?.status, statusEvents],
   )
+  const missingApproval = !offline && session?.status === 'running' && streamState === 'connected' &&
+    (session.pending_permission_count ?? 0) > permissionRequests.length
+  const missingQuestion = !offline && session?.status === 'running' && streamState === 'connected' &&
+    session.pending_input && !userInputRequest
   const blockingUserInput = Boolean(userInputRequest && userInputRequest.delivery !== 'async')
   const thinking = useMemo(
     () => session?.status === 'running' && !blockingUserInput && activeThinking(statusEvents),
@@ -408,7 +412,7 @@ function SessionDetailContent({
     const observer = new ResizeObserver(() => updateHeight())
     observer.observe(target)
     return () => observer.disconnect()
-  }, [offline, session?.id, userInputRequest, permissionRequests.length])
+  }, [offline, session?.id, userInputRequest, permissionRequests.length, missingApproval, missingQuestion])
 
   if (!session && resolvingSessionID && offline) {
     return (
@@ -509,8 +513,14 @@ function SessionDetailContent({
               <span>Offline · Showing saved history. Drafts stay on this device.</span>
             </div>
           ) : null}
-          <PermissionQueue requests={permissionRequests} onResolve={onResolvePermission} />
-          <UserInputCard key={userInputRequest?.requestID} request={userInputRequest} disabled={offline} onAnswer={onAnswerUserInput} />
+          {(missingApproval || missingQuestion) && (
+            <p role="status" className="mx-3 rounded-md border border-border bg-card px-3 py-2 text-sm text-warning">
+              {missingApproval && 'An approval is pending. The full request is unavailable here.'}
+              {missingQuestion && ' A question is pending. Its details are unavailable here.'}
+            </p>
+          )}
+          <PermissionQueue key={permissionRequests[0]?.seq} requests={permissionRequests} onResolve={onResolvePermission} />
+          <UserInputCard key={userInputRequest?.seq} request={userInputRequest} disabled={offline} onAnswer={onAnswerUserInput} />
           {recoverableSubmissions.length > 0 || pendingError ? (
             <section aria-label="Pending message recovery" className="mx-3 max-h-64 overflow-auto rounded-lg border border-border bg-background p-3 text-xs">
               <p role="status">Message awaiting confirmation. It is saved on this device; nothing is automatically resent.</p>

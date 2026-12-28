@@ -747,6 +747,7 @@ export type EventHistoryResponse = {
   events: AgentEvent[]
   page?: EventHistoryPage
   input_events?: AgentEvent[]
+  permission_events?: AgentEvent[]
 }
 
 type NotificationPublicKeyResponse = {

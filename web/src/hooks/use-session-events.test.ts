@@ -12,7 +12,7 @@ import * as sessionCache from '@/lib/session-cache'
 import { readCachedSessionEvents, writeCachedSessionEvents } from '@/lib/session-cache'
 import { createFakeIndexedDB } from '@/test/fake-indexeddb'
 import { ingestClientEvent, publishClientSessionEvent, replaceClientLiveEvents } from '@/lib/client-event-store'
-import { pendingUserInputRequest } from '@/lib/events'
+import { pendingPermissionRequests, pendingUserInputRequest } from '@/lib/events'
 
 test('question controls survive a truncated transcript and resolve from the shared stream', async () => {
   clearSessionEventCacheForTest()
@@ -697,3 +697,36 @@ class HookEventSource {
 
   close() {}
 }
+
+test('permissions survive a bounded history page, session switch and withdrawal during replay', async () => {
+  clearSessionEventCacheForTest()
+  const request = { ...event(2, 'agent.permission.requested'), payload: {
+    request_id: 'command', command: 'bun test', options: [{ id: 'deny', decision: 'deny' }],
+  } }
+  const fetchMock = vi.fn(async () => jsonResponse({
+    events: [event(10000, 'agent.thinking.started')],
+    input_events: [], permission_events: [request],
+    page: { ...historyPage(10000, 10000, true), server_last_seq: 10000 },
+  }))
+  vi.stubGlobal('fetch', fetchMock)
+  try {
+    const first = renderHook(() => useSessionEvents('sess_test', { liveStreamState: 'connected' }))
+    await waitFor(() => expect(first.result.current.streamState).toBe('connected'))
+    expect(first.result.current.events.map(e => e.seq)).toEqual([10000])
+    expect(pendingPermissionRequests(first.result.current.liveEvents)).toHaveLength(1)
+    first.unmount()
+
+    const second = renderHook(() => useSessionEvents('sess_test', { liveStreamState: 'connected' }))
+    await waitFor(() => expect(pendingPermissionRequests(second.result.current.liveEvents)).toHaveLength(1))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    act(() => {
+      ingestClientEvent({ ...event(10001, 'agent.permission.cancelled'), payload: { request_id: 'command' } })
+      ingestClientEvent(request)
+    })
+    await waitFor(() => expect(pendingPermissionRequests(second.result.current.liveEvents)).toEqual([]))
+    second.unmount()
+  } finally {
+    vi.unstubAllGlobals()
+    clearSessionEventCacheForTest()
+  }
+})

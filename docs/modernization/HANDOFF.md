@@ -21,3 +21,7 @@ from permission_events and input_events, test races and missing detail,
 verify combined web and Go gates and proceed to the E04a real Atlas slice.
 Do not rely on old workers still running. Check live roster and tree state.
 14:25 UTC · E12a checks green. E03d renames internal input-events files to control-events as both questions and permissions live there.
+
+14:27 UTC · E03d client recovery committed, see task lease. Verify with
+node docs/modernization/review/reconnect.mjs after implementing it, full Go
+and frontend checks. Lead proceeds into E04a after the gates. No other writers.
