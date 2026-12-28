@@ -366,6 +366,7 @@ func NewRouter(deps ...Dependencies) http.Handler {
 		r.Post("/api/sessions/{sessionId}/goal/{operation}", api.goalHandler)
 		r.Delete("/api/sessions/{sessionId}/goal", api.goalHandler)
 		r.Put("/api/sessions/{sessionId}/agent-options/runtime", api.updateSessionRuntimeAgentOptionsHandler)
+		r.Post("/api/sessions/{sessionId}/archive-child", api.archiveChildSessionHandler)
 		r.Post("/api/sessions/{sessionId}/archive", api.archiveSessionHandler)
 		r.Post("/api/sessions/{sessionId}/restore", api.restoreSessionHandler)
 		r.Get("/api/sessions/{sessionId}/files", api.sessionFilesHandler)
