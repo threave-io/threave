@@ -26,9 +26,9 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | [E04b](tasks/E04b.md) | Shell and navigation | E04a | verified | Sol / ux/e04b-nav | 62bca52a · 203 checks and browser |
 | [E05](tasks/E05.md) | Conversation, activity and composer | E04a | verified | Sol / ux/e05-chat | 9c83032d · 381 checks |
 | [E06](tasks/E06.md) | Intent-first session creation | E04a | verified | Sol / ux/e06-create | 590c6e5a |
-| [E07](tasks/E07.md) | Session Work view | E04b E05 E03 | integrated | Sol + lead | b5109851 · 20 and 100 Atlas |
+| [E07](tasks/E07.md) | Session Work view | E04b E05 E03 | verified | Sol + lead | b5109851 · 20 and 100 Atlas |
 | [E08b](tasks/E08b.md) | Insights | E04b | review | Sol / ux/e08b-insights | 8028e561 |
-| [E08a](tasks/E08a.md) | Home | E09 E07 contracts | review | Sol / ux/e08a-home | 370132f2 |
+| [E08a](tasks/E08a.md) | Home | E09 E07 contracts | integrated | Sol + lead | 0288c02d · 184 checks and browser |
 | E08 | Home and Insights | E04b E09 E07 | queued | – | – |
 | [E09](tasks/E09.md) | Inbox | E04b E03 | verified | Sol + lead | acbacb2c · scoped reads and reconnect |
 | [E10a](tasks/E10a.md) | Scoped skills catalog | E02 and existing skills API | verified | Sol catalog polish / ux/e10a-catalog | 9d74fdc0 · 111 checks and browser |

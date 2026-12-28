@@ -553,7 +553,7 @@ test('known terminal activity does not refetch session details', async () => {
 })
 
 test('overview coalesces an activity burst into one dashboard refresh', async () => {
-  window.history.replaceState({}, '', '/')
+  window.history.replaceState({}, '', '/overview')
   const fetch = fetchMock()
   vi.stubGlobal('fetch', fetch)
 
@@ -846,7 +846,7 @@ test('selecting a session updates the browser route', async () => {
 
   render(<App />)
 
-  expect(await screen.findByRole('heading', { name: 'Your work at a glance' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
   expect(window.location.pathname).toBe('/')
 
   await user.click(screen.getAllByRole('button', { name: /Write docs/ })[0])
@@ -1387,7 +1387,7 @@ test('user skills is available from global navigation and opens the management r
   const user = userEvent.setup()
   render(<App />)
   const navigation = await screen.findByRole('navigation', { name: 'Global' })
-  const overview = screen.getByRole('button', { name: 'Overview' })
+  const overview = screen.getByRole('button', { name: 'Home' })
   const userSkills = within(navigation).getByRole('button', { name: 'User skills' })
   expect(overview.compareDocumentPosition(userSkills) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   await user.click(userSkills)
@@ -1580,12 +1580,12 @@ test('session route shows loading instead of no selection while sessions load', 
   await waitFor(() => expect(screen.getAllByText('Inspect repo').length).toBeGreaterThan(0))
 })
 
-test('cold start keeps the root route on Overview while sessions load', async () => {
+test('cold start keeps the root route on Home while sessions load', async () => {
   window.history.replaceState({}, '', '/')
 
   render(<App />)
 
-  expect(await screen.findByRole('heading', { name: 'Your work at a glance' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
   await waitFor(() => expect(screen.getAllByText('Inspect repo').length).toBeGreaterThan(0))
   expect(window.location.pathname).toBe('/')
 })
@@ -2324,7 +2324,7 @@ test('global archive activity removes the selected session and returns to the da
   })
 
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Inspect repo archived' })).not.toBeInTheDocument())
-  expect(await screen.findByRole('heading', { name: 'Your work at a glance' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
   expect(window.location.pathname).toBe('/')
 })
 
@@ -2969,7 +2969,7 @@ test('archive requires dialog confirmation and warns about nested subagents', as
       expect.objectContaining({ method: 'POST', headers: expect.objectContaining({ Accept: 'application/json' }) }),
     ),
   )
-  expect(await screen.findByRole('heading', { name: 'Your work at a glance' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
   expect(window.location.pathname).toBe('/')
 })
 
@@ -2990,7 +2990,7 @@ test('archiving a newly created session releases the dialog and keeps session na
   const archiveDialog = await screen.findByRole('dialog', { name: 'Archive session?' })
   await user.click(within(archiveDialog).getByRole('button', { name: 'Archive' }))
 
-  expect(await screen.findByRole('heading', { name: 'Your work at a glance' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
   await waitFor(() => expect(document.body).not.toHaveStyle({ pointerEvents: 'none' }))
   await user.click(screen.getByRole('button', { name: 'Write docs' }))
 

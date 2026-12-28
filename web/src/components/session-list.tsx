@@ -88,7 +88,7 @@ export function SessionList({
         <div className="flex items-center justify-between gap-3 border-b border-border/70 p-4">
           <button
             type="button"
-            aria-label="Open overview"
+            aria-label="Open home"
             onClick={onOverview}
             className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
@@ -122,7 +122,7 @@ export function SessionList({
           )}
         >
           <LayoutDashboard className="size-4 text-muted-foreground" />
-          <span className="flex-1">Overview</span>
+          <span className="flex-1">Home</span>
           <ShortcutReveal shortcut="O" />
         </button>
         <button

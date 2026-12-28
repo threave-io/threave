@@ -94,6 +94,7 @@ import {
 import { AppMenu } from '@/components/app-menu'
 import { CreateSessionDialog } from '@/components/create-session-dialog'
 import { MoveSessionDialog } from '@/components/move-session-dialog'
+import { WorkspaceHome } from '@/components/workspace-home'
 import { DashboardOverview } from '@/components/dashboard-overview'
 import { HostConsole, type ConsoleActions } from '@/components/host-console'
 import { NotificationsPopover } from '@/components/notifications-popover'
@@ -250,6 +251,7 @@ function App() {
   const [focusedFileLine, setFocusedFileLine] = useState(() => fileLineFromLocation())
   const [appView, setAppView] = useState<AppView>(() => selectedSessionRouteFromLocation().view)
   const [userSkillsSelected, setUserSkillsSelected] = useState(() => isUserSkillsLocation())
+  const [insightsSelected, setInsightsSelected] = useState(isInsightsLocation)
   const [overviewSelected, setOverviewSelected] = useState(
     () => !initialSessionState.restoredOfflineSessionAtRoot && !isSessionLocation() && !isUserSkillsLocation(),
   )
@@ -454,6 +456,7 @@ function App() {
   }, [])
 
   const selectSession = useCallback((sessionID: string | null, historyMode: SessionRouteHistoryMode = 'push') => {
+    setInsightsSelected(!sessionID && historyMode === 'none' && isInsightsLocation())
     const nextOverviewSelected = sessionID === null
     overviewSelectedRef.current = nextOverviewSelected
     setOverviewSelected(nextOverviewSelected)
@@ -477,6 +480,12 @@ function App() {
     },
     [selectSession],
   )
+
+  const selectInsights = useCallback(() => {
+    selectOverview('none')
+    setInsightsSelected(true)
+    if (!isInsightsLocation()) window.history.pushState({}, '', clientDebugURL('/insights'))
+  }, [selectOverview])
 
   const selectUserSkills = useCallback((historyMode: SessionRouteHistoryMode = 'push') => {
     appViewRef.current = 'session'
@@ -1124,7 +1133,7 @@ function App() {
           setOverviewSelected(false)
           setUserSkillsSelected(true)
         } else {
-          const preserveDestination = preserveSlugRoute || eventSequenceFromLocation() > 0 ||
+          const preserveDestination = preserveSlugRoute || isInsightsLocation() || eventSequenceFromLocation() > 0 ||
             (!nextSelectedID && Boolean(route.sessionSlug || route.sessionID))
           selectSession(nextSelectedID, preserveDestination ? 'none' : 'replace')
         }
@@ -1138,7 +1147,7 @@ function App() {
           if (
             !offlineRootSelectionRestoredRef.current &&
             !isSessionLocation() &&
-            !isUserSkillsLocation() &&
+            !isUserSkillsLocation() && !isInsightsLocation() &&
             sessionsRef.current.length > 0
           ) {
             offlineRootSelectionRestoredRef.current = true
@@ -1901,7 +1910,7 @@ function App() {
     onArchive: serverReachable
       ? (sessionID: string) => requestArchiveSession(sessionID)
       : undefined,
-    overviewSelected,
+    overviewSelected: overviewSelected && !insightsSelected,
     onOverview: () => selectOverview('push'),
     userSkillsSelected,
     onUserSkills: () => selectUserSkills('push'),
@@ -1922,7 +1931,8 @@ function App() {
   const commands = [
     ...(serverReachable ? [{ id: 'create', label: 'New session', run: sessionListProps.onCreate }] : []),
     { id: 'inbox', label: 'Inbox · Notifications', run: () => openGlobalMenu('inbox') },
-    { id: 'overview', label: 'Overview', run: sessionListProps.onOverview },
+    { id: 'home', label: 'Home', run: sessionListProps.onOverview },
+    { id: 'overview', label: 'Insights · Overview', run: selectInsights },
     { id: 'skills', label: 'User skills', run: sessionListProps.onUserSkills },
     { id: 'preferences', label: 'Preferences · Appearance and density', run: () => openGlobalMenu('preferences') },
     { id: 'archive', label: showArchivedSessions ? 'Hide archived sessions' : 'Show archived sessions',
@@ -2017,7 +2027,7 @@ function App() {
   const resolvingChatSessionID = selectedSession ? null : (selectedSessionID ?? unresolvedRouteSessionKey)
   const isOverview = overviewSelected && selectedSessionID === null
   const isUserSkills = userSkillsSelected && selectedSessionID === null
-  const isGlobalView = isOverview || isUserSkills
+  const isInsights = isOverview && insightsSelected
   const fileDirectory = useRef({ sessionID: '', path: '' })
   const unavailableSessionRoute = !loadingSessions && isSessionLocation() && !selectedSession &&
     serverReachable
@@ -2118,9 +2128,15 @@ function App() {
               </p>
               <Button variant="outline" onClick={() => setMobileListOpen(true)}>Choose session</Button>
             </section>
-          ) : !serverReachable && isGlobalView ? (
+          ) : !serverReachable && (isInsights || isUserSkills) ? (
             <OfflineGlobalView onOpenSessions={() => setMobileListOpen(true)} />
-          ) : isOverview ? (
+          ) : isOverview && !isInsights ? (
+            <WorkspaceHome sessions={sessions} read={effectiveLastSeenSeqBySession}
+              offline={!serverReachable} loading={loadingSessions}
+              onOpenSession={completeSessionSelection} onOpenWork={openWork}
+              onNewSession={sessionListProps.onCreate} onOpenInsights={selectInsights}
+              mobileNavigation={layout.desktop ? undefined : openSessionsButton} />
+          ) : isInsights ? (
             <DashboardOverview
               refreshKey={dashboardRefreshKey}
               onOpenSession={(sessionID) => requestSessionSelection(sessionID, 'push')}
@@ -3046,7 +3062,7 @@ function loadInitialSessionStateFromLocation(includeArchived = false): InitialSe
         items.findIndex((item) => item.id === session.id) === index,
     ),
   )
-  const rootOffline = !route.sessionID && !route.sessionSlug && !isUserSkillsLocation() && !browserIsOnline()
+  const rootOffline = !route.sessionID && !route.sessionSlug && !isUserSkillsLocation() && !isInsightsLocation() && !browserIsOnline()
   const rootOfflineSessionID = rootOffline ? preferredCachedSessionID(cachedSessions) : null
 
   return {
@@ -3152,6 +3168,15 @@ function positiveLocationSearchNumber(name: string) {
 
 function isSessionLocation() {
   return typeof window !== 'undefined' && window.location.pathname.startsWith('/sessions/')
+}
+
+function isInsightsLocation() {
+  if (typeof window === 'undefined') return false
+  if (['/insights', '/overview'].includes(window.location.pathname)) return true
+  // Existing dashboard bookmarks stored filters on the root route.
+  const params = new URLSearchParams(window.location.search)
+  return window.location.pathname === '/' &&
+    ['range', 'status', 'kind', 'outcome', 'sort', 'agent', 'workspace', 'bucket_start', 'bucket_end'].some(key => params.has(key))
 }
 
 function isUserSkillsLocation() {

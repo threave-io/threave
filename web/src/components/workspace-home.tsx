@@ -8,6 +8,7 @@ import { sessionProjection, type SessionProjection } from '@/lib/session-project
 import './workspace-home.css'
 
 type WorkspaceHomeProps = {
+  mobileNavigation?: ReactNode
   sessions: Session[]
   read: Record<string, number>
   offline: boolean
@@ -44,7 +45,7 @@ function title(session: Session) {
   return session.title.trim() || 'Untitled session'
 }
 
-export function WorkspaceHome({
+export function WorkspaceHome({ mobileNavigation,
   sessions, read, offline, loading, onOpenSession, onOpenWork, onNewSession, onOpenInsights,
 }: WorkspaceHomeProps) {
   const heading = useId()
@@ -130,9 +131,9 @@ export function WorkspaceHome({
     <section className="workspace-home" aria-labelledby={heading}>
       <div className="workspace-home-content">
         <header className="workspace-home-header">
-          <h1 id={heading}>Home</h1>
+          <div className="flex items-center gap-2">{mobileNavigation}<h1 id={heading}>Home</h1></div>
           <div className="workspace-home-actions">
-            <Button type="button" variant="ghost" onClick={onOpenInsights}>
+            <Button type="button" variant="ghost" disabled={offline} onClick={onOpenInsights}>
               <Activity aria-hidden="true" /> Insights
             </Button>
             <Button type="button" disabled={offline} onClick={onNewSession}>

@@ -73,7 +73,7 @@ export function ApplicationHeader(props: Props) {
     <header className="application-mast">
       <div className="mast-start">
         <div className="mast-brand">
-          <button type="button" aria-label="Overview" title="Overview" aria-keyshortcuts="Meta+O Control+O"
+          <button type="button" aria-label="Home" title="Home" aria-keyshortcuts="Meta+O Control+O"
             aria-current={overviewSelected ? 'page' : undefined} onClick={onOverview}>
             <img alt="" src="/icon.svg" width="27" height="27"/>threave<span>.</span>
           </button>
