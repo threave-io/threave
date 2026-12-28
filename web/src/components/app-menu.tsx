@@ -19,6 +19,8 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 type Props = {
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
   themePreference: ThemePreference
   onThemeChange: (preference: ThemePreference) => void
   density: DensityPreference
@@ -74,6 +76,8 @@ function PreferenceGroup<T extends string>({ label, options, value, onChange }: 
 }
 
 export function AppMenu({
+  open,
+  onOpenChange,
   themePreference,
   onThemeChange,
   density,
@@ -85,7 +89,7 @@ export function AppMenu({
   const versionLabel = release.currentVersion === 'dev' ? 'Development build' : `Version ${release.currentVersion}`
 
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root open={open} onOpenChange={onOpenChange}>
       <DropdownMenu.Trigger asChild>
         <Button
           type="button"

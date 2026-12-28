@@ -9,7 +9,7 @@
   container-type: inline-size;
   --step: 18px;
   --gap: 0px;
-  --disclosure: 18px;
+  --disclosure: 14px;
   --status: 22px;
   --pin: 24px;
   --edge: 2px;
@@ -19,7 +19,7 @@
 
 .session-row {
   /* Keep enough room for a muted name even in very deep trees. */
-  --indent: min(calc(var(--depth) * var(--step)), max(0px, 100cqi - 154px));
+  --indent: min(calc(var(--depth) * var(--step)), max(0px, 100cqi - 178px));
   --surface-color: transparent;
   position: relative;
   min-width: 0;
@@ -88,10 +88,10 @@
   color: hsl(var(--info));
 }
 
-.session-name { display: flex; min-width: 0; flex-direction: column; line-height: 1.12rem; }
+.session-name { display: flex; flex: 0 1 auto; min-width: 0; flex-direction: column; line-height: 1.12rem; }
 .session-ticket, .session-exception, .session-child-count { font-size: var(--text-meta); font-weight: 400; }
 .session-ticket, .session-child-count { color: hsl(var(--muted-foreground)); font-variant-numeric: tabular-nums; }
-.session-ticket { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-ticket { font-family: var(--font-code); font-size: .6875rem; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-child-count { line-height: 1.125rem; padding-inline: .25rem; background: hsl(var(--foreground) / .08); border-radius: .3rem; }
 .session-exception { color: hsl(var(--warning)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-row[data-exception="error"] .session-exception { color: hsl(var(--destructive)); }
@@ -101,7 +101,7 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  gap: 6px;
+  gap: 5px;
   overflow: hidden;
   position: relative;
 }
@@ -111,7 +111,7 @@
   color: hsl(var(--muted-foreground));
 }
 
-.session-host, .sidebar-shortcut {
+.sidebar-shortcut {
   flex: none;
   white-space: nowrap;
   border: 1px solid hsl(var(--border));
@@ -124,14 +124,12 @@
   color: hsl(var(--muted-foreground));
 }
 
-.session-host, .session-select .sidebar-shortcut {
+.session-select .sidebar-shortcut {
   position: absolute;
   right: 0;
   background: hsl(var(--card));
   font-size: var(--text-meta);
 }
-.session-host { display: none; }
-.session-sidebar:not([data-shortcuts]) .session-row:is(:hover, :has(:focus-visible)) .session-host { display: inline-flex; }
 .sidebar-shortcut {
   padding-inline: 3px;
   pointer-events: none;
@@ -140,7 +138,8 @@
 }
 .session-select .sidebar-shortcut { right: calc(var(--edge) + var(--pin)); }
 .session-sidebar[data-shortcuts] .sidebar-shortcut,
-.session-sidebar button:not(.session-select):is(:hover, :focus-visible) .sidebar-shortcut {
+.session-sidebar button:focus-visible .sidebar-shortcut,
+.session-sidebar button:not(.session-select):hover .sidebar-shortcut {
   opacity: 1;
 }
 
@@ -158,8 +157,8 @@
 
 .session-disclosure {
   left: var(--indent);
-  width: 24px;
-  margin-left: -3px;
+  width: calc(var(--disclosure) + 4px);
+  margin-left: -2px;
 }
 
 .session-pin {
@@ -196,7 +195,7 @@
 }
 
 .session-guide {
-  left: calc(min(var(--level) * var(--step), var(--indent) - var(--step)) + var(--center));
+  left: calc(clamp(0px, var(--level) * var(--step), var(--indent) - var(--step)) + var(--center));
   top: calc(-1 * var(--gap));
 }
 
@@ -255,4 +254,5 @@
 @media (pointer: coarse) {
   .session-row, .session-row:not([data-lineage-depth="0"]) { min-height: 44px; }
   .session-disclosure, .session-pin { min-height: 40px; }
+  .session-disclosure { width: 24px; margin-left: -5px; }
 }

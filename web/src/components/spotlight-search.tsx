@@ -1,5 +1,6 @@
 import {
   Bot,
+  Command,
   FileCode2,
   FileText,
   FolderClock,
@@ -13,6 +14,11 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { searchSpotlight, type SpotlightSearchResult } from '@/lib/api'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
+
+type SpotlightCommand = { id: string; label: string; shortcut?: string; run: () => void }
+type PaletteEntry =
+  | { kind: 'result'; result: SpotlightSearchResult }
+  | { kind: 'command'; command: SpotlightCommand }
 
 type ResultFilter = 'all' | SpotlightSearchResult['kind']
 
@@ -30,11 +36,13 @@ export function SpotlightSearch({
   sessionID,
   onOpenChange,
   onSelect,
+  commands = [],
 }: {
   open: boolean
   sessionID: string | null
   onOpenChange: (open: boolean) => void
   onSelect: (result: SpotlightSearchResult) => void
+  commands?: SpotlightCommand[]
 }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<SpotlightSearchResult[]>([])
@@ -45,6 +53,7 @@ export function SpotlightSearch({
   const [activeIndex, setActiveIndex] = useState(0)
   const [resultFilter, setResultFilter] = useState<ResultFilter>('all')
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const pendingCommand = useRef<(() => void) | null>(null)
   const resultRefs = useRef<Array<HTMLButtonElement | null>>([])
 
   useEffect(() => {
@@ -60,9 +69,12 @@ export function SpotlightSearch({
     }
   }, [open])
 
+  const trimmed = query.trim()
+  const commandMode = commands.length > 0 && trimmed.startsWith('>')
+  const searchQuery = commandMode ? '' : trimmed
+
   useEffect(() => {
-    const trimmed = query.trim()
-    if (!open || !trimmed) {
+    if (!open || !searchQuery) {
       setResults([])
       setLoading(false)
       setSettled(false)
@@ -88,7 +100,7 @@ export function SpotlightSearch({
           current === 'all' || response.results.some((result) => result.kind === current) ? current : 'all',
         )
       }
-      void searchSpotlight(trimmed, sessionID, controller.signal, (response) => {
+      void searchSpotlight(searchQuery, sessionID, controller.signal, (response) => {
         receivedUpdate = true
         applyResponse(response)
       })
@@ -112,38 +124,55 @@ export function SpotlightSearch({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [open, query, sessionID])
+  }, [open, searchQuery, sessionID])
 
   useEffect(() => {
     const result = resultRefs.current[activeIndex]
     if (typeof result?.scrollIntoView === 'function') result.scrollIntoView({ block: 'nearest' })
   }, [activeIndex])
 
-  function choose(result: SpotlightSearchResult) {
-    onSelect(result)
-    onOpenChange(false)
-  }
-
-  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === 'ArrowDown' && visibleResults.length > 0) {
-      event.preventDefault()
-      setActiveIndex((current) => (current + 1) % visibleResults.length)
-    } else if (event.key === 'ArrowUp' && visibleResults.length > 0) {
-      event.preventDefault()
-      setActiveIndex((current) => (current - 1 + visibleResults.length) % visibleResults.length)
-    } else if (event.key === 'Enter' && visibleResults[activeIndex]) {
-      event.preventDefault()
-      choose(visibleResults[activeIndex])
-    }
-  }
-
-  const expanded = settled && query.trim().length > 0
+  const showSearchResults = Boolean(searchQuery && settled)
   const counts = results.reduce<Partial<Record<SpotlightSearchResult['kind'], number>>>((current, result) => {
     current[result.kind] = (current[result.kind] ?? 0) + 1
     return current
   }, {})
   const availableKinds = resultKindOrder.filter((kind) => counts[kind])
-  const visibleResults = resultFilter === 'all' ? results : results.filter((result) => result.kind === resultFilter)
+  const entries: PaletteEntry[] = []
+  if (showSearchResults && !error) {
+    for (const result of results) {
+      if (resultFilter === 'all' || result.kind === resultFilter) entries.push({ kind: 'result', result })
+    }
+  }
+  if (resultFilter === 'all' || commandMode) {
+    const terms = (commandMode ? trimmed.slice(1).trim() : trimmed).toLowerCase().split(/\s+/)
+    for (const command of commands) {
+      const label = command.label.toLowerCase()
+      if (terms.every((term) => label.includes(term))) entries.push({ kind: 'command', command })
+    }
+  }
+  const expanded = showSearchResults || commandMode || entries.length > 0
+
+  function choose(entry: PaletteEntry) {
+    if (entry.kind === 'command') {
+      pendingCommand.current = entry.command.run
+      onOpenChange(false)
+    } else {
+      onSelect(entry.result)
+      onOpenChange(false)
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing || entries.length === 0) return
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      setActiveIndex((current) => (current + step + entries.length) % entries.length)
+    } else if (event.key === 'Enter' && entries[activeIndex]) {
+      event.preventDefault()
+      choose(entries[activeIndex])
+    }
+  }
 
   function applyResultFilter(filter: ResultFilter) {
     setResultFilter(filter)
@@ -155,6 +184,11 @@ export function SpotlightSearch({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showClose={false}
+        onCloseAutoFocus={() => {
+          const run = pendingCommand.current
+          pendingCommand.current = null
+          run?.()
+        }}
         overlayClassName="bg-black/20 backdrop-blur-[3px]"
         aria-describedby={undefined}
         className={cn(
@@ -169,12 +203,25 @@ export function SpotlightSearch({
             ref={searchInputRef}
             autoFocus
             aria-label="Search Threave"
-            aria-controls="spotlight-search-results"
-            aria-activedescendant={visibleResults[activeIndex] ? `spotlight-result-${activeIndex}` : undefined}
+            role={commands.length > 0 ? 'combobox' : undefined}
+            aria-autocomplete={commands.length > 0 ? 'list' : undefined}
+            aria-expanded={commands.length > 0 ? expanded : undefined}
+            aria-controls={expanded ? 'spotlight-search-results' : undefined}
+            aria-activedescendant={entries[activeIndex] ? `spotlight-result-${activeIndex}` : undefined}
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value
+              setQuery(value)
+              setActiveIndex(0)
+              if (value.trim() === trimmed) return
+              setResults([])
+              setSettled(false)
+              setError('')
+              setLocalError('')
+              setLoading(false)
+            }}
             onKeyDown={handleKeyDown}
-            placeholder="Search sessions, history, tools, and current files…"
+            placeholder={commands.length > 0 ? 'Search sessions and actions…' : 'Search sessions, history, tools, and current files…'}
             className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
           />
           {loading ? <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Searching" /> : null}
@@ -185,7 +232,7 @@ export function SpotlightSearch({
 
         {expanded ? (
           <div className="max-h-[calc(70vh-4rem)] border-t border-border/70">
-            {!error && availableKinds.length > 0 ? (
+            {showSearchResults && !error && availableKinds.length > 0 ? (
               <div
                 role="group"
                 aria-label="Filter search results"
@@ -211,67 +258,73 @@ export function SpotlightSearch({
             <div
               id="spotlight-search-results"
               role="listbox"
+              aria-label="Search results and actions"
               className="subtle-scrollbar max-h-[calc(70vh-7.25rem)] overflow-y-auto p-2"
             >
-            {error ? (
-              <p role="alert" className="px-3 py-6 text-center text-sm text-destructive">
+              {error ? (
+                <p role="alert" className="px-3 py-6 text-center text-sm text-destructive">
                 {error}
-              </p>
-            ) : null}
-            {!error && results.length === 0 ? (
-              <p className="px-3 py-6 text-center text-sm text-muted-foreground">No results for “{query.trim()}”</p>
-            ) : null}
-            {!error
-              ? visibleResults.map((result, index) => {
-                  const detail =
-                    result.scope === 'local'
-                      ? `Current session · ${result.path ?? result.workspace_path ?? ''}`
-                      : `${result.session_title || 'Untitled session'}${result.archived ? ' · Archived' : ''}`
-                  return (
-                    <button
-                      ref={(element) => {
-                        resultRefs.current[index] = element
-                      }}
-                      id={`spotlight-result-${index}`}
-                      key={result.id}
-                      role="option"
-                      aria-selected={index === activeIndex}
-                      type="button"
-                      onPointerMove={() => setActiveIndex(index)}
-                      onClick={() => choose(result)}
-                      className={cn(
-                        'flex w-full items-start gap-3 rounded-md px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                        index === activeIndex ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60',
-                      )}
-                    >
-                      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border border-border/70 bg-background/75 text-muted-foreground">
-                        <ResultIcon result={result} />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="flex min-w-0 items-center gap-2">
-                          <span className="truncate text-sm font-medium">{result.title}</span>
-                          <span className="shrink-0 rounded border border-border/70 bg-background/65 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
-                            {resultKindLabel(result.kind)}
-                          </span>
+                </p>
+              ) : null}
+              {showSearchResults && !error && entries.length === 0 ? (
+                <p className="px-3 py-6 text-center text-sm text-muted-foreground">No results for “{query.trim()}”</p>
+              ) : null}
+              {commandMode && entries.length === 0 && (
+                <p className="px-3 py-6 text-center text-sm text-muted-foreground">No matching actions</p>
+              )}
+              {entries.map((entry, index) => {
+                const result = entry.kind === 'result' ? entry.result : null
+                const command = entry.kind === 'command' ? entry.command : null
+                return (
+                  <button
+                    ref={(element) => {
+                      resultRefs.current[index] = element
+                    }}
+                    id={`spotlight-result-${index}`}
+                    key={entry.kind === 'result' ? `result:${entry.result.id}` : `command:${entry.command.id}`}
+                    role="option"
+                    aria-selected={index === activeIndex}
+                    type="button"
+                    onPointerMove={() => setActiveIndex(index)}
+                    tabIndex={-1}
+                    onClick={() => choose(entry)}
+                    className={cn(
+                      'flex w-full items-start gap-3 rounded-md px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                      index === activeIndex ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60',
+                    )}
+                  >
+                    <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border border-border/70 bg-background/75 text-muted-foreground">
+                      <span aria-hidden="true">{result ? <ResultIcon result={result} /> : <Command className="size-4" />}</span>
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="truncate text-sm font-medium">{result?.title ?? command?.label}</span>
+                        <span className="shrink-0 rounded border border-border/70 bg-background/65 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                          {result ? resultKindLabel(result.kind) : 'Action'}
                         </span>
-                        {result.snippet && result.snippet !== result.title ? (
-                          <span className="mt-0.5 block line-clamp-2 text-xs text-muted-foreground">
-                            {result.snippet}
-                          </span>
-                        ) : null}
+                      </span>
+                      {result?.snippet && result.snippet !== result.title ? (
+                        <span className="mt-0.5 block line-clamp-2 text-xs text-muted-foreground">
+                          {result.snippet}
+                        </span>
+                      ) : null}
+                      {result && (
                         <span className="mt-1 block truncate text-[11px] text-muted-foreground/80">
-                          {detail}
-                          {formatResultDate(result.created_at)}
+                          {resultDetail(result)}{formatResultDate(result.created_at)}
                         </span>
-                      </span>
-                    </button>
-                  )
-                })
-              : null}
-            {localError ? (
-              <p className="px-3 py-2 text-xs text-amber-700 dark:text-amber-300">Local files: {localError}</p>
-            ) : null}
+                      )}
+                    </span>
+                    {command?.shortcut && <kbd className="shrink-0 text-xs text-muted-foreground">{command.shortcut}</kbd>}
+                  </button>
+                )
+              })}
+              {localError ? (
+                <p className="px-3 py-2 text-xs text-amber-700 dark:text-amber-300">Local files: {localError}</p>
+              ) : null}
             </div>
+            {commands.length > 0 && !searchQuery && (
+              <p className="px-4 pb-2 text-xs text-muted-foreground">Type <kbd>&gt;</kbd> to search actions only</p>
+            )}
           </div>
         ) : null}
       </DialogContent>
@@ -361,6 +414,12 @@ function resultKindFilterLabel(kind: SpotlightSearchResult['kind']) {
     case 'file':
       return 'Files'
   }
+}
+
+function resultDetail(result: SpotlightSearchResult) {
+  return result.scope === 'local'
+    ? `Current session · ${result.path ?? result.workspace_path ?? ''}`
+    : `${result.session_title || 'Untitled session'}${result.archived ? ' · Archived' : ''}`
 }
 
 function formatResultDate(value?: string) {
