@@ -26,6 +26,7 @@ await withAtlas(async ({baseURL}) => {
     await page.goBack()
     await requests.getByRole('link',{name:/ATL-287/}).click()
     await page.getByRole('group',{name:'Agent question',exact:true}).waitFor()
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Agent question')
     await button('Home').click()
     await page.setViewportSize({width:320,height:720})
     await button('Open sessions').waitFor()

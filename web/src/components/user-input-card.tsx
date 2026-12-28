@@ -99,7 +99,7 @@ export function UserInputCard({ request, disabled = false, onAnswer }: Props) {
 
   return (
     <section
-      role="group"
+      role="group" tabIndex={-1} data-request-target
       aria-label="Agent question"
       className="mx-3 max-h-[min(60dvh,32rem)] overflow-y-auto overscroll-contain rounded-xl border border-border/90 bg-background/95 p-3 shadow-[0_16px_40px_hsl(var(--foreground)/0.14)] backdrop-blur"
     >

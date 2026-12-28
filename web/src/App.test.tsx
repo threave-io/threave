@@ -932,14 +932,14 @@ test('the desktop rail picker persists its selected utility', async () => {
   expect(screen.getByRole('button', { name: 'Archive selected session' })).toBeInTheDocument()
 })
 
-test('a conversation map segment opens chat at its event sequence', async () => {
+test.each([false, true])('a conversation map segment opens its exact event with duplicate titles: %s', async duplicate => {
   const user = userEvent.setup()
   const events = [
     { ...event(1, 'user.message.completed', { text: 'Inspect the build' }), role: 'user' },
     event(2, 'agent.message.completed', { text: 'The build passes.' }),
   ]
   window.localStorage.setItem('gorchestra.rail-content.v1', 'conversation-map')
-  const baseFetch = fetchMock({ events })
+  const baseFetch = fetchMock({ events, sessions: duplicate ? [firstSession, { ...secondSession, title: firstSession.title }] : [firstSession, secondSession] })
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
@@ -964,7 +964,7 @@ test('a conversation map segment opens chat at its event sequence', async () => 
   render(<App />)
   await user.click(await screen.findByRole('button', { name: /Open Agent response · #2/ }))
 
-  await waitFor(() => expect(window.location.pathname).toBe('/sessions/inspect-repo'))
+  await waitFor(() => expect(window.location.pathname).toBe(duplicate ? '/sessions/sess_1' : '/sessions/inspect-repo'))
   expect(window.location.search).toBe('?event_seq=2')
   expect(screen.getByText('The build passes.').closest('[data-transcript-row]')).toHaveClass(
     'chat-reading-width',
@@ -1409,6 +1409,24 @@ test('loading with a session route selects that session', async () => {
       .getAllByRole('button', { name: /Write docs/ })
       .some((button) => button.getAttribute('aria-current') === 'true'),
   ).toBe(true)
+})
+
+test('returning to Work with browser Back leaves the unseen parent result unread', async () => {
+  const parent = { ...firstSession, child_count: 1, last_event_seq: 8, event_count: 8, notification_attention_seq: 8 }
+  const child = { ...secondSession, parent_session_id: parent.id, lineage_depth: 1 }
+  window.history.replaceState({}, '', '/sessions/sess_2')
+  const fetch = fetchMock({ sessions: [parent, child] })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  await screen.findAllByRole('button', { name: 'Back to parent session' })
+  act(() => {
+    window.history.replaceState({}, '', '/sessions/sess_1/work')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
+  await screen.findByRole('region', { name: 'Session work' })
+  expect(fetch).not.toHaveBeenCalledWith('/api/sessions/read',
+    expect.objectContaining({ body: JSON.stringify({ session_id: parent.id, seq: 8 }) }))
+  expect(screen.getByRole('button', { name: /Inbox, .*unread/ })).toBeInTheDocument()
 })
 
 test('duplicate child title keeps an unambiguous route across foreground resync', async () => {

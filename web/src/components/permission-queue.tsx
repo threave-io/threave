@@ -26,7 +26,7 @@ export function PermissionQueue({ requests, onResolve, disabled = false }: { req
   }
   const detail = request.command || (request.tool_input !== undefined ? JSON.stringify(request.tool_input, null, 2) : request.diff || (request.requested_grants !== undefined ? JSON.stringify(request.requested_grants, null, 2) : ''))
   return (
-    <section role="group" aria-label="Permission required" className="mx-3 max-h-[45vh] overflow-auto rounded-lg border border-amber-500/40 bg-background/95 p-3 shadow-[0_16px_40px_hsl(var(--foreground)/0.14)] backdrop-blur">
+    <section role="group" tabIndex={-1} data-request-target aria-label="Permission required" className="mx-3 max-h-[45vh] overflow-auto rounded-lg border border-amber-500/40 bg-background/95 p-3 shadow-[0_16px_40px_hsl(var(--foreground)/0.14)] backdrop-blur">
       <div className="flex items-start gap-3">
         <ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden="true" />
         <div className="min-w-0 flex-1">

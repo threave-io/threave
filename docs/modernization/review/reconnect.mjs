@@ -69,8 +69,9 @@ await withAtlas(async ({baseURL,children,leadID}) => {
     await trigger(phone,false).waitFor()
     await desktop.reload()
     await trigger(desktop,false).click()
-    await desktop.getByRole('menuitem',{name:/ATL-291/}).click()
+    await desktop.getByRole('menuitem',{name:/ATL-291/}).press('Enter')
     await desktop.getByRole('group',{name:'Permission required',exact:true}).waitFor()
+    await desktop.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Permission required')
     assert.deepEqual(requests,[])
     const cases = [
       ['ATL-291','Permission required', permission.command,'Deny','agent.permission.resolved','permission_events'],

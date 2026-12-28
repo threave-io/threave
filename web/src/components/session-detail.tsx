@@ -87,6 +87,8 @@ type Props = {
   focusedEventRequest?: number
   onVisibleSequenceRangeChange?: (range: TranscriptSequenceRange | null) => void
   offline?: boolean
+  focusPendingRequest?: boolean
+  onRequestFocused?: () => void
   externalInsertion?: PromptInsertion | null
   onExternalInserted?: (insertion: PromptInsertion, error?: string) => void
   onSelectParent?: (sessionID: string) => void
@@ -129,6 +131,8 @@ function SessionDetailContent({
   focusedEventRequest = 0,
   onVisibleSequenceRangeChange,
   offline = false,
+  focusPendingRequest,
+  onRequestFocused,
   externalInsertion,
   onExternalInserted,
   onSelectParent,
@@ -392,6 +396,17 @@ function SessionDetailContent({
     } finally { setCheckingSubmission(false) }
   }
 
+  useEffect(() => {
+    if (!focusPendingRequest) return
+    const target = bottomInsetRef.current?.querySelector<HTMLElement>('[data-request-target]')
+    if (!target) return
+    const frame = requestAnimationFrame(() => {
+      target.focus({ preventScroll: true })
+      onRequestFocused?.()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [focusPendingRequest, onRequestFocused, permissionRequests.length, userInputRequest, missingApproval, missingQuestion])
+
   useLayoutEffect(() => {
     const element = bottomInsetRef.current
     if (!element) {
@@ -520,7 +535,7 @@ function SessionDetailContent({
             </div>
           ) : null}
           {(missingApproval || missingQuestion) && (
-            <p role="status" className="mx-3 rounded-md border border-border bg-card px-3 py-2 text-sm text-warning">
+            <p role="status" data-request-target tabIndex={-1} className="mx-3 rounded-md border border-border bg-card px-3 py-2 text-sm text-warning">
               {missingApproval && 'An approval is pending. The full request is unavailable here.'}
               {missingQuestion && ' A question is pending. Its details are unavailable here.'}
             </p>

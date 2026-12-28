@@ -546,7 +546,7 @@ function App() {
         setAppView('session')
         setComposerFocusRequest((current) => current + 1)
       }
-      clearNotificationAttentionForSession(sessionID)
+      if (appViewRef.current === 'session') clearNotificationAttentionForSession(sessionID)
       selectSession(sessionID, historyMode)
       setMobileListOpen(false)
     },
@@ -556,7 +556,7 @@ function App() {
   const requestSessionSelection = useCallback(
     (sessionID: string | null, historyMode: SessionRouteHistoryMode = 'push') => {
       if (sessionID === selectedSessionIDRef.current) {
-        clearNotificationAttentionForSession(sessionID)
+        if (appViewRef.current === 'session') clearNotificationAttentionForSession(sessionID)
         return
       }
       completeSessionSelection(sessionID, historyMode)
@@ -1806,7 +1806,7 @@ function App() {
         showWorkspaceFile(session.id, workspaceIdentity(session), file)
         setFocusedEventSeq(0)
         setFocusedFileLine(result.line_number ?? 0)
-        writeSpotlightResultRoute(session, 'files', result.path, {
+        writeSpotlightResultRoute(session, sessionsRef.current, 'files', result.path, {
           line: result.line_number,
         })
         return
@@ -1819,7 +1819,7 @@ function App() {
       setFocusedFileLine(0)
       setFocusedEventSeq(result.event_seq ?? 0)
       setFocusedEventRequest((current) => current + 1)
-      writeSpotlightResultRoute(session, 'session', null, {
+      writeSpotlightResultRoute(session, sessionsRef.current, 'session', null, {
         eventSeq: result.event_seq,
       })
     } catch (searchResultError) {
@@ -1835,7 +1835,7 @@ function App() {
     setFocusedFileLine(0)
     setFocusedEventSeq(seq)
     setFocusedEventRequest((current) => current + 1)
-    writeSpotlightResultRoute(session, 'session', null, { eventSeq: seq })
+    writeSpotlightResultRoute(session, sessionsRef.current, 'session', null, { eventSeq: seq })
   }, [])
 
   const handleShowArchivedSessionsChange = useCallback(
@@ -1876,6 +1876,13 @@ function App() {
     />
   )
 
+  const [requestFocus, setRequestFocus] = useState<{ id: string } | null>(null)
+  const openInboxSession = (id: string) => {
+    const session = sessionsRef.current.find(item => item.id === id)
+    const pending = session?.pending_input || (session?.pending_permission_count ?? 0) > 0
+    setRequestFocus(pending ? { id } : null)
+    completeSessionSelection(id)
+  }
   const renderNotificationsPopover = () => (
     <NotificationsPopover
       open={globalMenu === 'inbox'}
@@ -1888,7 +1895,7 @@ function App() {
       error={pushNotifications.error}
       soundEnabled={pushNotifications.soundEnabled}
       dismissing={dismissingNotifications}
-      onSelectSession={completeSessionSelection}
+      onSelectSession={openInboxSession}
       onDismissAll={handleDismissAllNotifications}
       onEnable={() => void pushNotifications.enable()}
       onDisable={() => void pushNotifications.disable()}
@@ -1984,7 +1991,23 @@ function App() {
     setExternalInsertion({ sessionID, prompt: '', skill })
     completeSessionSelection(sessionID)
   }
-  const workReturn = useRef<{ parent: string; child: string } | null>(null)
+  // Keep one return target per child so nested inspection and reloads
+  // preserve the original parent. Only honor the current server parent.
+  const workReturns = useRef(new Map<string, string>())
+  function rememberWorkParent(child: string, parent: string) {
+    workReturns.current.set(child, parent)
+    try { sessionStorage.setItem('threave.work-parent.' + child, parent) } catch { /* Memory only. */ }
+  }
+  function returnToParent(child: string, parent: string) {
+    let target = workReturns.current.get(child)
+    workReturns.current.delete(child)
+    try {
+      target ??= sessionStorage.getItem('threave.work-parent.' + child) ?? undefined
+      sessionStorage.removeItem('threave.work-parent.' + child)
+    } catch { /* Memory only. */ }
+    if (target === parent) openWork(parent)
+    else completeSessionSelection(parent)
+  }
   const childrenCount = selectedSessionID ? sessions.filter(item => item.parent_session_id === selectedSessionID && !item.archived_at).length : 0
   const expectedChildren = selectedSession?.child_count ?? 0
   const openWork = (id: string) => {
@@ -2075,8 +2098,7 @@ function App() {
         git: workspaceGit.summary,
         onOpenRequest: id => {
           layout.closeDrawer()
-          if (id === selectedSessionID) selectAppView('session')
-          else requestSessionSelection(id, 'push')
+          openInboxSession(id)
         },
         onOpenPath: path => {
           layout.closeDrawer()
@@ -2160,7 +2182,7 @@ function App() {
           ) : isOverview && !isInsights ? (
             <WorkspaceHome sessions={sessions} read={effectiveLastSeenSeqBySession}
               offline={!serverReachable} loading={loadingSessions}
-              onOpenSession={completeSessionSelection} onOpenWork={openWork}
+              onOpenSession={openInboxSession} onOpenWork={openWork}
               onNewSession={sessionListProps.onCreate} onOpenInsights={selectInsights}
               mobileNavigation={layout.desktop ? undefined : openSessionsButton}
               guideAction={serverReachable && !showGuide && !loadingSessions ? (
@@ -2290,7 +2312,7 @@ function App() {
                 read={effectiveLastSeenSeqBySession} offline={!serverReachable}
                 onOpenSource={handleSelectConversationSeq}
                 onOpenChild={id => {
-                  workReturn.current = { parent: selectedSession.id, child: id }
+                  rememberWorkParent(id, selectedSession.id)
                   completeSessionSelection(id)
                 }}
                 onDraft={prompt => {
@@ -2457,16 +2479,14 @@ function App() {
               headerActions={viewToggle}
               mobileLeadingAction={openSessionsButton}
               offline={!serverReachable}
+              focusPendingRequest={requestFocus?.id === selectedSessionID}
+              onRequestFocused={() => setRequestFocus(null)}
               externalInsertion={externalInsertion}
               onExternalInserted={(insertion, error) => {
                 setExternalInsertion(current => current === insertion ? null : current)
                 if (error) setError(error)
               }}
-              onSelectParent={id => {
-                if (workReturn.current?.parent === id && workReturn.current.child === selectedSessionID) openWork(id)
-                else completeSessionSelection(id)
-                workReturn.current = null
-              }}
+              onSelectParent={id => selectedSessionID && returnToParent(selectedSessionID, id)}
             />
           )}
         </div>
@@ -3289,12 +3309,16 @@ function writeSelectedSessionRoute(
 
 function writeSpotlightResultRoute(
   session: Session,
+  sessions: Session[],
   view: AppView,
   filePath: string | null,
   target: { eventSeq?: number; line?: number },
 ) {
   if (typeof window === 'undefined') return
-  const path = sessionSlugPath(sessionTitleSlug(session.title), view, filePath)
+  const slug = sessionTitleSlug(session.title)
+  const unique = slug && sessions.some(item => item.id === session.id) &&
+    !sessions.some(item => item.id !== session.id && sessionTitleSlug(item.title) === slug)
+  const path = unique ? sessionSlugPath(slug, view, filePath) : sessionPath(session.id, view, filePath)
   const params = new URLSearchParams()
   if (target.eventSeq && target.eventSeq > 0) params.set('event_seq', String(target.eventSeq))
   if (target.line && target.line > 0) params.set('line', String(target.line))
