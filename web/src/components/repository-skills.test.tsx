@@ -3,8 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { RepositorySkills } from '@/components/repository-skills'
 import {
-  createRepositorySkill, createUserSkill, getRepositorySkill, listRepositorySkills, listUserSkills,
-  repairRepositorySkillClaudeBridge, type RepositorySkill,
+  createRepositorySkill, createUserSkill, deleteUserSkill, getRepositorySkill, getUserSkill,
+  listRepositorySkills, listUserSkills, repairRepositorySkillClaudeBridge,
+  repairRepositorySkillClaudeBridges, repairUserSkillClaudeBridge, updateUserSkill, type RepositorySkill,
 } from '@/lib/api'
 
 vi.mock('@/lib/api', async (importOriginal) => {
@@ -76,6 +77,103 @@ const conflictingSkill = {
   validation_errors: [], resource_count: 0, editable: true, linked: false,
   claude_bridge: { status: 'conflict' as const, path: '.claude/skills/review-code', message: 'an existing non-symlink entry is in the way' },
 }
+
+const linkedSkill: RepositorySkill = {
+  ...conflictingSkill,
+  description: 'Review  code. Inspect the diff.\nCheck for regressions and missing tests.',
+  claude_bridge: { status: 'linked', path: '.claude/skills/review-code' },
+}
+
+const otherSkill: RepositorySkill = {
+  ...linkedSkill,
+  directory_name: 'check-layout', name: 'check-layout', description: 'Check a layout.',
+  path: '.agents/skills/check-layout/SKILL.md',
+  claude_bridge: { status: 'linked', path: '.claude/skills/check-layout' },
+}
+
+test('searches full routing text and tokens, discloses the exact text by keyboard and clears filters', async () => {
+  vi.mocked(listRepositorySkills).mockResolvedValue([linkedSkill, otherSkill])
+  const user = userEvent.setup()
+  render(<RepositorySkills session={session} embedded />)
+  const search = await screen.findByRole('searchbox', { name: 'Search skills' })
+  expect(screen.getByText('$review-code')).toBeVisible()
+  expect(screen.getByText('Review code.')).toBeVisible()
+  expect(screen.queryByText(/Inspect the diff/)).toBeNull()
+  await user.type(search, '$Review-code regressions')
+  expect(screen.getByRole('status')).toHaveTextContent('1 of 2 skills')
+  expect(screen.queryByText('$check-layout')).toBeNull()
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'Favorites' })).toHaveFocus()
+  await user.tab()
+  const trigger = screen.getByRole('button', { name: 'Review code', expanded: false })
+  expect(trigger).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText(/Inspect the diff/).textContent).toBe(linkedSkill.description)
+  expect(screen.getByText(linkedSkill.path)).toBeVisible()
+  expect(screen.getByText('Claude bridge linked')).toBeVisible()
+  await user.keyboard(' ')
+  expect(screen.queryByText(/Inspect the diff/)).toBeNull()
+  await user.type(search, ' absent')
+  expect(screen.getByText('No skills match these filters.')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+  expect(search).toHaveFocus()
+  expect(search).toHaveValue('')
+  await user.type(search, 'check layout{Escape}')
+  expect(search).toHaveValue('')
+  expect(screen.getByText('$check-layout')).toBeVisible()
+  expect(listRepositorySkills).toHaveBeenCalledTimes(1)
+  expect(getRepositorySkill).not.toHaveBeenCalled()
+})
+
+test('isolates favorites by catalog, shares them across sessions in the same root and recovers from no favorites', async () => {
+  vi.mocked(listRepositorySkills).mockResolvedValue([linkedSkill, otherSkill])
+  vi.mocked(listUserSkills).mockResolvedValue({ home_path: session.workspace_path, skills: [linkedSkill] })
+  const user = userEvent.setup()
+  const { rerender } = render(<RepositorySkills session={session} />)
+  const favorite = () => screen.findByRole('button', { name: 'Favorite review-code' })
+  await user.click(await favorite())
+  rerender(<RepositorySkills userScope />)
+  expect(await favorite()).toHaveAttribute('aria-pressed', 'false')
+  rerender(<RepositorySkills session={{ ...session, workspace_path: '/other' }} />)
+  expect(await favorite()).toHaveAttribute('aria-pressed', 'false')
+  rerender(<RepositorySkills session={{ ...session, id: 'sess_2' }} />)
+  expect(await favorite()).toHaveAttribute('aria-pressed', 'true')
+  await user.click(screen.getByRole('button', { name: 'Favorites' }))
+  expect(screen.queryByText('$check-layout')).toBeNull()
+  await user.click(await favorite())
+  expect(screen.getByText(/No favorites yet/)).toBeVisible()
+  expect(screen.getByRole('searchbox')).toHaveFocus()
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+  expect(screen.getByRole('button', { name: 'Favorites' })).toHaveAttribute('aria-pressed', 'false')
+  expect(screen.getByText('$check-layout')).toBeVisible()
+})
+
+test('uses directory identity for duplicates and keeps malformed metadata and bridge errors visible', async () => {
+  const broken = {
+    ...linkedSkill, directory_name: 'older', path: '.agents/skills/older/SKILL.md',
+    validation_errors: ['frontmatter name must match the skill directory'], editable: false,
+    claude_bridge: { status: 'error' as const, path: '.claude/skills/older', message: 'permission denied' },
+    modified_at: 'not a date',
+  }
+  vi.mocked(listRepositorySkills).mockResolvedValue([broken, linkedSkill])
+  const user = userEvent.setup()
+  const onOpenFile = vi.fn()
+  render(<RepositorySkills session={session} onOpenFile={onOpenFile} />)
+  expect(await screen.findByText('Couldn’t check 1 Claude bridge.')).toBeVisible()
+  expect(screen.getByText('Claude: permission denied')).toBeVisible()
+  expect(screen.getByText('Needs repair')).toBeVisible()
+  expect(screen.getByText(broken.validation_errors[0])).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Favorite older' }))
+  await user.click(screen.getByRole('button', { name: 'Favorites' }))
+  expect(screen.queryByText('$review-code')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Review code in older' }))
+  expect(screen.getByText(broken.path)).toBeVisible()
+  expect(screen.queryByText(/Updated/)).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Open SKILL.md' }))
+  expect(onOpenFile).toHaveBeenCalledWith(broken.path)
+  expect(repairRepositorySkillClaudeBridge).not.toHaveBeenCalled()
+})
 
 test('rejects a late response after switching agent, workspace or scope', async () => {
   let resolveOriginal!: (skills: RepositorySkill[]) => void
@@ -162,6 +260,108 @@ test('routes invalid skills to the Files editor', async () => {
   render(<RepositorySkills session={session} onOpenFile={onOpenFile} />)
   await user.click(await screen.findByRole('button', { name: 'Open SKILL.md' }))
   expect(onOpenFile).toHaveBeenCalledWith('.agents/skills/broken-skill/SKILL.md')
+})
+
+test('keeps favorites usable without browser storage through an explicit user bridge repair', async () => {
+  const missing = { ...linkedSkill, claude_bridge: { ...linkedSkill.claude_bridge, status: 'missing' as const } }
+  vi.mocked(listUserSkills)
+    .mockResolvedValueOnce({ home_path: '/home/test', skills: [missing, otherSkill] })
+    .mockResolvedValue({ home_path: '/home/test', skills: [linkedSkill, otherSkill] })
+  vi.mocked(repairUserSkillClaudeBridge).mockResolvedValue({ skill: linkedSkill })
+  vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => { throw new Error('Blocked') })
+  vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => { throw new Error('Blocked') })
+  const user = userEvent.setup()
+  render(<RepositorySkills userScope />)
+  expect(await screen.findByRole('button', { name: 'Repair Claude bridges' })).toBeEnabled()
+  await user.click(screen.getByRole('button', { name: 'Favorite review-code' }))
+  expect(screen.getByText(/Favorite changes only apply in this view/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Favorites' }))
+  expect(screen.queryByRole('button', { name: 'Repair Claude bridges' })).toBeNull()
+  expect(repairUserSkillClaudeBridge).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Link Claude' }))
+  expect(repairUserSkillClaudeBridge).toHaveBeenCalledWith('review-code')
+  expect(repairRepositorySkillClaudeBridge).not.toHaveBeenCalled()
+  expect(await screen.findByText('Linked review-code for Claude.')).toBeVisible()
+  expect(await screen.findByRole('button', { name: 'Favorite review-code', pressed: true })).toBeVisible()
+  expect(screen.queryByText('$check-layout')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Link Claude' })).toBeNull()
+})
+
+test('bulk repair requires an explicit action, reports the server count and keeps conflicts visible', async () => {
+  const missing = { ...otherSkill, claude_bridge: { ...otherSkill.claude_bridge, status: 'missing' as const } }
+  vi.mocked(listRepositorySkills)
+    .mockResolvedValueOnce([missing, conflictingSkill])
+    .mockResolvedValue([otherSkill, conflictingSkill])
+  vi.mocked(repairRepositorySkillClaudeBridges).mockResolvedValue({ repaired: 1, skills: [otherSkill, conflictingSkill] })
+  const user = userEvent.setup()
+  render(<RepositorySkills session={session} embedded />)
+  expect(await screen.findByText('1 missing Claude bridge')).toBeVisible()
+  expect(repairRepositorySkillClaudeBridges).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Repair Claude bridges' }))
+  expect(repairRepositorySkillClaudeBridges).toHaveBeenCalledWith(session.id)
+  expect(await screen.findByText('Repaired 1 Claude bridge.')).toBeVisible()
+  expect(await screen.findByRole('button', { name: 'Keep existing' })).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Repair Claude bridges' })).toBeNull()
+  expect(repairRepositorySkillClaudeBridge).not.toHaveBeenCalled()
+})
+
+test('edits the full discovery description with revision, preserves a failed edit and moves favorites on successful rename', async () => {
+  const detail = { ...linkedSkill, instructions: '# Review\n\nRead the patch.' }
+  const renamed = { ...detail, name: 'review-patch', directory_name: 'review-patch', path: '.agents/skills/review-patch/SKILL.md' }
+  vi.mocked(listUserSkills)
+    .mockResolvedValueOnce({ home_path: '/home/test', skills: [linkedSkill] })
+    .mockResolvedValue({ home_path: '/home/test', skills: [renamed] })
+  vi.mocked(getUserSkill).mockResolvedValue(detail)
+  vi.mocked(updateUserSkill).mockRejectedValueOnce(new Error('revision conflict')).mockResolvedValue(renamed)
+  const user = userEvent.setup()
+  const { unmount } = render(<RepositorySkills userScope />)
+  await user.click(await screen.findByRole('button', { name: 'Favorite review-code' }))
+  await user.click(screen.getByRole('button', { name: 'Actions for review-code' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+  expect(await screen.findByRole('heading', { name: 'Edit user skill' })).toBeVisible()
+  expect(getUserSkill).toHaveBeenCalledWith('review-code')
+  expect(screen.getByLabelText('Description')).toHaveValue(detail.description)
+  await user.clear(screen.getByLabelText('Name'))
+  await user.type(screen.getByLabelText('Name'), renamed.name)
+  await user.click(screen.getByRole('button', { name: 'Save skill' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('revision conflict')
+  expect(updateUserSkill).toHaveBeenCalledTimes(1)
+  expect(updateUserSkill).toHaveBeenCalledWith('review-code', {
+    name: renamed.name, description: detail.description, instructions: detail.instructions, revision: detail.revision,
+  })
+  expect(screen.getByLabelText('Name')).toHaveValue(renamed.name)
+  expect(screen.getByRole('button', { name: 'Favorite review-code', pressed: true })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Save skill' }))
+  expect(await screen.findByText('Saved review-patch.')).toBeVisible()
+  unmount()
+  render(<RepositorySkills userScope />)
+  expect(await screen.findByRole('button', { name: 'Favorite review-patch', pressed: true })).toBeVisible()
+})
+
+test('confirms the exact user bundle and resource count before deleting and retiring its favorite', async () => {
+  const bundle = { ...linkedSkill, resource_count: 2 }
+  vi.mocked(listUserSkills)
+    .mockResolvedValueOnce({ home_path: '/home/test', skills: [bundle] })
+    .mockResolvedValueOnce({ home_path: '/home/test', skills: [] })
+    .mockResolvedValue({ home_path: '/home/test', skills: [bundle] })
+  vi.mocked(deleteUserSkill).mockResolvedValue(undefined)
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  const user = userEvent.setup()
+  const { unmount } = render(<RepositorySkills userScope />)
+  await user.click(await screen.findByRole('button', { name: 'Favorite review-code' }))
+  const remove = async () => {
+    await user.click(screen.getByRole('button', { name: 'Actions for review-code' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+  }
+  await remove()
+  expect(confirm).toHaveBeenCalledWith('Delete “review-code” and 2 supporting files? This removes the entire bundle.')
+  expect(deleteUserSkill).not.toHaveBeenCalled()
+  await remove()
+  expect(deleteUserSkill).toHaveBeenCalledWith('review-code')
+  expect(await screen.findByText('No user skills')).toBeVisible()
+  unmount()
+  render(<RepositorySkills userScope />)
+  expect(await screen.findByRole('button', { name: 'Favorite review-code', pressed: false })).toBeVisible()
 })
 
 test('can keep an existing Claude-specific entry', async () => {

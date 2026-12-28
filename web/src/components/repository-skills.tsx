@@ -438,13 +438,13 @@ function SkillPreview({ entry, children }: { entry: SkillCatalogEntry; children:
               <button
                 type="button"
                 className="flex min-h-(--control-small) max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-left font-semibold hover:text-link"
+                aria-label={skill.name && skill.name !== skill.directory_name ? `${label} in ${skill.directory_name}` : undefined}
                 aria-expanded={expanded}
                 aria-controls={detailsID}
                 onClick={() => setExpanded(!expanded)}
               >
                 <ChevronRight aria-hidden="true" className={`size-4 shrink-0 text-muted-foreground ${expanded ? 'rotate-90' : ''}`} />
                 {label}
-                {skill.name !== skill.directory_name && <span className="sr-only"> in {skill.directory_name}</span>}
               </button>
             </h2>
             {invocation ? <code className="min-w-0 text-(length:--text-code) text-link">{invocation}</code> : (
