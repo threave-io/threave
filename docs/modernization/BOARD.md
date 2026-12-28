@@ -7,13 +7,15 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | ID | Outcome | Depends on | State | Owner / branch | Merge / evidence |
 |---|---|---|---|---|---|
 | [E00](tasks/E00.md) | Baseline and characterization | – | verified | Lead / ux/modernize | 6b2727e1 · fixtures, five sizes, interaction probes |
+| [E00b](tasks/E00b.md) | Synthetic integration harness | E00 | claimed | atlas_server / ux/e00b-atlas | real router, isolated fake only |
 | [E01](tasks/E01.md) | Unified reference after selection | E00 | verified | Lead / ux/modernize | [D01 accepted](DECISIONS.md) · c7a63f77, owner approved |
-| [E02a](tasks/E02a.md) | Preference compatibility | E01.4 | claimed | appearance / ux/e02a-preferences | pre-paint, theme, density |
+| [E02a](tasks/E02a.md) | Preference compatibility | E01.4 | verified | appearance / ux/e02a-preferences | 4c0b259e, 19 tests and build |
 | [E02b](tasks/E02b.md) | Semantic system and menu | E01.4 | claimed | Lead / ux/modernize | joins E02a |
 | E02 | Design system | E01 reference | claimed | Lead / ux/modernize | E02a–b |
 | [E03a](tasks/E03a.md) | Characterize live summaries | E00 | verified | state_recovery / ux/e03a-state | 9e572a55 · 850 tests, build |
-| [E03b](tasks/E03b.md) | Authoritative control counts | E03a | claimed | control_store / ux/e03b-counts | isolated Go tests |
-| [E03c](tasks/E03c.md) | Shared selectors | E00 | claimed | projections / ux/e03c-projection | isolated TypeScript |
+| [E03b](tasks/E03b.md) | Authoritative control counts | E03a | review | Lead recovery / ux/e03b-counts | b4bbeb06 |
+| [E03c](tasks/E03c.md) | Shared selectors | E00 | claimed | projection_recovery / ux/e03c-projection | isolated TypeScript |
+| [E03d1](tasks/E03d1.md) | Bounded control history | E03a | claimed | history_controls / ux/e03d1-history | adds permission_events |
 | [E03d](tasks/E03d.md) | Request recovery and consumer | E03a, b for count use | claimed | Lead / ux/modernize | staged integration |
 | E03 | Shared state and activity contracts | E00 | claimed | Lead / ux/modernize | E03a–d |
 | E04 | Shell and navigation | E02 E03 | queued | – | – |

@@ -1,23 +1,19 @@
 # Current checkpoint
 
-2026-12-28 14:06 UTC · waves 1–2. Source main and local origin/main ff4dca7a.
-Untracked pack preserved there. Use git worktree list --porcelain to find
-ux/modernize (train). Read BOARD, DECISIONS, EXECUTION and active task records.
-Plan 74380c81, E00 6b2727e1, original studies 3aeafdeb, selected D01. No
-external mutation, human stack changes or rollout. E00 lists baseline lint.
+2026-12-28 14:12 UTC · wave 2. Source main and local origin/main ff4dca7a.
+Untracked pack preserved there. git worktree list --porcelain finds ux/modernize
+(train). Read BOARD, DECISIONS, EXECUTION, tasks/E00, E01 and active records.
+Plan 74380c81, baseline 6b2727e1, three studies 3aeafdeb, unified reference
+c7a63f77 approved by Joey at 77678246. To reproduce run node on build.mjs,
+capture.mjs then verify.mjs under docs/modernization/review from train root.
+Open .tmp/modernization/reference/index.html and workspace.html. Local only.
 
-E01.4 presented at 023dce8a plus gallery in this checkpoint. Reproduce with
-node docs/modernization/review/build.mjs and node docs/modernization/review/capture.mjs.
-Open ignored .tmp/modernization/reference/index.html and workspace.html.
-Next verify interactions on the reference and implement E02 preferences and
-semantic tokens. E03a merged and verified at 9e572a55. Engineer E03b and E03c
-independently from this claim. Inspect live roster, branches and worktrees
-before reassigning. Lead owns consumer integration after contract review.
-See E03a for the three regression cases. Full frontend baseline now 850 tests.
-E02a preference compatibility work on prefs-a joins first. Lead owns the menu.
-
-14:09 UTC · E01 closed. Also run node docs/modernization/review/verify.mjs.
-All three isolated writers verified their roots and SHAs. Lead working on
-E02b then E03d. Merge prefs-a first, then state-b and state-c. Roster and
-records are authoritative on resume. Recheck gate results before E04a.
-14:10 UTC · Owner approved c7a63f77. Proceed with local product implementation.
+Previous turn made progress. Following interruption no original workers on
+roster. E02a clean dc643b02 merged and verified 4c0b259e. State-b committed
+b4bbeb06 without final note. Lead assumes its evidence and integration.
+State-c at 54f460ea had only untracked web/src/lib/session-projection.ts.
+Preserve and resume in that tree as projection_recovery under existing E03c.
+New standalone leases E00b and E03d1 from this claim. Inspect live roster,
+branch tips, logs and Git diffs before recovery. Lead implements E02b then
+E03d. Join E03b, E03c, E03d1 and E00b one by one. Verify E02/E03 before E04a.
+No human data or production changes. See E00 for pre-existing lint failures.
