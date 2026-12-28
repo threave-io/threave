@@ -19,7 +19,7 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | [E03d](tasks/E03d.md) | Request recovery and consumer | E03a, b for count use | verified | Lead / ux/modernize | 81f68c18 and e287d0c4 · 887 tests + two-client replay |
 | E03 | Shared state and activity contracts | E00 | verified | Lead / ux/modernize | E03a–d, Go suite, build, lint and browser |
 | [E03e](tasks/E03e.md) | Work evidence and inspector discovery | E00 | review | lead | e287d0c4 · evidence constraints |
-| [E03f](tasks/E03f.md) | Scoped Git changes | E03e | claimed | git_changes / ux/e03f-changes | HTTP additions |
+| [E03f](tasks/E03f.md) | Scoped Git changes | E03e | verified | git_changes / ux/e03f-changes | a36faddd · 12 tests, Atlas and full Go |
 | [E04a](tasks/E04a.md) | Real integrated slice | E02 E03 | claimed | lead / ux/modernize | c271e7fd base |
 | E04b | Shell and navigation | E04a | queued | – | – |
 | E05 | Conversation, activity and composer | E04a | queued | – | – |
