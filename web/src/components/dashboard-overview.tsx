@@ -1,25 +1,19 @@
 import {
-  Activity,
   Bot,
-  CheckCircle2,
   ChevronRight,
   CircleDollarSign,
-  Clock3,
   Code2,
-  FileCode2,
   GitCommitHorizontal,
   GitPullRequest,
-  Layers3,
   LoaderCircle,
   Menu,
   Network,
   Plus,
   RefreshCw,
   TestTube2,
-  Wrench,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import {
   getDashboard,
   listDashboardRuns,
@@ -36,6 +30,7 @@ import {
 import { Badge, type BadgeProps } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import './dashboard-overview.css'
 
 type Props = {
   refreshKey?: number
@@ -51,6 +46,8 @@ const rangeOptions: Array<{ value: DashboardRange; label: string }> = [
   { value: 'all', label: 'All time' },
 ]
 
+const dashboardQueryKeys = ['range', 'status', 'kind', 'agent', 'workspace', 'outcome', 'sort', 'bucket_start', 'bucket_end']
+
 const statusOrder: DashboardRunStatus[] = ['completed', 'failed', 'cancelled', 'running', 'unknown']
 
 export function DashboardOverview({ refreshKey = 0, onOpenSession, onOpenSessions, onCreate }: Props) {
@@ -62,13 +59,18 @@ export function DashboardOverview({ refreshKey = 0, onOpenSession, onOpenSession
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
+  const ledgerHeading = useRef<HTMLHeadingElement>(null)
   const loadRequestRef = useRef(0)
   const loadAbortControllerRef = useRef<AbortController | null>(null)
+  const pageAbortControllerRef = useRef<AbortController | null>(null)
 
   const load = useCallback(async () => {
     const requestID = loadRequestRef.current + 1
     loadRequestRef.current = requestID
     loadAbortControllerRef.current?.abort()
+    pageAbortControllerRef.current?.abort()
+    pageAbortControllerRef.current = null
+    setLoadingMore(false)
     const controller = new AbortController()
     loadAbortControllerRef.current = controller
     setLoading(true)
@@ -98,6 +100,7 @@ export function DashboardOverview({ refreshKey = 0, onOpenSession, onOpenSession
 
   useEffect(() => () => {
     loadAbortControllerRef.current?.abort()
+    pageAbortControllerRef.current?.abort()
   }, [])
 
   useEffect(() => {
@@ -110,11 +113,14 @@ export function DashboardOverview({ refreshKey = 0, onOpenSession, onOpenSession
     return () => window.removeEventListener('popstate', handlePopState)
   }, [])
 
-  function updateView(nextRange: DashboardRange, nextFilters: DashboardRunFilters, history: 'push' | 'replace' = 'push') {
+  function updateView(nextRange: DashboardRange, nextFilters: DashboardRunFilters) {
     setRange(nextRange)
     setFilters(nextFilters)
-    const query = dashboardQuery(nextRange, nextFilters)
-    window.history[history === 'replace' ? 'replaceState' : 'pushState']({}, '', query ? `/?${query}` : '/')
+    const url = new URL(window.location.href)
+    for (const key of dashboardQueryKeys) url.searchParams.delete(key)
+    if (nextRange !== '30d') url.searchParams.set('range', nextRange)
+    for (const [key, value] of Object.entries(nextFilters)) if (value) url.searchParams.set(key, value)
+    if (url.href !== window.location.href) window.history.pushState(window.history.state, '', url)
   }
 
   function updateFilters(next: DashboardRunFilters) {
@@ -139,24 +145,36 @@ export function DashboardOverview({ refreshKey = 0, onOpenSession, onOpenSession
   }
 
   async function loadMore() {
-    if (!runPage?.next_cursor || loadingMore) return
+    if (!runPage?.next_cursor || loading || pageAbortControllerRef.current) return
+    const controller = new AbortController()
+    pageAbortControllerRef.current = controller
     setLoadingMore(true)
+    setError('')
     try {
-      const next = await listDashboardRuns(range, filters, runPage.next_cursor)
-      setRunPage({ ...next, runs: [...runPage.runs, ...next.runs] })
+      const next = await listDashboardRuns(range, filters, runPage.next_cursor, 25, controller.signal)
+      if (!controller.signal.aborted) setRunPage({ ...next, runs: [...runPage.runs, ...next.runs] })
     } catch (loadError) {
-      setError(messageFromError(loadError))
+      if (!controller.signal.aborted) setError(messageFromError(loadError))
     } finally {
-      setLoadingMore(false)
+      if (pageAbortControllerRef.current === controller) {
+        pageAbortControllerRef.current = null
+        setLoadingMore(false)
+      }
     }
   }
 
   const hasFilters = Object.values(filters).some(Boolean)
+  const timeZone = dashboard?.time_zone
+
+  function showRuns() {
+    ledgerHeading.current?.focus({ preventScroll: true })
+    ledgerHeading.current?.scrollIntoView?.({ block: 'start' })
+  }
 
   return (
-    <div className="h-full overflow-y-auto bg-background">
+    <div className="insights h-full overflow-y-auto bg-background">
       <div className="dashboard-overview-content mx-auto w-full max-w-[1480px] px-4 pb-12 sm:px-6 lg:px-8">
-        <header className="flex flex-wrap items-start justify-between gap-4">
+        <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-start gap-2.5">
             <Button
               type="button"
@@ -164,20 +182,14 @@ export function DashboardOverview({ refreshKey = 0, onOpenSession, onOpenSession
               variant="ghost"
               aria-label="Open sessions"
               onClick={onOpenSessions}
-              className="mt-0.5 shrink-0 lg:hidden"
+              className="shrink-0 lg:hidden"
             >
               <Menu />
             </Button>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Overview</p>
-              <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">Your work at a glance</h1>
-              <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-                Runs, activity, outcomes, and resource usage reconstructed from Threave's event history.
-              </p>
-            </div>
+            <h1 className="self-center text-xl font-semibold tracking-tight">Insights</h1>
           </div>
           <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" size="icon" aria-label="Refresh dashboard" onClick={() => void load()}>
+            <Button type="button" variant="outline" size="icon" aria-label="Refresh insights" onClick={() => void load()}>
               <RefreshCw className={cn(loading && 'animate-spin')} />
             </Button>
             <Button type="button" onClick={onCreate} className="gap-2">
@@ -188,17 +200,13 @@ export function DashboardOverview({ refreshKey = 0, onOpenSession, onOpenSession
         </header>
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-lg border border-border/70 bg-muted/50 p-1">
+          <div role="group" aria-label="Date range" className="insights-ranges">
             {rangeOptions.map((option) => (
               <button
                 key={option.value}
                 type="button"
                 aria-pressed={range === option.value}
                 onClick={() => updateView(option.value, filters)}
-                className={cn(
-                  'rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  range === option.value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
-                )}
               >
                 {option.label}
               </button>
@@ -206,13 +214,13 @@ export function DashboardOverview({ refreshKey = 0, onOpenSession, onOpenSession
           </div>
           {dashboard ? (
             <p className="text-xs text-muted-foreground">
-              Updated {formatRelativeTime(dashboard.generated_at)} · {dashboard.time_zone}
+              Updated {formatRelativeTime(dashboard.generated_at, timeZone)} · {dashboard.time_zone}
             </p>
           ) : null}
         </div>
 
         {error ? (
-          <div role="alert" className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-[hsl(var(--danger)/0.3)] bg-[hsl(var(--danger)/0.08)] p-4 text-sm">
+          <div role="alert" className="mt-5 flex items-center justify-between gap-3 rounded-md border border-[hsl(var(--danger)/0.3)] bg-[hsl(var(--danger)/0.08)] p-4 text-sm">
             <span>{error}</span>
             <Button type="button" size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
           </div>
@@ -220,36 +228,29 @@ export function DashboardOverview({ refreshKey = 0, onOpenSession, onOpenSession
 
         {loading && !dashboard ? <DashboardSkeleton /> : dashboard ? (
           <>
-            <KPIGrid dashboard={dashboard} onSelectStatus={(status) => updateFilters({ ...filters, status })} />
+            <RunSummary
+              dashboard={dashboard}
+              selected={filters.status}
+              onSelectStatus={(status) => updateFilters({ ...filters, status: filters.status === status ? undefined : status })}
+            />
 
-            <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,0.8fr)]">
-              <Panel
-                title="Run activity"
-                description={`${capitalize(dashboard.bucket)} buckets · select a bar to inspect its runs`}
-                className="min-w-0"
-              >
-                <ActivityChart
-                  activity={dashboard.activity}
-                  selectedStart={filters.bucket_start}
-                  onSelect={selectBucket}
-                />
-              </Panel>
-              <Panel title="Runtime & operations" description="Measured from persisted run events">
-                <div className="grid grid-cols-2 gap-3">
-                  <SmallMetric icon={<Clock3 />} label="Agent runtime" value={formatDuration(dashboard.summary.agent_runtime_ms)} />
-                  <SmallMetric icon={<Wrench />} label="Tool calls" value={formatNumber(dashboard.summary.tool_calls)} />
-                  <SmallMetric icon={<FileCode2 />} label="Files changed" value={formatNumber(dashboard.summary.files_changed)} />
-                  <SmallMetric icon={<Activity />} label="Input requests" value={formatNumber(dashboard.summary.input_requests)} />
-                  <SmallMetric icon={<Layers3 />} label="Workspaces" value={formatNumber(dashboard.summary.workspaces)} />
-                  <SmallMetric icon={<Bot />} label="Agents" value={formatNumber(dashboard.summary.agents)} />
-                </div>
-              </Panel>
-            </div>
+            <Panel title="Run activity" className="min-w-0" action={
+              <Button type="button" variant="outline" className="insights-control" size="sm" onClick={showRuns}>View runs</Button>
+            }>
+              <ActivityChart
+                activity={dashboard.activity}
+                bucketKind={dashboard.bucket}
+                timeZone={dashboard.time_zone}
+                filters={filters}
+                onSelect={selectBucket}
+              />
+            </Panel>
 
-            <div className="mt-5 grid gap-5 xl:grid-cols-2">
+            <div className="insights-columns">
               <BreakdownPanel
                 title="Workspaces"
                 icon={<Code2 className="size-4" />}
+                count={dashboard.summary.workspaces}
                 rows={dashboard.workspaces}
                 selected={filters.workspace}
                 onSelect={(value) => selectBreakdown('workspace', value)}
@@ -257,13 +258,14 @@ export function DashboardOverview({ refreshKey = 0, onOpenSession, onOpenSession
               <BreakdownPanel
                 title="Agents"
                 icon={<Bot className="size-4" />}
+                count={dashboard.summary.agents}
                 rows={dashboard.agents}
                 selected={filters.agent}
                 onSelect={(value) => selectBreakdown('agent', value)}
               />
             </div>
 
-            <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
+            <div className="insights-columns">
               <UsagePanel dashboard={dashboard} />
               <OutcomesPanel dashboard={dashboard} selected={filters.outcome} onSelect={selectOutcome} />
             </div>
@@ -271,44 +273,40 @@ export function DashboardOverview({ refreshKey = 0, onOpenSession, onOpenSession
         ) : null}
 
         <Panel
-          title="Run ledger"
-          description={runPage ? `${formatNumber(runPage.total)} runs match this view` : 'Loading runs'}
-          className="mt-5"
+          title="Runs"
+          headingRef={ledgerHeading}
+          description={!loading && runPage ? `${formatNumber(runPage.total)} matching ${runPage.total === 1 ? 'run' : 'runs'}` : undefined}
           action={
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => updateFilters({ ...filters, sort: filters.sort === 'duration' ? undefined : 'duration' })}
                 className={cn(
-                  'rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors',
+                  'insights-control rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors',
                   filters.sort === 'duration' ? 'border-primary/30 bg-primary/10 text-foreground' : 'border-border/70 text-muted-foreground hover:text-foreground',
                 )}
               >
                 {filters.sort === 'duration' ? 'Longest first' : 'Recent first'}
               </button>
               {hasFilters ? (
-                <Button type="button" variant="ghost" size="sm" className="gap-1" onClick={() => updateFilters({})}>
+                <Button type="button" variant="ghost" size="sm" className="insights-control gap-1" onClick={() => updateFilters({})}>
                   <X className="size-3.5" /> Clear
                 </Button>
               ) : null}
             </div>
           }
         >
-          <ActiveFilters filters={filters} onChange={updateFilters} />
-          {loading && !runPage ? (
-            <div className="flex min-h-36 items-center justify-center text-sm text-muted-foreground">
-              <LoaderCircle className="mr-2 size-4 animate-spin" /> Loading runs...
+          <ActiveFilters filters={filters} timeZone={timeZone} onChange={updateFilters} />
+          {loading ? (
+            <div role="status" className="flex min-h-36 items-center justify-center text-sm text-muted-foreground">
+              <LoaderCircle className="mr-2 size-4 animate-spin" /> Loading runs…
             </div>
           ) : runPage?.runs.length ? (
-            <div className="mt-3 overflow-hidden rounded-lg border border-border/70">
-              {runPage.runs.map((run) => <RunRow key={run.id} run={run} onOpen={() => onOpenSession(run.session_id)} />)}
+            <div className="mt-3 border-y border-border">
+              {runPage.runs.map((run) => <RunRow key={run.id} run={run} timeZone={timeZone} onOpen={() => onOpenSession(run.session_id)} />)}
             </div>
-          ) : (
-            <div className="mt-3 rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-              No runs match this view yet.
-            </div>
-          )}
-          {runPage?.next_cursor ? (
+          ) : runPage ? <EmptyPanel label="No runs match this view." /> : null}
+          {!loading && runPage?.next_cursor ? (
             <div className="mt-4 flex justify-center">
               <Button type="button" variant="outline" disabled={loadingMore} onClick={() => void loadMore()}>
                 {loadingMore ? <LoaderCircle className="mr-2 size-4 animate-spin" /> : null}
@@ -322,160 +320,175 @@ export function DashboardOverview({ refreshKey = 0, onOpenSession, onOpenSession
   )
 }
 
-function KPIGrid({ dashboard, onSelectStatus }: { dashboard: DashboardData; onSelectStatus: (status: DashboardRunStatus) => void }) {
+function RunSummary({ dashboard, selected, onSelectStatus }: { dashboard: DashboardData; selected?: DashboardRunStatus; onSelectStatus: (status: DashboardRunStatus) => void }) {
   const summary = dashboard.summary
+  const counts: Record<DashboardRunStatus, number> = {
+    completed: summary.completed_runs,
+    failed: summary.failed_runs,
+    cancelled: summary.cancelled_runs,
+    running: summary.running_runs,
+    unknown: summary.unknown_runs,
+  }
+  const denominator = counts.completed + counts.failed
   return (
-    <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <MetricCard
-        icon={<Activity />}
-        label="Runs"
-        value={formatNumber(summary.runs)}
-        detail={`${formatNumber(summary.active_now)} active now`}
-      />
-      <MetricCard
-        icon={<CheckCircle2 />}
-        label="Success rate"
-        value={summary.success_rate === null ? '—' : formatPercent(summary.success_rate)}
-        detail={`${formatNumber(summary.completed_runs)} completed · ${formatNumber(summary.failed_runs)} failed`}
-        onClick={() => onSelectStatus('completed')}
-      />
-      <MetricCard
-        icon={<Clock3 />}
-        label="Agent runtime"
-        value={formatDuration(summary.agent_runtime_ms)}
-        detail={summary.runs ? `${formatDuration(Math.round(summary.agent_runtime_ms / summary.runs))} per run` : 'No runs in range'}
-      />
-      <MetricCard
-        icon={<Wrench />}
-        label="Work performed"
-        value={formatNumber(summary.tool_calls)}
-        detail={`${formatNumber(summary.files_changed)} files changed`}
-      />
-    </div>
-  )
-}
-
-function MetricCard({ icon, label, value, detail, onClick }: { icon: ReactNode; label: string; value: string; detail: string; onClick?: () => void }) {
-  const content = (
-    <>
-      <div className="flex items-center justify-between gap-3 text-muted-foreground">
-        <span className="text-xs font-semibold uppercase tracking-[0.12em]">{label}</span>
-        <span className="[&>svg]:size-4">{icon}</span>
-      </div>
-      <p className="mt-4 text-3xl font-semibold tracking-tight">{value}</p>
-      <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
-    </>
-  )
-  const className = cn('rounded-xl border border-border/70 bg-card p-4 text-left shadow-sm', onClick && 'transition-colors hover:border-primary/40 hover:bg-muted/30')
-  return onClick ? <button type="button" className={className} onClick={onClick}>{content}</button> : <div className={className}>{content}</div>
-}
-
-function ActivityChart({ activity, selectedStart, onSelect }: { activity: DashboardActivityBucket[]; selectedStart?: string; onSelect: (bucket: DashboardActivityBucket) => void }) {
-  const maximum = Math.max(1, ...activity.map(bucketTotal))
-  const labelEvery = Math.max(1, Math.ceil(activity.length / 7))
-  if (!activity.length) return <EmptyPanel label="No activity in this range." />
-  return (
-    <div>
-      <div className="flex h-52 items-end gap-1.5 pt-5 sm:gap-2">
-        {activity.map((bucket) => {
-          const total = bucketTotal(bucket)
-          const height = Math.max(total ? 7 : 1, (total / maximum) * 100)
-          return (
-            <button
-              key={bucket.start}
-              type="button"
-              title={`${formatBucketDate(bucket.start)}: ${total} runs`}
-              aria-label={`${formatBucketDate(bucket.start)}, ${total} runs`}
-              aria-pressed={selectedStart === bucket.start}
-              onClick={() => onSelect(bucket)}
-              className="group flex h-full min-w-0 flex-1 items-end rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span
-                className={cn(
-                  'flex w-full min-w-1 flex-col-reverse overflow-hidden rounded-sm bg-muted transition-[filter,opacity] group-hover:brightness-110',
-                  selectedStart === bucket.start && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
-                )}
-                style={{ height: `${height}%` }}
-              >
-                {statusOrder.map((status) => {
-                  const count = bucket[status]
-                  return count ? <span key={status} className={activityStatusClass(status)} style={{ height: `${(count / total) * 100}%` }} /> : null
-                })}
-              </span>
-            </button>
-          )
-        })}
-      </div>
-      <div className="mt-2 flex gap-1.5 sm:gap-2">
-        {activity.map((bucket, index) => (
-          <span key={bucket.start} className="min-w-0 flex-1 truncate text-center text-[10px] text-muted-foreground">
-            {index % labelEvery === 0 || index === activity.length - 1 ? compactBucketDate(bucket.start) : ''}
-          </span>
-        ))}
-      </div>
-      <div className="mt-5 flex flex-wrap gap-x-4 gap-y-2">
+    <Panel title="Run summary">
+      <dl className="insights-metrics">
+        <Metric label="Runs started" value={formatNumber(summary.runs)} detail={`${formatNumber(summary.active_now)} active now across all time`} />
+        <Metric
+          label="Run completion rate"
+          value={summary.success_rate === null ? '—' : formatPercent(summary.success_rate)}
+          detail={denominator ? `${formatNumber(counts.completed)} of ${formatNumber(denominator)} completed or failed runs` : 'No completed or failed runs'}
+        />
+        <Metric label="Agent runtime" value={formatDuration(summary.agent_runtime_ms)} detail="Elapsed time summed across runs" />
+        <Metric label="Tool calls" value={formatNumber(summary.tool_calls)} detail={`Recorded starts · ${formatNumber(summary.files_changed)} files changed, counted per run`} />
+      </dl>
+      <div role="group" aria-label="Filter runs by status" className="insights-statuses">
         {statusOrder.map((status) => (
-          <span key={status} className="inline-flex items-center gap-1.5 text-xs capitalize text-muted-foreground">
-            <span className={cn('size-2 rounded-sm', activityStatusClass(status))} />{status}
-          </span>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-function BreakdownPanel({ title, icon, rows, selected, onSelect }: { title: string; icon: ReactNode; rows: DashboardBreakdown[]; selected?: string; onSelect: (key: string) => void }) {
-  const maximum = Math.max(1, ...rows.map((row) => row.runs))
-  return (
-    <Panel title={title} description="Runs and measured success rate" action={<span className="text-muted-foreground">{icon}</span>}>
-      {rows.length ? <div className="space-y-2">
-        {rows.slice(0, 8).map((row) => (
-          <button
-            key={row.key}
-            type="button"
-            onClick={() => onSelect(row.key)}
-            aria-pressed={selected === row.key}
-            className={cn(
-              'group relative grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 overflow-hidden rounded-lg border border-transparent px-3 py-2.5 text-left transition-colors hover:border-border/70',
-              selected === row.key && 'border-primary/30 bg-primary/5',
-            )}
-          >
-            <span aria-hidden="true" className="absolute inset-y-0 left-0 bg-muted/60" style={{ width: `${(row.runs / maximum) * 100}%` }} />
-            <span className="relative min-w-0">
-              <span className="block truncate text-sm font-medium" title={row.label}>{row.label}</span>
-              <span className="mt-0.5 block text-xs text-muted-foreground">{formatDuration(row.agent_runtime_ms)} runtime</span>
-            </span>
-            <span className="relative text-right">
-              <span className="block text-sm font-semibold">{formatNumber(row.runs)}</span>
-              <span className="block text-xs text-muted-foreground">{row.success_rate === null ? '—' : formatPercent(row.success_rate)}</span>
-            </span>
+          <button key={status} type="button" aria-pressed={selected === status} onClick={() => onSelectStatus(status)}>
+            <StatusKey status={status} /> {capitalize(status)} <strong>{formatNumber(counts[status])}</strong>
           </button>
         ))}
-      </div> : <EmptyPanel label={`No ${title.toLowerCase()} in this range.`} />}
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">Cancelled, running, and unknown runs are excluded from the rate. Run completion alone does not establish task success.</p>
+      <p className="mt-2 text-xs text-muted-foreground">
+        {formatNumber(summary.input_requests)} input requests · {formatNumber(summary.permission_requests)} permission requests
+      </p>
+    </Panel>
+  )
+}
+
+function Metric({ label, value, detail }: { label: string; value: string; detail: string }) {
+  return <div>
+    <dt className="text-sm text-muted-foreground">{label}</dt>
+    <dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd>
+    <dd className="mt-1 text-xs text-muted-foreground">{detail}</dd>
+  </div>
+}
+
+function StatusKey({ status }: { status: DashboardRunStatus }) {
+  return <span aria-hidden="true" className="insights-status-key" data-status={status} />
+}
+
+function ActivityChart({ activity, bucketKind, timeZone, filters, onSelect }: {
+  activity: DashboardActivityBucket[]
+  bucketKind: DashboardData['bucket']
+  timeZone: string
+  filters: DashboardRunFilters
+  onSelect: (bucket: DashboardActivityBucket) => void
+}) {
+  const maximum = Math.max(0, ...activity.map(bucketTotal))
+  if (!maximum) return <EmptyPanel label="No activity in this range." />
+
+  const axisStep = Math.ceil(maximum / 2)
+  const axisMax = maximum === 1 ? 1 : axisStep * 2
+  const selected = activity.find((bucket) => filters.bucket_start === bucket.start && filters.bucket_end === bucket.end)
+  const dateLabel = (date: string) => formatBucketDate(date, timeZone, bucketKind)
+  const bucketLabel = (bucket: DashboardActivityBucket) => bucketKind === 'week' ? `Week of ${dateLabel(bucket.start)}` : dateLabel(bucket.start)
+
+  return (
+    <div>
+      <p className="mb-3 text-xs text-muted-foreground">Runs started per {bucketKind}. Select a date to filter runs.</p>
+      <div className="insights-chart">
+        <div aria-hidden="true" className="insights-chart-axis">
+          <span>{formatNumber(axisMax)}</span>
+          {axisMax > 1 ? <span>{formatNumber(axisStep)}</span> : null}
+          <span>0</span>
+        </div>
+        <div className="insights-chart-scroll">
+          <div className="insights-chart-periods" style={{ '--insights-periods': activity.length } as CSSProperties}>
+            <div aria-hidden="true" className="insights-chart-grid" data-midpoint={axisMax > 1} />
+            {activity.map((bucket) => {
+              const total = bucketTotal(bucket)
+              const counts = statusOrder.map((status) => `${bucket[status]} ${status}`).join(', ')
+              return (
+                <button
+                  key={bucket.start}
+                  type="button"
+                  aria-label={`${bucketLabel(bucket)}, ${total} ${total === 1 ? 'run' : 'runs'}: ${counts}`}
+                  aria-pressed={selected === bucket}
+                  onClick={() => onSelect(bucket)}
+                  className="insights-period"
+                >
+                  <span aria-hidden="true" className="insights-period-plot">
+                    <span className="insights-period-bar" data-empty={!total} style={{ height: `${(total / axisMax) * 100}%` }}>
+                      {statusOrder.map((status) =>
+                        bucket[status] ? <span key={status} data-status={status} style={{ flexGrow: bucket[status] }} /> : null,
+                      )}
+                    </span>
+                  </span>
+                  <span aria-hidden="true" className="insights-period-label">{compactBucketDate(bucket.start, timeZone, bucketKind)}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+      <ul aria-label="Run status legend" className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
+        {statusOrder.map((status) => <li key={status} className="inline-flex items-center gap-1.5"><StatusKey status={status} />{capitalize(status)}</li>)}
+      </ul>
+      {selected ? (
+        <p className="mt-3 text-xs" role="status">
+          {bucketLabel(selected)} · {statusOrder.map((status) => `${selected[status]} ${status}`).join(' · ')}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+function BreakdownPanel({ title, icon, count, rows, selected, onSelect }: {
+  title: string
+  icon: ReactNode
+  count: number
+  rows: DashboardBreakdown[]
+  selected?: string
+  onSelect: (key: string) => void
+}) {
+  return (
+    <Panel
+      title={title}
+      description={rows.length > 8 ? 'Top 8 by runs' : undefined}
+      action={<span className="inline-flex items-center gap-2 text-xs text-muted-foreground">{icon}{formatNumber(count)}</span>}
+    >
+      {rows.length ? (
+        <ul className="divide-y divide-border border-y border-border">
+          {rows.slice(0, 8).map((row) => {
+            const denominator = row.completed_runs + row.failed_runs
+            const unknown = row.runs - denominator - row.cancelled_runs - row.running_runs
+            const content = <>
+              <span className="block min-w-0 break-anywhere text-sm font-medium">{row.label}</span>
+              <span className="text-right text-sm font-semibold tabular-nums">{formatNumber(row.runs)} runs</span>
+              <span className="col-span-2 break-anywhere text-xs text-muted-foreground">
+                {row.success_rate === null ? 'No completed or failed runs' : `${formatPercent(row.success_rate)} completed (${formatNumber(row.completed_runs)} of ${formatNumber(denominator)} completed or failed)`}
+                {denominator ? ` · ${formatNumber(row.failed_runs)} failed` : ''}
+                {' · '}{formatNumber(row.cancelled_runs)} cancelled · {formatNumber(row.running_runs)} running · {formatNumber(unknown)} unknown
+              </span>
+              <span className="col-span-2 text-xs text-muted-foreground">{formatDuration(row.agent_runtime_ms)} runtime</span>
+            </>
+            const className = 'insights-table-row grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 text-left'
+            // The API interprets an empty workspace or agent key as no filter.
+            return <li key={row.key}>
+              {row.key ? (
+                <button type="button" onClick={() => onSelect(row.key)} aria-pressed={selected === row.key} className={className}>
+                  {content}
+                </button>
+              ) : <div className={className}>{content}</div>}
+            </li>
+          })}
+        </ul>
+      ) : <EmptyPanel label={`No ${title.toLowerCase()} in this range.`} />}
     </Panel>
   )
 }
 
 function UsagePanel({ dashboard }: { dashboard: DashboardData }) {
   const usage = dashboard.usage
-  const tokenCoverage = coverageLabel(usage.token_runs, usage.eligible_runs)
-  const costCoverage = coverageLabel(usage.cost_runs, usage.eligible_runs)
+  const total = dashboard.summary.runs
   return (
-    <Panel title="Usage" description="Only values explicitly reported by providers are counted" action={<CircleDollarSign className="size-4 text-muted-foreground" />}>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded-lg border border-border/70 bg-muted/20 p-4">
-          <p className="text-xs font-medium text-muted-foreground">Tokens reported</p>
-          <p className="mt-2 text-2xl font-semibold">{formatNumber(usage.tokens)}</p>
-          <CoverageBar covered={usage.token_runs} total={usage.eligible_runs} />
-          <p className="mt-2 text-xs text-muted-foreground">{tokenCoverage}</p>
-        </div>
-        <div className="rounded-lg border border-border/70 bg-muted/20 p-4">
-          <p className="text-xs font-medium text-muted-foreground">Cost reported</p>
-          <p className="mt-2 text-2xl font-semibold">{formatCosts(usage.costs)}</p>
-          <CoverageBar covered={usage.cost_runs} total={usage.eligible_runs} />
-          <p className="mt-2 text-xs text-muted-foreground">{costCoverage}</p>
-        </div>
-      </div>
+    <Panel title="Reported usage" action={<CircleDollarSign className="size-4 text-muted-foreground" />}>
+      <dl className="insights-metrics">
+        <Metric label="Tokens" value={usage.token_runs ? formatNumber(usage.tokens) : 'Not reported'} detail={coverageLabel(usage.token_runs, total)} />
+        <Metric label="Cost" value={formatCosts(usage.costs)} detail={coverageLabel(usage.cost_runs, total)} />
+      </dl>
     </Panel>
   )
 }
@@ -491,8 +504,8 @@ function OutcomesPanel({ dashboard, selected, onSelect }: { dashboard: Dashboard
     commit: 'Commits', pull_request: 'Pull requests', test: 'Test runs', delegation: 'Delegations',
   }
   return (
-    <Panel title="Observed outcomes" description="Derived from structured provider events and completed shell calls">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-2 2xl:grid-cols-4">
+    <Panel title="Observed outcomes">
+      <div className="grid grid-cols-2 gap-2">
         {dashboard.outcomes.map((outcome) => (
           <button
             key={outcome.kind}
@@ -501,9 +514,9 @@ function OutcomesPanel({ dashboard, selected, onSelect }: { dashboard: Dashboard
             onClick={() => onSelect(outcome.kind)}
             aria-pressed={selected === outcome.kind}
             className={cn(
-              'rounded-lg border border-border/70 bg-muted/20 p-3 text-left transition-colors enabled:hover:border-primary/40',
+              'insights-outcome rounded-md border border-border p-2.5 text-left enabled:hover:bg-muted',
               selected === outcome.kind && 'border-primary/40 bg-primary/5',
-              !outcome.reported && 'cursor-default opacity-70',
+              !outcome.reported && 'cursor-default',
             )}
           >
             <span className="flex items-center justify-between text-muted-foreground [&>svg]:size-4">
@@ -511,7 +524,7 @@ function OutcomesPanel({ dashboard, selected, onSelect }: { dashboard: Dashboard
               {outcome.reported ? <ChevronRight className="size-3.5" /> : null}
             </span>
             <p className="mt-3 text-lg font-semibold">{outcome.reported ? formatNumber(outcome.count) : 'Not reported'}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">{labels[outcome.kind]}{outcome.kind === 'test' && outcome.reported ? ` · ${outcome.passed} passed` : ''}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{labels[outcome.kind]}{outcome.kind === 'test' && outcome.reported ? ` · ${outcome.passed} passed · ${outcome.failed} failed` : ''}</p>
           </button>
         ))}
       </div>
@@ -519,32 +532,25 @@ function OutcomesPanel({ dashboard, selected, onSelect }: { dashboard: Dashboard
   )
 }
 
-function RunRow({ run, onOpen }: { run: DashboardRun; onOpen: () => void }) {
+function RunRow({ run, timeZone, onOpen }: { run: DashboardRun; timeZone?: string; onOpen: () => void }) {
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-3 border-b border-border/60 px-3 py-3 text-left transition-colors last:border-b-0 hover:bg-muted/40 sm:grid-cols-[minmax(0,1.5fr)_minmax(7rem,0.5fr)_minmax(8rem,0.6fr)_auto] sm:items-center sm:px-4"
-    >
+    <button type="button" onClick={onOpen} className="insights-table-row insights-run w-full border-b border-border text-left last:border-b-0">
       <span className="min-w-0">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-sm font-medium">{run.summary || run.session_title || 'Untitled run'}</span>
-          {run.archived ? <Badge variant="outline" className="shrink-0 text-[10px]">Archived</Badge> : null}
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="min-w-0 break-anywhere text-sm font-medium">{run.summary || run.session_title || 'Untitled run'}</span>
+          {run.archived ? <Badge variant="outline" className="shrink-0">Archived</Badge> : null}
         </span>
-        <span className="mt-1 block truncate text-xs text-muted-foreground">
-          {workspaceName(run.workspace_path)} · {formatDateTime(run.started_at)}
+        <span className="mt-1 block break-anywhere text-xs text-muted-foreground">
+          {workspaceName(run.workspace_path)} · {formatDateTime(run.started_at, timeZone)}
         </span>
         <RunOutcomeChips run={run} />
       </span>
-      <span className="hidden sm:block">
-        <StatusPill status={run.status} />
-      </span>
-      <span className="hidden text-xs text-muted-foreground sm:block">
+      <span className="insights-run-meta text-xs text-muted-foreground">
         <span className="block capitalize">{run.agent_type || 'Unknown agent'} · {run.kind}</span>
-        <span className="mt-1 block">{formatDuration(run.duration_ms)} · {run.tool_count} tools · {run.file_count} files</span>
+        <span className="mt-1 block">{formatDuration(run.duration_ms)} · {run.tool_count} tool {run.tool_count === 1 ? 'call' : 'calls'} · {run.file_count} {run.file_count === 1 ? 'file' : 'files'}</span>
       </span>
-      <span className="flex items-center gap-2 sm:justify-end">
-        <span className="sm:hidden"><StatusPill status={run.status} /></span>
+      <span className="insights-run-status flex items-center justify-end gap-2">
+        <StatusPill status={run.status} />
         <ChevronRight className="size-4 text-muted-foreground" />
       </span>
     </button>
@@ -588,10 +594,9 @@ function RunOutcomeChips({ run }: { run: DashboardRun }) {
   return (
     <span
       className="mt-2 flex flex-wrap gap-1.5"
-      title="Observed from durable run events, including completed shell calls"
     >
       {chips.map((chip) => (
-        <Badge key={chip.key} variant={chip.variant} className="min-h-5 gap-1 px-1.5 py-0 text-[10px] [&>svg]:size-3">
+        <Badge key={chip.key} variant={chip.variant} className="min-h-5 gap-1 px-1.5 py-0 text-xs [&>svg]:size-3">
           {chip.icon}{chip.label}
         </Badge>
       ))}
@@ -599,14 +604,14 @@ function RunOutcomeChips({ run }: { run: DashboardRun }) {
   )
 }
 
-function ActiveFilters({ filters, onChange }: { filters: DashboardRunFilters; onChange: (filters: DashboardRunFilters) => void }) {
+function ActiveFilters({ filters, timeZone, onChange }: { filters: DashboardRunFilters; timeZone?: string; onChange: (filters: DashboardRunFilters) => void }) {
   const chips = [
     filters.status && { key: 'status', label: `Status: ${filters.status}` },
     filters.kind && filters.kind !== 'all' && { key: 'kind', label: `Kind: ${filters.kind}` },
     filters.agent && { key: 'agent', label: `Agent: ${filters.agent}` },
     filters.workspace && { key: 'workspace', label: `Workspace: ${workspaceName(filters.workspace)}` },
     filters.outcome && { key: 'outcome', label: `Outcome: ${filters.outcome.replace('_', ' ')}` },
-    filters.bucket_start && { key: 'bucket', label: `Activity: ${formatBucketDate(filters.bucket_start)}` },
+    filters.bucket_start && { key: 'bucket', label: `Activity: ${formatBucketDate(filters.bucket_start, timeZone)}` },
   ].filter(Boolean) as Array<{ key: string; label: string }>
   if (!chips.length) return null
   return <div className="mt-3 flex flex-wrap gap-2">
@@ -618,7 +623,7 @@ function ActiveFilters({ filters, onChange }: { filters: DashboardRunFilters; on
           if (chip.key === 'bucket') onChange({ ...filters, bucket_start: undefined, bucket_end: undefined })
           else onChange({ ...filters, [chip.key]: undefined })
         }}
-        className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/5 px-2.5 py-1 text-xs text-foreground hover:bg-primary/10"
+        className="insights-control inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/5 px-2.5 py-1 text-xs text-foreground hover:bg-primary/10"
       >
         {chip.label}<X className="size-3" />
       </button>
@@ -626,33 +631,31 @@ function ActiveFilters({ filters, onChange }: { filters: DashboardRunFilters; on
   </div>
 }
 
-function Panel({ title, description, action, className, children }: { title: string; description?: string; action?: ReactNode; className?: string; children: ReactNode }) {
-  return <section className={cn('rounded-xl border border-border/70 bg-card p-4 shadow-sm sm:p-5', className)}>
-    <div className="flex items-start justify-between gap-4">
-      <div><h2 className="text-base font-semibold">{title}</h2>{description ? <p className="mt-0.5 text-xs text-muted-foreground">{description}</p> : null}</div>
+function Panel({ title, description, action, className, headingRef, children }: {
+  title: string
+  description?: string
+  action?: ReactNode
+  className?: string
+  headingRef?: Ref<HTMLHeadingElement>
+  children: ReactNode
+}) {
+  return <section className={cn('insights-panel', className)}>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="text-sm font-semibold">{title}</h2>
+        {description ? <p aria-live="polite" className="mt-0.5 text-xs text-muted-foreground">{description}</p> : null}
+      </div>
       {action}
     </div>
-    <div className="mt-4">{children}</div>
+    <div className="mt-3">{children}</div>
   </section>
-}
-
-function SmallMetric({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
-  return <div className="rounded-lg border border-border/60 bg-muted/20 p-3">
-    <span className="flex items-center gap-2 text-xs text-muted-foreground [&>svg]:size-3.5">{icon}{label}</span>
-    <p className="mt-2 text-lg font-semibold">{value}</p>
-  </div>
 }
 
 function StatusPill({ status }: { status: DashboardRunStatus }) {
   const variants: Record<DashboardRunStatus, BadgeProps['variant']> = {
-    completed: 'success', failed: 'destructive', cancelled: 'warning', running: 'secondary', unknown: 'outline',
+    completed: 'outline', failed: 'destructive', cancelled: 'warning', running: 'secondary', unknown: 'outline',
   }
   return <Badge variant={variants[status]} className="capitalize">{status}</Badge>
-}
-
-function CoverageBar({ covered, total }: { covered: number; total: number }) {
-  const percent = total ? Math.min(100, (covered / total) * 100) : 0
-  return <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} /></div>
 }
 
 function EmptyPanel({ label }: { label: string }) {
@@ -660,7 +663,7 @@ function EmptyPanel({ label }: { label: string }) {
 }
 
 function DashboardSkeleton() {
-  return <div className="mt-5 space-y-5" aria-label="Loading dashboard">
+  return <div className="mt-5 space-y-5" aria-hidden="true">
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map((item) => <div key={item} className="h-32 animate-pulse rounded-xl bg-muted" />)}</div>
     <div className="grid gap-5 xl:grid-cols-[1.7fr_0.8fr]"><div className="h-72 animate-pulse rounded-xl bg-muted" /><div className="h-72 animate-pulse rounded-xl bg-muted" /></div>
   </div>
@@ -690,13 +693,6 @@ function dashboardStateFromURL(): { range: DashboardRange; filters: DashboardRun
   }
 }
 
-function dashboardQuery(range: DashboardRange, filters: DashboardRunFilters) {
-  const params = new URLSearchParams()
-  if (range !== '30d') params.set('range', range)
-  for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value)
-  return params.toString()
-}
-
 function compactFilters(filters: DashboardRunFilters): DashboardRunFilters {
   return Object.fromEntries(Object.entries(filters).filter(([, value]) => Boolean(value))) as DashboardRunFilters
 }
@@ -713,19 +709,8 @@ function bucketTotal(bucket: DashboardActivityBucket) {
   return statusOrder.reduce((total, status) => total + bucket[status], 0)
 }
 
-function activityStatusClass(status: DashboardRunStatus) {
-  return {
-    completed: 'bg-[hsl(var(--success))]',
-    failed: 'bg-[hsl(var(--danger))]',
-    cancelled: 'bg-[hsl(var(--warning))]',
-    running: 'bg-primary',
-    unknown: 'bg-muted-foreground/45',
-  }[status]
-}
-
 function coverageLabel(covered: number, total: number) {
-  if (!total) return 'No eligible completed runs'
-  return `${covered} of ${total} runs · ${Math.round((covered / total) * 100)}% coverage`
+  return total ? `Reported for ${formatNumber(covered)} of ${formatNumber(total)} runs` : 'No runs in range'
 }
 
 function formatCosts(costs: DashboardData['usage']['costs']) {
@@ -761,23 +746,25 @@ function formatNumber(value: number) {
   return new Intl.NumberFormat(undefined, { notation: value >= 10_000 ? 'compact' : 'standard', maximumFractionDigits: 1 }).format(value)
 }
 
-function formatDateTime(value: string) {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+function formatDateTime(value: string, timeZone?: string) {
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(value))
 }
 
-function formatBucketDate(value: string) {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value))
+function formatBucketDate(value: string, timeZone?: string, kind?: DashboardData['bucket']) {
+  const options: Intl.DateTimeFormatOptions = kind === 'month' ? { month: 'long', year: 'numeric' } : { dateStyle: 'medium' }
+  return new Intl.DateTimeFormat(undefined, { ...options, timeZone }).format(new Date(value))
 }
 
-function compactBucketDate(value: string) {
-  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(value))
+function compactBucketDate(value: string, timeZone: string, kind: DashboardData['bucket']) {
+  const options: Intl.DateTimeFormatOptions = kind === 'month' ? { month: 'short', year: 'numeric' } : { month: 'short', day: 'numeric' }
+  return new Intl.DateTimeFormat(undefined, { ...options, timeZone }).format(new Date(value))
 }
 
-function formatRelativeTime(value: string) {
+function formatRelativeTime(value: string, timeZone?: string) {
   const delta = Date.now() - new Date(value).getTime()
   if (delta < 60_000) return 'just now'
   if (delta < 3_600_000) return `${Math.floor(delta / 60_000)}m ago`
-  return formatDateTime(value)
+  return formatDateTime(value, timeZone)
 }
 
 function workspaceName(path: string) {
