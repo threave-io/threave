@@ -1,6 +1,6 @@
 import { SettingsAction, SettingsActions, SettingsEmptyState, SettingsField as Field, SettingsInfo, SettingsPanel, SettingsToolbar } from './settings-ui'
 import { AlertTriangle, BookOpen, Check, FileCode2, Link2, Menu, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   createRepositorySkill,
   createUserSkill,
@@ -33,70 +33,77 @@ type FormState = {
   revision?: string
 }
 
-export function RepositorySkills({
-  session,
-  resolvingSessionID,
-  onOpenFile,
-  userScope = false,
-  onOpenSessions,
-  embedded = false,
-}: {
+type RepositorySkillsProps = {
   session?: Session | null
   resolvingSessionID?: string | null
   onOpenFile?: (path: string) => void
   userScope?: boolean
   onOpenSessions?: () => void
   embedded?: boolean
-}) {
+}
+
+export function RepositorySkills(props: RepositorySkillsProps) {
+  const { session, userScope, resolvingSessionID } = props
+  if (!userScope && (!session?.id || (resolvingSessionID && session.id !== resolvingSessionID))) {
+    return <div role="status" className="flex h-full items-center justify-center text-sm text-muted-foreground">{resolvingSessionID ? 'Loading skills…' : 'Select a session'}</div>
+  }
+
+  // Retire the entire view on a scope switch, including pending edits and mutations.
+  const key = userScope ? 'user' : JSON.stringify([session?.id, session?.workspace_path, session?.agent_type])
+  return <ScopedSkills key={key} {...props} />
+}
+
+function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, embedded = false }: RepositorySkillsProps) {
   const [skills, setSkills] = useState<RepositorySkill[]>([])
   const [form, setForm] = useState<FormState | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [refresh, setRefresh] = useState(0)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [ignoredConflicts, setIgnoredConflicts] = useState<string[]>([])
   const [homePath, setHomePath] = useState('')
-  const sessionID = session?.id ?? ''
-  const scopeAvailable = userScope || Boolean(sessionID)
+  const sessionID = userScope ? '' : session?.id ?? ''
+  const workspace = userScope ? '' : session?.workspace_path ?? ''
+  const root = userScope ? homePath : workspace
 
-  const load = useCallback(async () => {
-    if (!scopeAvailable) return
+  const reload = () => {
     setLoading(true)
-    try {
-      if (userScope) {
-        const catalog = await listUserSkills()
+    setLoadError('')
+    setRefresh((current) => current + 1)
+  }
+
+  useEffect(() => {
+    let current = true
+    async function load() {
+      try {
+        const catalog = userScope
+          ? await listUserSkills()
+          : { home_path: workspace, skills: await listRepositorySkills(sessionID) }
+        if (!current) return
         setHomePath(catalog.home_path)
         setIgnoredConflicts(readIgnoredBridgeConflicts(catalog.home_path))
         setSkills(catalog.skills)
-      } else {
-        setSkills(await listRepositorySkills(sessionID))
+      } catch (reason) {
+        if (current) {
+          setSkills([])
+          setLoadError(errorMessage(reason))
+        }
+      } finally {
+        if (current) setLoading(false)
       }
-      setError('')
-    } catch (loadError) {
-      setError(errorMessage(loadError))
-    } finally {
-      setLoading(false)
     }
-  }, [scopeAvailable, sessionID, userScope])
-
-  useEffect(() => {
-    setSkills([])
-    setForm(null)
-    setError('')
-    setNotice('')
-    setHomePath('')
-    if (!userScope) setIgnoredConflicts(readIgnoredBridgeConflicts(session?.workspace_path ?? ''))
-    if (scopeAvailable) void load()
-  }, [load, scopeAvailable, session?.workspace_path, sessionID, userScope])
+    void load()
+    return () => { current = false }
+  }, [refresh, sessionID, userScope, workspace])
 
   const setConflictIgnored = (name: string, ignored: boolean) => {
-    setIgnoredConflicts((current) => {
-      const next = ignored
-        ? Array.from(new Set([...current, name])).sort()
-        : current.filter((item) => item !== name)
-      writeIgnoredBridgeConflicts(userScope ? (homePath || '~') : (session?.workspace_path ?? ''), next)
-      return next
-    })
+    const next = ignored
+      ? Array.from(new Set([...ignoredConflicts, name])).sort()
+      : ignoredConflicts.filter((item) => item !== name)
+    writeIgnoredBridgeConflicts(root, next)
+    setIgnoredConflicts(next)
   }
 
   const edit = async (skill: RepositorySkill) => {
@@ -145,7 +152,7 @@ export function RepositorySkills({
           ? `Saved ${saved.name}.`
           : `Saved ${saved.name}; its Claude bridge needs attention.`,
       )
-      await load()
+      reload()
     } catch (saveError) {
       setError(errorMessage(saveError))
     } finally {
@@ -160,16 +167,12 @@ export function RepositorySkills({
     try {
       await action()
       if (message) setNotice(message)
-      await load()
+      reload()
     } catch (actionError) {
       setError(errorMessage(actionError))
     } finally {
       setBusy('')
     }
-  }
-
-  if (!userScope && !session) {
-    return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">{resolvingSessionID ? 'Loading skills…' : 'Select a session'}</div>
   }
 
   const missingBridges = skills.filter((skill) => skill.claude_bridge.status === 'missing').length
@@ -219,7 +222,7 @@ export function RepositorySkills({
               >
                 <RefreshCw />Repair Claude bridges
               </Button>}
-              <Button size="sm" disabled={Boolean(busy) || Boolean(form)} onClick={() => setForm(emptyForm())}>
+              <Button size="sm" disabled={loading || Boolean(loadError) || Boolean(busy) || Boolean(form)} onClick={() => setForm(emptyForm())}>
                 <Plus />New skill
               </Button>
             </div>
@@ -230,15 +233,21 @@ export function RepositorySkills({
             </div>
           ) : null}
           {error ? <div role="alert" className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
+          {loadError ? (
+            <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 text-destructive">
+              <p>Couldn’t load {title.toLowerCase()}. {loadError}</p>
+              <Button size="sm" variant="outline" onClick={reload}><RefreshCw />Retry</Button>
+            </div>
+          ) : null}
           {notice ? <div role="status" className="mt-4 rounded-md border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300">{notice}</div> : null}
         </section>
 
-        {form ? <SkillEditor form={form} setForm={setForm} saving={busy === 'save'} onSave={() => void save()} onCancel={() => setForm(null)} /> : null}
+        {form ? <SkillEditor userScope={userScope} form={form} setForm={setForm} saving={busy === 'save'} onSave={() => void save()} onCancel={() => setForm(null)} /> : null}
 
-        {!loading && skills.length === 0 && !form ? (
+        {!loading && !loadError && skills.length === 0 && !form ? (
           <SettingsEmptyState>No {userScope ? 'user' : 'repository'} skills</SettingsEmptyState>
         ) : null}
-        {loading && skills.length === 0 ? <div className="rounded-lg border border-border/80 bg-card p-8 text-center text-sm text-muted-foreground shadow-sm">Loading repository skills…</div> : null}
+        {loading ? <div role="status" className="p-6 text-center text-sm text-muted-foreground">Loading {title.toLowerCase()}…</div> : null}
 
         {skills.map((skill) => {
           const conflictIgnored = skill.claude_bridge.status === 'conflict' && ignoredConflicts.includes(skill.directory_name)
@@ -323,13 +332,13 @@ export function RepositorySkills({
   )
 }
 
-function SkillEditor({ form, setForm, saving, onSave, onCancel }: { form: FormState; setForm: (value: FormState | null | ((current: FormState | null) => FormState | null)) => void; saving: boolean; onSave: () => void; onCancel: () => void }) {
+function SkillEditor({ userScope, form, setForm, saving, onSave, onCancel }: { userScope: boolean; form: FormState; setForm: (value: FormState | null | ((current: FormState | null) => FormState | null)) => void; saving: boolean; onSave: () => void; onCancel: () => void }) {
   const valid = /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(form.name.trim()) && form.name.trim().length <= 64 && form.description.trim().length > 0 && form.description.trim().length <= 1024
   const change = (key: 'name' | 'description' | 'instructions', value: string) => setForm((current) => current ? { ...current, [key]: value } : current)
   return (
     <section className="rounded-lg border border-border/80 bg-card p-4 shadow-sm" aria-labelledby="skill-editor-heading">
       <div className="mb-4 flex items-center justify-between">
-        <div><h2 id="skill-editor-heading" className="font-semibold">{form.currentName ? 'Edit repository skill' : 'New repository skill'}</h2></div>
+        <div><h2 id="skill-editor-heading" className="font-semibold">{form.currentName ? 'Edit' : 'New'} {userScope ? 'user' : 'repository'} skill</h2></div>
         <Button size="icon" variant="ghost" aria-label="Close skill editor" onClick={onCancel}><X /></Button>
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

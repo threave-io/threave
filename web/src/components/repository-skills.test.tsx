@@ -1,8 +1,11 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { RepositorySkills } from '@/components/repository-skills'
-import { createRepositorySkill, createUserSkill, listRepositorySkills, listUserSkills, repairRepositorySkillClaudeBridge } from '@/lib/api'
+import {
+  createRepositorySkill, createUserSkill, getRepositorySkill, listRepositorySkills, listUserSkills,
+  repairRepositorySkillClaudeBridge, type RepositorySkill,
+} from '@/lib/api'
 
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
@@ -32,6 +35,7 @@ const session = {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks()
   window.localStorage.clear()
   vi.mocked(listRepositorySkills).mockResolvedValue([])
   vi.mocked(listUserSkills).mockResolvedValue({ home_path: '/Users/tester', skills: [] })
@@ -42,6 +46,8 @@ beforeEach(() => {
     instructions: '# Review', claude_bridge: { status: 'linked', path: '.claude/skills/review-code' },
   })
 })
+
+afterEach(() => { vi.restoreAllMocks() })
 
 test('manages service-user skills without a session', async () => {
   vi.mocked(createUserSkill).mockResolvedValue({
@@ -55,6 +61,7 @@ test('manages service-user skills without a session', async () => {
   expect(await screen.findByText('/Users/tester/.agents/skills')).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'User skills' })).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'New skill' }))
+  expect(screen.getByRole('heading', { name: 'New user skill' })).toBeVisible()
   await user.type(screen.getByLabelText('Name'), 'personal-review')
   await user.type(screen.getByLabelText('Description'), 'Review my projects')
   await user.click(screen.getByRole('button', { name: 'Save skill' }))
@@ -69,6 +76,52 @@ const conflictingSkill = {
   validation_errors: [], resource_count: 0, editable: true, linked: false,
   claude_bridge: { status: 'conflict' as const, path: '.claude/skills/review-code', message: 'an existing non-symlink entry is in the way' },
 }
+
+test('rejects a late response after switching agent, workspace or scope', async () => {
+  let resolveOriginal!: (skills: RepositorySkill[]) => void
+  vi.mocked(listRepositorySkills).mockReturnValueOnce(new Promise((resolve) => { resolveOriginal = resolve }))
+  const { rerender } = render(<RepositorySkills session={session} />)
+  expect(screen.getByText('Loading repository skills…')).toBeVisible()
+  expect(screen.queryByText('No repository skills')).toBeNull()
+  rerender(<RepositorySkills session={{ ...session, agent_type: 'claude', workspace_path: '/new' }} />)
+  expect(await screen.findByText('No repository skills')).toBeVisible()
+  expect(listRepositorySkills).toHaveBeenCalledTimes(2)
+  rerender(<RepositorySkills userScope />)
+  expect(await screen.findByText('No user skills')).toBeVisible()
+  await act(async () => resolveOriginal([conflictingSkill]))
+  expect(screen.queryByText(/an existing non-symlink/)).toBeNull()
+  expect(screen.getByText('No user skills')).toBeVisible()
+})
+
+test('retires pending editor requests when another session is selected', async () => {
+  let resolveDetail!: (skill: RepositorySkill) => void
+  vi.mocked(listRepositorySkills).mockResolvedValueOnce([conflictingSkill])
+  vi.mocked(getRepositorySkill).mockReturnValueOnce(new Promise((resolve) => { resolveDetail = resolve }))
+  const user = userEvent.setup()
+  const { rerender } = render(<RepositorySkills session={session} />)
+  await user.click(await screen.findByRole('button', { name: 'Actions for review-code' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+  expect(getRepositorySkill).toHaveBeenCalledWith('sess_1', 'review-code')
+  rerender(<RepositorySkills session={session} resolvingSessionID="sess_2" />)
+  expect(screen.getByText('Loading skills…')).toBeVisible()
+  rerender(<RepositorySkills session={{ ...session, id: 'sess_2' }} />)
+  expect(await screen.findByText('No repository skills')).toBeVisible()
+  await act(async () => resolveDetail(conflictingSkill))
+  expect(screen.queryByLabelText('Name')).toBeNull()
+  expect(screen.getByRole('button', { name: 'New skill' })).toBeEnabled()
+})
+
+test('distinguishes a failed load from an empty catalog and waits for explicit retry', async () => {
+  vi.mocked(listUserSkills).mockRejectedValueOnce(new Error('read failed'))
+  const user = userEvent.setup()
+  render(<RepositorySkills userScope />)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load user skills. read failed')
+  expect(screen.queryByText('No user skills')).toBeNull()
+  expect(listUserSkills).toHaveBeenCalledTimes(1)
+  await user.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(await screen.findByText('No user skills')).toBeVisible()
+  expect(listUserSkills).toHaveBeenCalledTimes(2)
+})
 
 test('creates a repository skill with the guided editor', async () => {
   const user = userEvent.setup()
