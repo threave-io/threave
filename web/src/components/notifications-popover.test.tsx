@@ -16,7 +16,7 @@ test('shows unread runs on the bell and opens the selected notification', async 
 
   renderNotifications({ onSelectSession })
 
-  await user.click(screen.getByRole('button', { name: 'Notifications, 2 unread' }))
+  await user.click(screen.getByRole('button', { name: 'Inbox · Notifications, 2 unread' }))
 
   expect(screen.getByText('2 unread runs')).toBeInTheDocument()
   expect(screen.getByText('First finished run')).toBeInTheDocument()
@@ -32,7 +32,7 @@ test('dismisses all notifications from the popover', async () => {
 
   renderNotifications({ onDismissAll })
 
-  await user.click(screen.getByRole('button', { name: 'Notifications, 2 unread' }))
+  await user.click(screen.getByRole('button', { name: 'Inbox · Notifications, 2 unread' }))
   await user.click(screen.getByRole('menuitem', { name: 'Dismiss all notifications' }))
 
   expect(onDismissAll).toHaveBeenCalledOnce()
@@ -45,7 +45,7 @@ test('keeps browser and sound settings with the notification list', async () => 
 
   renderNotifications({ onEnable, onSoundEnabledChange })
 
-  await user.click(screen.getByRole('button', { name: 'Notifications, 2 unread' }))
+  await user.click(screen.getByRole('button', { name: 'Inbox · Notifications, 2 unread' }))
   await user.click(screen.getByRole('menuitemcheckbox', { name: /Browser alerts/ }))
   await user.click(screen.getByRole('menuitemcheckbox', { name: /Sound/ }))
 

@@ -233,6 +233,7 @@ function App() {
   const [notificationAttentionSeqBySession, setNotificationAttentionSeqBySession] = useState<Record<string, number>>({})
   const [notificationAttentionRestored, setNotificationAttentionRestored] = useState(false)
   const [dismissingNotifications, setDismissingNotifications] = useState(false)
+  const [globalMenu, setGlobalMenu] = useState<'inbox' | 'preferences' | null>(null)
   const [spotlightOpen, setSpotlightOpen] = useState(false)
   const [composerFocusRequest, setComposerFocusRequest] = useState(0)
   const [focusedEventSeq, setFocusedEventSeq] = useState(() => eventSequenceFromLocation())
@@ -1858,8 +1859,15 @@ function App() {
     [selectOverview],
   )
 
+  function openGlobalMenu(menu: 'inbox' | 'preferences') {
+    if (!layout.desktop) setMobileListOpen(true)
+    setGlobalMenu(menu)
+  }
+
   const renderAppMenu = () => (
     <AppMenu
+      open={globalMenu === 'preferences'}
+      onOpenChange={open => setGlobalMenu(open ? 'preferences' : null)}
       themePreference={theme.preference}
       onThemeChange={theme.setPreference}
       density={theme.density}
@@ -1872,6 +1880,8 @@ function App() {
 
   const renderNotificationsPopover = () => (
     <NotificationsPopover
+      open={globalMenu === 'inbox'}
+      onOpenChange={open => setGlobalMenu(open ? 'inbox' : null)}
       notifications={dismissibleNotifications}
       supported={pushNotifications.supported}
       status={pushNotifications.status}
@@ -1936,6 +1946,25 @@ function App() {
     notificationAction: renderNotificationsPopover(),
     appMenuAction: renderAppMenu(),
   }
+  const commands = [
+    ...(serverReachable ? [{ id: 'create', label: 'New session', run: sessionListProps.onCreate }] : []),
+    { id: 'inbox', label: 'Inbox · Notifications', run: () => openGlobalMenu('inbox') },
+    { id: 'overview', label: 'Overview', run: sessionListProps.onOverview },
+    { id: 'skills', label: 'User skills', run: sessionListProps.onUserSkills },
+    { id: 'preferences', label: 'Preferences · Appearance and density', run: () => openGlobalMenu('preferences') },
+    { id: 'archive', label: showArchivedSessions ? 'Hide archived sessions' : 'Show archived sessions',
+      run: () => handleShowArchivedSessionsChange(!showArchivedSessions) },
+    ...(selectedSession && serverReachable ? [
+      { id: 'chat', label: 'Open chat', run: () => selectAppView('session') },
+      { id: 'files', label: 'Open files', run: () => selectAppView('files') },
+      { id: 'terminal', label: 'Open terminal', run: () => selectAppView('console') },
+      { id: 'settings', label: 'Session settings', run: () => selectAppView('settings') },
+      { id: 'inspector', label: layout.inspectorVisible ? 'Close inspector' : 'Open inspector',
+        run: () => layout.toggle('right') },
+      ...(!selectedSession.archived_at ? [{ id: 'child', label: 'New child session',
+        run: () => openCreateChildSession(selectedSession.id) }] : []),
+    ] : []),
+  ]
   const workspaceTarget = {
     currentWorkspace: selectedSession?.workspace_path ?? '',
     newWorkspace,
@@ -2407,6 +2436,7 @@ function App() {
         onConfirm={() => void handleConfirmSessionAction()}
       />
       <SpotlightSearch
+        commands={commands}
         open={spotlightOpen}
         sessionID={selectedSessionID}
         onOpenChange={setSpotlightOpen}

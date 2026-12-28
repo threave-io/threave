@@ -1,5 +1,5 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { Bell, BellOff, BellRing, Volume2, VolumeX } from 'lucide-react'
+import { Inbox, Bell, BellOff, BellRing, Volume2, VolumeX } from 'lucide-react'
 import type { NotificationStatus } from '@/hooks/use-push-notifications'
 import type { Session } from '@/lib/api'
 import { Badge } from '@/components/ui/badge'
@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 type Props = {
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
   notifications: Session[]
   supported: boolean
   status: NotificationStatus
@@ -24,6 +26,7 @@ const settingItemClass =
   'flex min-h-11 cursor-default select-none items-center gap-3 rounded-md px-2.5 py-2 text-sm outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground'
 
 export function NotificationsPopover({
+  open, onOpenChange,
   notifications,
   supported,
   status,
@@ -43,16 +46,16 @@ export function NotificationsPopover({
   const notificationToggleDisabled = !supported || denied || enabling
 
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root open={open} onOpenChange={onOpenChange}>
       <DropdownMenu.Trigger asChild>
         <Button
           type="button"
-          aria-label={count === 0 ? 'Notifications' : `Notifications, ${count} unread`}
+          aria-label={count === 0 ? 'Inbox · Notifications' : `Inbox · Notifications, ${count} unread`}
           size="icon"
           variant="outline"
-          className="relative shadow-sm"
+          className="inbox-trigger relative shadow-sm"
         >
-          <Bell />
+          <Inbox /><span className="inbox-label">Inbox</span>
           {count > 0 ? (
             <Badge
               aria-hidden="true"

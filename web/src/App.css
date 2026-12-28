@@ -898,3 +898,17 @@
   .status-change-count { margin-left: .25rem; }
   .app-shell:has(.workspace-status) .session-bottom-safe-area { padding-bottom: 0; }
 }
+
+.inbox-label { display: none; }
+@media (min-width: 1120px) {
+  .application-mast .inbox-trigger { width: auto; padding-inline: .5rem; }
+  .application-mast .inbox-label { display: inline; }
+  .application-mast .inbox-trigger [aria-hidden="true"]:not(svg) {
+    position: static;
+    font-size: var(--text-meta);
+    border-radius: .3rem;
+    background: hsl(var(--warning) / .12);
+    color: hsl(var(--warning));
+    padding: .2rem .35rem;
+  }
+}

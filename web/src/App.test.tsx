@@ -819,7 +819,7 @@ test('dismiss all notifications clears every unseen session without opening them
   render(<App />)
 
   await waitFor(() => expect(screen.getAllByRole('img', { name: 'Session has unseen results' })).toHaveLength(2))
-  await user.click(screen.getByRole('button', { name: 'Notifications, 2 unread' }))
+  await user.click(screen.getByRole('button', { name: 'Inbox · Notifications, 2 unread' }))
   await user.click(screen.getByRole('menuitem', { name: 'Dismiss all notifications' }))
 
   await waitFor(() =>
@@ -1855,12 +1855,30 @@ test('search button opens global spotlight search', async () => {
   render(<App />)
 
   await user.click(await screen.findByRole('button', { name: 'Search' }))
-  await user.type(screen.getByRole('textbox', { name: 'Search Threave' }), 'Inspect')
+  await user.type(screen.getByRole('combobox', { name: 'Search Threave' }), 'Inspect')
   expect(await screen.findByRole('option', { name: /Inspect repo/ })).toBeInTheDocument()
   expect(fetch).toHaveBeenCalledWith(
     '/api/search/stream?q=Inspect&session_id=sess_1',
     expect.objectContaining({ signal: expect.any(AbortSignal) }),
   )
+})
+
+test('command search switches session views and opens preferences without a search request', async () => {
+  const user = userEvent.setup()
+  const fetch = fetchMock()
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  await findEventSource('/api/sessions/activity/stream')
+  async function command(query: string) {
+    await user.keyboard('{Control>}k{/Control}')
+    const input = await screen.findByRole('combobox', { name: 'Search Threave' })
+    await user.type(input, '>' + query + '{Enter}')
+  }
+  await command('open files')
+  await waitFor(() => expect(window.location.pathname).toMatch(/\/files$/))
+  await command('preferences')
+  expect(await screen.findByRole('menuitemradio', { name: 'Paper' })).toBeInTheDocument()
+  expect(fetch.mock.calls.some(([url]) => String(url).startsWith('/api/search'))).toBe(false)
 })
 
 test('global navigation shortcuts open overview, user skills, and recent sessions', async () => {
@@ -2386,7 +2404,7 @@ test.each(['hidden', 'blurred'])('a %s session stays unread until returning to t
     if (reason === 'hidden') visibility.mockReturnValue('hidden')
     else vi.mocked(document.hasFocus).mockReturnValue(false)
     act(() => source.emit(event(1, 'agent.run.completed', {})))
-    expect(await screen.findByRole('button', { name: 'Notifications, 1 unread' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Inbox · Notifications, 1 unread' })).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Session has unseen results' })).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalledWith('/api/sessions/read', expect.objectContaining({ method: 'POST' }))
     visibility.mockReturnValue('visible')
@@ -3043,7 +3061,7 @@ test('archived session uses restore confirmation', async () => {
   render(<App />)
 
   await user.click(await screen.findByRole('button', { name: 'Search' }))
-  await user.type(screen.getByRole('textbox', { name: 'Search Threave' }), 'Archived')
+  await user.type(screen.getByRole('combobox', { name: 'Search Threave' }), 'Archived')
   await user.click(await screen.findByRole('option', { name: /Archived chat/ }))
   await user.click(await screen.findByRole('button', { name: 'Restore selected session' }))
 
