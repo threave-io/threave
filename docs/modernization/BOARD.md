@@ -45,3 +45,4 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | [E12c](tasks/E12c.md) | Archive recovery | Wave 5 | verified | Sol + lead | 1dd1857e |
 | [E13b](tasks/E13b.md) | Synthetic tour | Wave 5 | integrated | Sol + lead | 32eee19d · 33 seconds |
 | [E12d](tasks/E12d.md) | Final acceptance review | Wave 5 | claimed | Sol / ux/e12d-final | 32eee19d + fixes |
+| [E06d](tasks/E06d.md) | Creation recovery | E12d ed10c0e9 | claimed | Sol / ux/e06d-receipt | API and dialog lease |
