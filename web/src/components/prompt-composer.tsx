@@ -1,17 +1,22 @@
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import './prompt-composer.css'
 import { FileReferencePicker } from './file-reference-picker'
 import { displayDraft, fileLink, FileDirectory, type FileTag } from '@/lib/file-references'
 import { modelChoices } from '@/lib/model-label'
 import { OptionMenu } from '@/components/composer-option-menu'
 import { claudeModelOptions, claudeEffortOptions } from '@/lib/agent-presets'
 import {
+  ArrowUp,
   BookOpen,
+  ChevronDown,
+  ClipboardPaste,
   ClipboardList,
   CornerDownLeft,
   Paperclip,
+  Plus,
   RefreshCw,
   Search,
   Send,
-  SlidersHorizontal,
   Square,
   Target,
   X,
@@ -37,6 +42,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import {
+  agentLabels,
   type AgentEvent,
   fetchAgentOptions,
   fetchSessionSkills,
@@ -226,7 +232,7 @@ export function PromptComposer({
   const removedQueueIDsRef = useRef(new Set<string>())
   const queueActionRef = useRef(false)
   const submitActionRef = useRef(false)
-  const attachmentReadsRef = useRef({ pending: 0 })
+  const attachmentReadsRef = useRef({ pending: 0, files: 0 })
   const lifetimeRef = useRef({ active: true, sessionID })
   const skillsLoadedSessionRef = useRef('')
   const [content, setContent] = useState(() =>
@@ -250,6 +256,7 @@ export function PromptComposer({
   const [skillHighlight, setSkillHighlight] = useState(0)
   const [promptScrollTop, setPromptScrollTop] = useState(0)
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessage[]>([])
+  const [readingAttachments, setReadingAttachments] = useState(false)
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([])
   const [dragActive, setDragActive] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -308,12 +315,13 @@ export function PromptComposer({
     const timer = window.setTimeout(() => setTelegramSent(false), 3500)
     return () => window.clearTimeout(timer)
   }, [telegramSent])
-  const canSubmit = Boolean(goalCommand) || !submissionBlocked && !offline && (!disabled || (telegramCommand && sessionStatus === 'running')) && !submitting && !cancelling && !queueActionPending && (content.trim().length > 0 || hasAttachments || hasSelectedSkills)
+  const canSubmit = Boolean(goalCommand) || !readingAttachments && !submissionBlocked && !offline && (!disabled || (telegramCommand && sessionStatus === 'running')) && !submitting && !cancelling && !queueActionPending && (content.trim().length > 0 || hasAttachments || hasSelectedSkills)
   const showSendNow = !goalCommand && !telegramCommand && (agentType === 'codex' || agentType === 'claude' || agentType === 'opencode') && sessionStatus === 'running'
-  const canSendNow = showSendNow && Boolean(steeringRunID) && !hasPendingUserInput && !submissionBlocked && !offline && !submitting && !cancelling && !queueActionPending && (content.trim().length > 0 || hasAttachments || hasSelectedSkills)
+  const canSendNow = showSendNow && Boolean(steeringRunID) && !hasPendingUserInput && !readingAttachments && !submissionBlocked && !offline && !submitting && !cancelling && !queueActionPending && (content.trim().length > 0 || hasAttachments || hasSelectedSkills)
   const queueBlockedByAttachments = hasAttachments
   const canQueue =
     !goalCommand && !telegramCommand &&
+    !readingAttachments &&
     !submissionBlocked &&
     !offline &&
     !submitting &&
@@ -322,7 +330,7 @@ export function PromptComposer({
     (content.trim().length > 0 || hasSelectedSkills) &&
     !queueBlockedByAttachments &&
     queuedMessages.length < maxQueuedMessages
-  const canCancel = !offline && disabled && Boolean(onCancel)
+  const canCancel = !offline && disabled && sessionStatus === 'running' && Boolean(onCancel)
   const inputDisabled = submitting
   const attachmentsSupported = agentType !== 'direct'
   const promptPlaceholder =
@@ -334,10 +342,14 @@ export function PromptComposer({
         ? disabledReason
         : agentType === 'direct'
           ? 'Ask for code or text...'
-          : 'Ask the agent to work on this repository...'
+          : 'Ask a follow-up…'
   const codexToolbarVisible = agentType === 'codex'
   const claudeToolbarVisible = agentType === 'claude'
   const skillsSupported = agentType === 'codex' || agentType === 'claude'
+  const skillsCommand = skillsSupported && sessionID && !skillsOpen && content.startsWith('/') && '/skills'.startsWith(content)
+  const planActive = (agentType === 'codex' && codexSelection.planning_mode)
+    || (agentType === 'claude' && claudeSelection.planning_mode)
+    || (agentType === 'opencode' && opencodeSelection.planning_mode)
   const opencodeToolbarVisible = agentType === 'opencode'
   const piToolbarVisible = agentType === 'pi'
   const selectedCodexModel = useMemo(
@@ -896,11 +908,15 @@ export function PromptComposer({
   }
 
   async function submitPrompt(forceRestoreFocus = false, steer = false) {
+    if (skillsCommand && content === '/skills') {
+      browseSkills()
+      return
+    }
     if (goalCommand && goalControl) {
       movePromptToGoal()
       return
     }
-    if (submitActionRef.current || (steer ? !canSendNow : !canSubmit)) {
+    if (submitActionRef.current || queueActionRef.current || attachmentReadsRef.current.pending || (steer ? !canSendNow : !canSubmit)) {
       return
     }
     submitActionRef.current = true
@@ -964,6 +980,12 @@ export function PromptComposer({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     await submitPrompt()
+  }
+
+  function browseSkills() {
+    setContent('')
+    setSkillTypeahead(null)
+    setSkillsOpen(true)
   }
 
   async function navigateHistory(step: 1 | -1) {
@@ -1053,6 +1075,11 @@ export function PromptComposer({
       }
     }
     if (event.key !== 'Enter') {
+      return
+    }
+    if (skillsCommand && content === '/skills' && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+      event.preventDefault()
+      browseSkills()
       return
     }
     if (goalCommand && !event.shiftKey) {
@@ -1181,7 +1208,7 @@ export function PromptComposer({
   }
 
   async function handleCancel() {
-    if (offline || !onCancel || queueActionRef.current) {
+    if (!canCancel || !onCancel || queueActionRef.current) {
       return
     }
 
@@ -1242,7 +1269,8 @@ export function PromptComposer({
     setContent(restoredContent)
     setSelectedSkills(restoredSkills)
     adoptedDraftRef.current = null
-    attachmentReadsRef.current = { pending: 0 }
+    attachmentReadsRef.current = { pending: 0, files: 0 }
+    setReadingAttachments(false)
     setAttachments([])
     setSkillTypeahead(null)
     promptSelectionRef.current = { start: restoredContent.length, end: restoredContent.length }
@@ -1282,7 +1310,7 @@ export function PromptComposer({
       onError?.('Telegram messages send directly. Use Enter to send.')
       return
     }
-    if (offline || submissionBlocked || submitting || submitActionRef.current || queueActionRef.current) return
+    if (offline || submissionBlocked || submitting || submitActionRef.current || queueActionRef.current || attachmentReadsRef.current.pending) return
     const trimmed = content.trim()
     if (!trimmed && selectedSkills.length === 0) {
       return
@@ -1299,6 +1327,7 @@ export function PromptComposer({
       forceRestoreFocus ||
       document.activeElement === textareaRef.current ||
       document.activeElement instanceof HTMLButtonElement
+    submitActionRef.current = true
     setSubmitting(true)
     onError?.('')
     try {
@@ -1318,6 +1347,7 @@ export function PromptComposer({
     } catch (queueError) {
       onError?.(queueError instanceof Error ? queueError.message : 'Failed to queue prompt')
     } finally {
+      submitActionRef.current = false
       setSubmitting(false)
       if (restorePromptFocus) {
         restoreTextareaFocus()
@@ -1347,12 +1377,13 @@ export function PromptComposer({
   }
 
   async function handleFiles(files: FileList | File[]) {
+    if (submitActionRef.current) return
     const selectedFiles = Array.from(files)
     if (selectedFiles.length === 0) {
       return
     }
     adoptedDraftRef.current = null
-    if (attachments.length + selectedFiles.length > maxImageAttachmentCount) {
+    if (attachments.length + attachmentReadsRef.current.files + selectedFiles.length > maxImageAttachmentCount) {
       onError?.(`Attach up to ${maxImageAttachmentCount} images.`)
       return
     }
@@ -1373,6 +1404,8 @@ export function PromptComposer({
     const lifetime = lifetimeRef.current
     const reads = attachmentReadsRef.current
     reads.pending += 1
+    reads.files += imageFiles.length
+    setReadingAttachments(true)
     try {
       const nextAttachments = await Promise.all(imageFiles.map(fileToAttachment))
       if (!lifetime.active || reads !== attachmentReadsRef.current) return
@@ -1384,6 +1417,8 @@ export function PromptComposer({
       }
     } finally {
       reads.pending -= 1
+      reads.files -= imageFiles.length
+      if (reads.pending === 0 && lifetime.active && reads === attachmentReadsRef.current) setReadingAttachments(false)
     }
   }
 
@@ -1427,8 +1462,40 @@ export function PromptComposer({
     void handleFiles(imageFiles)
   }
 
+  async function pasteFromClipboard() {
+    const lifetime = lifetimeRef.current
+    const input = textareaRef.current
+    if (!input || submitActionRef.current) return
+    const original = input.value
+    const { start, end } = promptSelectionRef.current
+    try {
+      const items = attachmentsSupported && navigator.clipboard?.read ? await navigator.clipboard.read() : []
+      const images = items.flatMap((item) => {
+        const type = item.types.find((entry) => entry.startsWith('image/'))
+        return type ? [{ item, type }] : []
+      })
+      if (images.length) {
+        const files = await Promise.all(images.map(async ({ item, type }) =>
+          new File([await item.getType(type)], `clipboard.${type.split('/')[1]}`, { type }),
+        ))
+        if (lifetime.active && input.value === original) await handleFiles(files)
+      } else {
+        const textItem = items.find((item) => item.types.includes('text/plain'))
+        const text = textItem ? await (await textItem.getType('text/plain')).text() : await navigator.clipboard.readText()
+        if (!lifetime.active || submitActionRef.current || textareaRef.current !== input || input.value !== original || !text) return
+        const caret = start + text.length
+        const nextContent = original.slice(0, start) + text + original.slice(end)
+        setContent(draft.edit(nextContent, caret))
+        setSelectedSkills((current) => inlineSkillReferences(nextContent, sortedSkills, current))
+        restorePromptSelection(caret)
+      }
+    } catch {
+      if (lifetime.active) onError?.('Could not read the clipboard. Paste directly into the prompt.')
+    }
+  }
+
   return (
-    <form onSubmit={(event) => void handleSubmit(event)} className="prompt-composer-shell relative shrink-0 px-3 pb-3">
+    <form onSubmit={(event) => void handleSubmit(event)} className="prompt-composer-shell e05-composer relative shrink-0 pb-3">
       {telegramSent && !content && <p role="status" className="mb-2 text-xs text-muted-foreground">Sent to Telegram</p>}
       {draftStorageError ? <p role="alert" className="mb-2 text-xs text-destructive">{draftStorageError}</p> : null}
       {queuedMessages.length > 0 ? (
@@ -1461,11 +1528,8 @@ export function PromptComposer({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          'command-composer relative z-10 rounded-xl border border-border/90 p-2 shadow-[0_10px_30px_hsl(var(--foreground)/0.10)] transition-colors',
-          ((codexToolbarVisible && codexSelection.planning_mode) ||
-            (claudeToolbarVisible && claudeSelection.planning_mode) ||
-            (opencodeToolbarVisible && opencodeSelection.planning_mode)) &&
-            'codex-plan-composer',
+          'command-composer e05-composer-panel relative z-10 rounded-xl border p-2.5 transition-colors',
+          planActive && 'codex-plan-composer',
           dragActive && 'border-primary/70 bg-primary/5 ring-2 ring-primary/20',
         )}
       >
@@ -1485,6 +1549,11 @@ export function PromptComposer({
             }}
           />
         )}
+        {skillsCommand ? (
+          <button type="button" className="prompt-slash-discovery" onClick={browseSkills}>
+            <BookOpen className="size-4" aria-hidden="true" /> /skills · Browse skills
+          </button>
+        ) : null}
         {skillTypeahead ? (
           <SkillSuggestionList
             skills={suggestedSkills}
@@ -1548,7 +1617,29 @@ export function PromptComposer({
             className="relative z-10 h-9 min-h-9 resize-none border-transparent bg-transparent px-1 py-1.5 text-base shadow-none focus-visible:ring-0 sm:py-2 sm:text-sm"
           />
         </div>
-        <div className="mt-2 flex min-h-8 flex-wrap items-center gap-1.5">
+        <div className="prompt-toolbar">
+          {attachmentsSupported ? (
+            <input ref={fileInputRef} type="file" accept="image/*" multiple hidden
+              aria-label="Image attachments" onChange={handleFileInputChange} />
+          ) : null}
+          <DropdownMenu.Root modal={false}>
+            <DropdownMenu.Trigger asChild>
+              <Button type="button" variant="outline" size="icon" disabled={inputDisabled}
+                aria-label="Add to prompt" className="prompt-add">
+                <Plus aria-hidden="true" />
+              </Button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content side="top" align="start" sideOffset={6} className="prompt-add-menu">
+                {attachmentsSupported ? <DropdownMenu.Item onSelect={() => fileInputRef.current?.click()}>
+                  <Paperclip aria-hidden="true" /> Attach images
+                </DropdownMenu.Item> : null}
+                <DropdownMenu.Item onSelect={() => void pasteFromClipboard()}>
+                  <ClipboardPaste aria-hidden="true" /> Paste from clipboard
+                </DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
           {skillsSupported && sessionID ? (
             <SkillBrowser
               open={skillsOpen}
@@ -1568,29 +1659,54 @@ export function PromptComposer({
             />
           ) : null}
           {codexToolbarVisible ? (
-            <>
-              <CodexToolbar
-                options={codexOptions}
-                selection={codexSelection}
-                loading={codexOptionsLoading}
-                error={codexOptionsError}
-                disabled={codexControlsDisabled}
-                onChange={setCodexSelection}
-                closeSettingsSignal={closeSettingsSignal}
-                className="composer-desktop-options"
-              />
-              <MobileCodexOptions
-                options={codexOptions}
-                selection={codexSelection}
-                loading={codexOptionsLoading}
-                error={codexOptionsError}
-                disabled={codexControlsDisabled}
-                onChange={setCodexSelection}
-                closeSettingsSignal={closeSettingsSignal}
-              />
-              <span className="composer-mobile-plan">
+            <CodexOptions
+              options={codexOptions}
+              selection={codexSelection}
+              loading={codexOptionsLoading}
+              error={codexOptionsError}
+              disabled={codexControlsDisabled}
+              onChange={setCodexSelection}
+              closeSettingsSignal={closeSettingsSignal}
+            />
+          ) : null}
+          {claudeToolbarVisible ? (
+            <ClaudeOptions
+              selection={claudeSelection}
+              disabled={offline || submitting}
+              onChange={setClaudeSelection}
+              closeSettingsSignal={closeSettingsSignal}
+            />
+          ) : null}
+          {opencodeToolbarVisible ? (
+            <OpenCodeOptions
+              options={opencodeOptions}
+              selection={opencodeSelection}
+              loading={opencodeOptionsLoading}
+              error={opencodeOptionsError}
+              disabled={opencodeControlsDisabled}
+              onChange={setOpenCodeSelection}
+              closeSettingsSignal={closeSettingsSignal}
+            />
+          ) : null}
+          {piToolbarVisible ? (
+            <PiOptions
+              options={piOptions}
+              selection={piSelection}
+              loading={piOptionsLoading}
+              error={piOptionsError}
+              disabled={piControlsDisabled}
+              onChange={setPiSelection}
+              closeSettingsSignal={closeSettingsSignal}
+            />
+          ) : null}
+          {!codexToolbarVisible && !claudeToolbarVisible && !opencodeToolbarVisible && !piToolbarVisible
+            ? <span className="prompt-provider-static">{agentLabels[agentType]}</span> : null}
+          <div className="prompt-actions">
+            {sessionStatus === 'running' ? <span className="prompt-running">Running</span> : null}
+            {codexToolbarVisible ? (
+              <span className="prompt-mode">
                 <SwitchControl
-                  label="Plan"
+                  label="Plan" inactiveLabel="Agent"
                   active={codexSelection.planning_mode && codexPlanAvailable}
                   disabled={offline || submitting || !codexPlanAvailable}
                   onClick={() =>
@@ -1601,57 +1717,21 @@ export function PromptComposer({
                   }
                 />
               </span>
-            </>
-          ) : null}
-          {claudeToolbarVisible ? (
-            <>
-              <ClaudeToolbar
-                selection={claudeSelection}
-                disabled={offline || submitting}
-                onChange={setClaudeSelection}
-                closeSettingsSignal={closeSettingsSignal}
-                className="composer-desktop-options"
-              />
-              <MobileClaudeOptions
-                selection={claudeSelection}
-                disabled={offline || submitting}
-                onChange={setClaudeSelection}
-                closeSettingsSignal={closeSettingsSignal}
-              />
-              <span className="composer-mobile-plan">
+            ) : null}
+            {claudeToolbarVisible ? (
+              <span className="prompt-mode">
                 <SwitchControl
-                  label="Plan"
+                  label="Plan" inactiveLabel="Agent"
                   active={claudeSelection.planning_mode}
                   disabled={offline || submitting}
                   onClick={() => setClaudeSelection({ ...claudeSelection, planning_mode: !claudeSelection.planning_mode })}
                 />
               </span>
-            </>
-          ) : null}
-          {opencodeToolbarVisible ? (
-            <>
-              <OpenCodeToolbar
-                options={opencodeOptions}
-                selection={opencodeSelection}
-                loading={opencodeOptionsLoading}
-                error={opencodeOptionsError}
-                disabled={opencodeControlsDisabled}
-                onChange={setOpenCodeSelection}
-                closeSettingsSignal={closeSettingsSignal}
-                className="composer-desktop-options"
-              />
-              <MobileOpenCodeOptions
-                options={opencodeOptions}
-                selection={opencodeSelection}
-                loading={opencodeOptionsLoading}
-                error={opencodeOptionsError}
-                disabled={opencodeControlsDisabled}
-                onChange={setOpenCodeSelection}
-                closeSettingsSignal={closeSettingsSignal}
-              />
-              <span className="composer-mobile-plan">
+            ) : null}
+            {opencodeToolbarVisible ? (
+              <span className="prompt-mode">
                 <SwitchControl
-                  label="Plan"
+                  label="Plan" inactiveLabel="Agent"
                   active={opencodeSelection.planning_mode && openCodePlanAvailable}
                   disabled={offline || submitting || !openCodePlanAvailable}
                   onClick={() =>
@@ -1662,91 +1742,44 @@ export function PromptComposer({
                   }
                 />
               </span>
-            </>
-          ) : null}
-          {piToolbarVisible ? (
-            <>
-              <PiToolbar
-                options={piOptions}
-                selection={piSelection}
-                loading={piOptionsLoading}
-                error={piOptionsError}
-                disabled={piControlsDisabled}
-                onChange={setPiSelection}
-                closeSettingsSignal={closeSettingsSignal}
-                className="composer-desktop-options"
-              />
-              <MobilePiOptions
-                options={piOptions}
-                selection={piSelection}
-                loading={piOptionsLoading}
-                error={piOptionsError}
-                disabled={piControlsDisabled}
-                onChange={setPiSelection}
-                closeSettingsSignal={closeSettingsSignal}
-              />
-            </>
-          ) : null}
-          {goalControl ? (
-            <button
-              ref={goalControl.toggleRef}
-              type="button"
-              aria-label="Goal"
-              aria-pressed={goalControl.active}
-              aria-expanded={goalControl.expanded}
-              aria-controls={goalControl.expanded ? goalControl.panelID : undefined}
-              onClick={goalControl.canCreate && content.trim() ? movePromptToGoal : goalControl.onToggle}
-              className={cn(
-                'composer-goal inline-flex h-8 items-center gap-1.5 rounded-full px-2 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-emerald-600 pointer-coarse:h-10',
-                goalControl.active
-                  ? 'goal-accent bg-emerald-500/15 hover:bg-emerald-500/10'
-                  : 'text-foreground/72 hover:text-foreground',
-              )}
-            >
-              <Target className="size-4" aria-hidden="true" /> Goal
-            </button>
-          ) : null}
-          <div className="ml-auto flex items-center gap-1.5">
-            {attachmentsSupported ? (
-              <>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="sr-only"
-                  aria-label="Image attachments"
-                  onChange={handleFileInputChange}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  disabled={inputDisabled}
-                  onClick={() => fileInputRef.current?.click()}
-                  aria-label="Attach images"
-                  className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                >
-                  <Paperclip />
-                </Button>
-              </>
             ) : null}
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!canQueue}
-              onClick={() => void enqueueDraft()}
-              title={
-                queueBlockedByAttachments
-                  ? 'Queued messages cannot include image attachments.'
-                  : `Queue message (${queueShortcutLabel})`
-              }
-              aria-label={`Queue message (${queueShortcutLabel})`}
-              className="h-8 px-2.5 text-sm"
-            >
-              <ClipboardList />
-              <span className="composer-wide-label">Queue</span>
-            </Button>
+            {goalControl ? (
+              <button
+                ref={goalControl.toggleRef}
+                type="button"
+                aria-label="Goal"
+                aria-pressed={goalControl.active}
+                aria-expanded={goalControl.expanded}
+                aria-controls={goalControl.expanded ? goalControl.panelID : undefined}
+                onClick={goalControl.canCreate && content.trim() ? movePromptToGoal : goalControl.onToggle}
+                className={cn(
+                  'composer-goal inline-flex h-8 items-center gap-1.5 rounded-full px-2 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-emerald-600 pointer-coarse:h-10',
+                  goalControl.active
+                    ? 'goal-accent bg-emerald-500/15 hover:bg-emerald-500/10'
+                    : 'text-foreground/72 hover:text-foreground',
+                )}
+              >
+                <Target className="size-4" aria-hidden="true" /> <span className="prompt-goal-label">Goal</span>
+              </button>
+            ) : null}
+            {sessionStatus === 'running' || Boolean(content.trim()) || hasSelectedSkills ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!canQueue}
+                onClick={() => void enqueueDraft()}
+                title={
+                  queueBlockedByAttachments
+                    ? 'Queued messages cannot include image attachments.'
+                    : `Queue message (${queueShortcutLabel})`
+                }
+                aria-label={`Queue message (${queueShortcutLabel})`}
+                className="h-8 px-2.5 text-sm"
+              >
+                <ClipboardList />
+                <span className="prompt-queue-label">Queue</span>
+              </Button>
+            ) : null}
             {showSendNow ? (
               <Button
                 type="button"
@@ -1757,7 +1790,7 @@ export function PromptComposer({
                 className="h-8 px-2.5 text-sm"
               >
                 <Send />
-                <span className="composer-send-now-label">{submitting ? 'Sending' : 'Send now'}</span>
+                <span className="prompt-send-now-label">{submitting ? 'Sending' : 'Send now'}</span>
               </Button>
             ) : null}
             {canCancel ? (
@@ -1771,8 +1804,11 @@ export function PromptComposer({
                   'running-stop-button h-8 w-8 border-destructive/40 text-destructive hover:bg-destructive/10',
                 )}
                 aria-label="Cancel running session"
+                title="Stop current run"
+                aria-busy={cancelling}
               >
                 <Square />
+                <span className="sr-only">{cancelling ? 'Stopping' : 'Stop'}</span>
               </Button>
             ) : null}
             {!canCancel || telegramCommand || goalCommand ? (
@@ -1780,10 +1816,11 @@ export function PromptComposer({
                 type="submit"
                 disabled={!canSubmit}
                 aria-label={telegramCommand ? 'Send to Telegram' : 'Submit prompt'}
-                className="h-8 px-2.5 text-sm"
+                aria-busy={submitting}
+                className="prompt-send"
               >
-                <Send />
-                <span className={telegramCommand ? undefined : 'composer-wide-label'}>{submitting ? 'Sending' : telegramCommand ? 'Telegram' : 'Send'}</span>
+                {telegramCommand ? <Send aria-hidden="true" /> : <ArrowUp aria-hidden="true" />}
+                {telegramCommand ? 'Telegram' : null}
               </Button>
             ) : null}
           </div>
@@ -1908,7 +1945,7 @@ function SkillBrowser({
   }, [onOpenChange, open])
 
   return (
-    <div ref={browserRef} className="relative">
+    <div ref={browserRef} className="prompt-skills relative">
       <Button
         type="button"
         variant="ghost"
@@ -1921,7 +1958,7 @@ function SkillBrowser({
         )}
       >
         <BookOpen className="size-4" aria-hidden="true" />
-        <span className="composer-wide-label">Skills</span>
+        <span className="prompt-skills-label">Skills</span>
         {selected.length > 0 ? (
           <span className="rounded-full bg-primary/15 px-1.5 text-[10px] tabular-nums">{selected.length}</span>
         ) : null}
@@ -2286,100 +2323,7 @@ function createAttachmentID() {
     : `attachment-${Date.now()}-${Math.random().toString(16).slice(2)}`
 }
 
-function CodexToolbar({
-  options,
-  selection,
-  loading,
-  error,
-  disabled,
-  onChange,
-  closeSettingsSignal,
-  className,
-}: {
-  options: CodexAgentOptions | null
-  selection: CodexSelection
-  loading: boolean
-  error: string
-  disabled: boolean
-  onChange: (selection: CodexSelection) => void
-  closeSettingsSignal: number
-  className?: string
-}) {
-  const [openMenu, setOpenMenu] = useState<'model' | 'reasoning' | null>(null)
-  const model = selectedModel(options, selection.model)
-  const choices = useMemo(() => modelChoices(options?.models ?? []), [options])
-  const reasoningOptions = model?.supported_reasoning_efforts ?? []
-  const fastTier = fastTierForModel(model)
-  const planAvailable = Boolean(options?.collaboration_modes.some((mode) => mode.mode === 'plan'))
-
-  useEffect(() => {
-    setOpenMenu(null)
-  }, [closeSettingsSignal])
-
-  if (loading && !options) {
-    return <span className={cn('text-xs font-medium text-muted-foreground', className)}>Loading Codex options...</span>
-  }
-
-  if (error && !options) {
-    return <span className={cn('text-xs font-medium text-destructive', className)}>Codex options unavailable</span>
-  }
-
-  return (
-    <div
-      className={cn(
-        'flex min-w-0 flex-nowrap items-center gap-1.5 pl-1.5 text-sm font-medium text-muted-foreground',
-        className,
-      )}
-    >
-      <SlidersHorizontal className="size-4 shrink-0" aria-hidden="true" />
-      <OptionMenu
-        label="Model"
-        value={model?.display_name || selection.model || 'Model'}
-        open={openMenu === 'model'}
-        onOpenChange={(open) => setOpenMenu(open ? 'model' : null)}
-        disabled={disabled || !options?.models.length}
-        options={choices}
-        onSelect={(modelValue) => {
-          onChange(reconcileCodexSelection({ ...selection, model: modelValue }, options))
-        }}
-      />
-      <span aria-hidden="true" className="text-muted-foreground/70">
-        ·
-      </span>
-      <OptionMenu
-        label="Reasoning"
-        value={selection.reasoning_effort || model?.default_reasoning_effort || 'Reasoning'}
-        open={openMenu === 'reasoning'}
-        onOpenChange={(open) => setOpenMenu(open ? 'reasoning' : null)}
-        disabled={disabled || reasoningOptions.length === 0}
-        options={reasoningOptions.map((item) => ({
-          value: item.reasoning_effort,
-          label: item.reasoning_effort,
-          description: item.description,
-        }))}
-        onSelect={(reasoningEffort) => onChange({ ...selection, reasoning_effort: reasoningEffort })}
-      />
-      <span aria-hidden="true" className="text-muted-foreground/70">
-        ·
-      </span>
-      <ToggleControl
-        label="Fast"
-        icon={<Zap className="size-4" aria-hidden="true" />}
-        active={selection.fast_mode && Boolean(fastTier)}
-        disabled={disabled || !fastTier}
-        onClick={() => onChange({ ...selection, fast_mode: fastTier ? !selection.fast_mode : false })}
-      />
-      <SwitchControl
-        label="Plan"
-        active={selection.planning_mode && planAvailable}
-        disabled={disabled || !planAvailable}
-        onClick={() => onChange({ ...selection, planning_mode: planAvailable ? !selection.planning_mode : false })}
-      />
-    </div>
-  )
-}
-
-function MobileCodexOptions({
+function CodexOptions({
   options,
   selection,
   loading,
@@ -2432,6 +2376,7 @@ function MobileCodexOptions({
     function handleKeyDown(event: globalThis.KeyboardEvent) {
       if (event.key === 'Escape') {
         setOpen(false)
+        menuRef.current?.querySelector('button')?.focus({ preventScroll: true })
       }
     }
 
@@ -2444,21 +2389,21 @@ function MobileCodexOptions({
   }, [open])
 
   return (
-    <div ref={menuRef} className="composer-mobile-options relative">
+    <div ref={menuRef} className="prompt-provider">
       <Button
         type="button"
         variant="ghost"
-        size="icon"
         aria-label="Composer options"
         aria-haspopup="dialog"
         aria-expanded={open}
+        title={summary}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          'h-8 w-8 text-muted-foreground hover:text-foreground',
+          'prompt-provider-trigger',
           hasActiveMode && 'bg-primary/12 text-primary hover:bg-primary/16 hover:text-primary',
         )}
       >
-        <SlidersHorizontal aria-hidden="true" />
+        <span>Codex</span> <ChevronDown aria-hidden="true" />
       </Button>
       {open ? (
         <div
@@ -2545,65 +2490,7 @@ function mobileCodexSummary({
   return [modelName || 'Model', reasoningEffort].filter(Boolean).join(' / ')
 }
 
-function OpenCodeToolbar({
-  options,
-  selection,
-  loading,
-  error,
-  disabled,
-  onChange,
-  closeSettingsSignal,
-  className,
-}: {
-  options: OpenCodeAgentOptions | null
-  selection: OpenCodeSelection
-  loading: boolean
-  error: string
-  disabled: boolean
-  onChange: (selection: OpenCodeSelection) => void
-  closeSettingsSignal: number
-  className?: string
-}) {
-  const [openMenu, setOpenMenu] = useState<'model' | null>(null)
-  const model = selectedOpenCodeModel(options, selection.model)
-  const choices = useMemo(() => modelChoices(options?.models ?? []), [options])
-  const planAvailable = options?.collaboration_modes.some((mode) => mode.mode === 'plan') ?? false
-
-  useEffect(() => {
-    setOpenMenu(null)
-  }, [closeSettingsSignal])
-
-  return (
-    <div
-      className={cn(
-        'flex min-w-0 flex-nowrap items-center gap-1.5 pl-1.5 text-sm font-medium text-muted-foreground',
-        className,
-      )}
-    >
-      <SlidersHorizontal className="size-4 shrink-0" aria-hidden="true" />
-      <OptionMenu
-        label="Model"
-        value={loading && !options ? 'Loading' : error && !options ? 'Unavailable' : model?.display_name || 'Model'}
-        open={openMenu === 'model'}
-        onOpenChange={(open) => setOpenMenu(open ? 'model' : null)}
-        disabled={disabled || !options?.models.length}
-        options={choices}
-        onSelect={(modelValue) => onChange(reconcileOpenCodeSelection({ ...selection, model: modelValue }, options))}
-      />
-      <span aria-hidden="true" className="text-muted-foreground/70">
-        ·
-      </span>
-      <SwitchControl
-        label="Plan"
-        active={selection.planning_mode && planAvailable}
-        disabled={disabled || !planAvailable}
-        onClick={() => onChange({ ...selection, planning_mode: planAvailable ? !selection.planning_mode : false })}
-      />
-    </div>
-  )
-}
-
-function MobileOpenCodeOptions({
+function OpenCodeOptions({
   options,
   selection,
   loading,
@@ -2653,6 +2540,7 @@ function MobileOpenCodeOptions({
     function handleKeyDown(event: globalThis.KeyboardEvent) {
       if (event.key === 'Escape') {
         setOpen(false)
+        menuRef.current?.querySelector('button')?.focus({ preventScroll: true })
       }
     }
 
@@ -2665,21 +2553,21 @@ function MobileOpenCodeOptions({
   }, [open])
 
   return (
-    <div ref={menuRef} className="composer-mobile-options relative">
+    <div ref={menuRef} className="prompt-provider">
       <Button
         type="button"
         variant="ghost"
-        size="icon"
         aria-label="Composer options"
         aria-haspopup="dialog"
         aria-expanded={open}
+        title={summary}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          'h-8 w-8 text-muted-foreground hover:text-foreground',
+          'prompt-provider-trigger',
           hasActiveMode && 'bg-primary/12 text-primary hover:bg-primary/16 hover:text-primary',
         )}
       >
-        <SlidersHorizontal aria-hidden="true" />
+        <span>OpenCode</span> <ChevronDown aria-hidden="true" />
       </Button>
       {open ? (
         <div
@@ -2711,68 +2599,7 @@ function MobileOpenCodeOptions({
   )
 }
 
-function PiToolbar({
-  options,
-  selection,
-  loading,
-  error,
-  disabled,
-  onChange,
-  closeSettingsSignal,
-  className,
-}: {
-  options: PiAgentOptions | null
-  selection: PiSelection
-  loading: boolean
-  error: string
-  disabled: boolean
-  onChange: (selection: PiSelection) => void
-  closeSettingsSignal: number
-  className?: string
-}) {
-  const [openMenu, setOpenMenu] = useState<'model' | 'thinking' | null>(null)
-  const model = selectedPiModel(options, selection.model)
-  const choices = useMemo(() => modelChoices(options?.models ?? []), [options])
-  const thinkingOptions = thinkingOptionsForModel(model)
-
-  useEffect(() => {
-    setOpenMenu(null)
-  }, [closeSettingsSignal])
-
-  return (
-    <div
-      className={cn(
-        'flex min-w-0 flex-nowrap items-center gap-1.5 pl-1.5 text-sm font-medium text-muted-foreground',
-        className,
-      )}
-    >
-      <SlidersHorizontal className="size-4 shrink-0" aria-hidden="true" />
-      <OptionMenu
-        label="Model"
-        value={loading && !options ? 'Loading' : error && !options ? 'Unavailable' : model?.display_name || 'Model'}
-        open={openMenu === 'model'}
-        onOpenChange={(open) => setOpenMenu(open ? 'model' : null)}
-        disabled={disabled || !options?.models.length}
-        options={choices}
-        onSelect={(modelValue) => onChange(reconcilePiSelection({ ...selection, model: modelValue }, options))}
-      />
-      <span aria-hidden="true" className="text-muted-foreground/70">
-        ·
-      </span>
-      <OptionMenu
-        label="Thinking"
-        value={selection.thinking_level || 'Default'}
-        open={openMenu === 'thinking'}
-        onOpenChange={(open) => setOpenMenu(open ? 'thinking' : null)}
-        disabled={disabled || thinkingOptions.length === 0}
-        options={thinkingOptions}
-        onSelect={(thinkingLevel) => onChange({ ...selection, thinking_level: thinkingLevel })}
-      />
-    </div>
-  )
-}
-
-function MobilePiOptions({
+function PiOptions({
   options,
   selection,
   loading,
@@ -2823,6 +2650,7 @@ function MobilePiOptions({
     function handleKeyDown(event: globalThis.KeyboardEvent) {
       if (event.key === 'Escape') {
         setOpen(false)
+        menuRef.current?.querySelector('button')?.focus({ preventScroll: true })
       }
     }
 
@@ -2835,21 +2663,21 @@ function MobilePiOptions({
   }, [open])
 
   return (
-    <div ref={menuRef} className="composer-mobile-options relative">
+    <div ref={menuRef} className="prompt-provider">
       <Button
         type="button"
         variant="ghost"
-        size="icon"
         aria-label="Composer options"
         aria-haspopup="dialog"
         aria-expanded={open}
+        title={summary}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          'h-8 w-8 text-muted-foreground hover:text-foreground',
+          'prompt-provider-trigger',
           hasActiveMode && 'bg-primary/12 text-primary hover:bg-primary/16 hover:text-primary',
         )}
       >
-        <SlidersHorizontal aria-hidden="true" />
+        <span>Pi</span> <ChevronDown aria-hidden="true" />
       </Button>
       {open ? (
         <div
@@ -2893,65 +2721,7 @@ function MobilePiOptions({
   )
 }
 
-function ClaudeToolbar({
-  selection,
-  disabled,
-  onChange,
-  closeSettingsSignal,
-  className,
-}: {
-  selection: ClaudeSelection
-  disabled: boolean
-  onChange: (selection: ClaudeSelection) => void
-  closeSettingsSignal: number
-  className?: string
-}) {
-  const [openMenu, setOpenMenu] = useState<'model' | 'effort' | null>(null)
-
-  useEffect(() => {
-    setOpenMenu(null)
-  }, [closeSettingsSignal])
-
-  return (
-    <div
-      className={cn(
-        'flex min-w-0 flex-nowrap items-center gap-1.5 pl-1.5 text-sm font-medium text-muted-foreground',
-        className,
-      )}
-    >
-      <SlidersHorizontal className="size-4 shrink-0" aria-hidden="true" />
-      <OptionMenu
-        label="Model"
-        value={claudeModelLabel(selection.model)}
-        open={openMenu === 'model'}
-        onOpenChange={(open) => setOpenMenu(open ? 'model' : null)}
-        disabled={disabled}
-        options={claudeModelOptions}
-        onSelect={(model) => onChange({ ...selection, model })}
-      />
-      <span aria-hidden="true" className="text-muted-foreground/70">
-        ·
-      </span>
-      <OptionMenu
-        label="Effort"
-        value={selection.effort || 'Effort'}
-        open={openMenu === 'effort'}
-        onOpenChange={(open) => setOpenMenu(open ? 'effort' : null)}
-        disabled={disabled}
-        options={claudeEffortOptions}
-        onSelect={(effort) => onChange({ ...selection, effort })}
-      />
-      <SwitchControl
-        label="Plan"
-        active={selection.planning_mode}
-        disabled={disabled}
-        onClick={() => onChange({ ...selection, planning_mode: !selection.planning_mode })}
-      />
-    </div>
-  )
-}
-
-function MobileClaudeOptions({
+function ClaudeOptions({
   selection,
   disabled,
   onChange,
@@ -2988,6 +2758,7 @@ function MobileClaudeOptions({
     function handleKeyDown(event: globalThis.KeyboardEvent) {
       if (event.key === 'Escape') {
         setOpen(false)
+        menuRef.current?.querySelector('button')?.focus({ preventScroll: true })
       }
     }
 
@@ -3000,21 +2771,21 @@ function MobileClaudeOptions({
   }, [open])
 
   return (
-    <div ref={menuRef} className="composer-mobile-options relative">
+    <div ref={menuRef} className="prompt-provider">
       <Button
         type="button"
         variant="ghost"
-        size="icon"
         aria-label="Composer options"
         aria-haspopup="dialog"
         aria-expanded={open}
+        title={summary}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          'h-8 w-8 text-muted-foreground hover:text-foreground',
+          'prompt-provider-trigger',
           hasActiveMode && 'bg-primary/12 text-primary hover:bg-primary/16 hover:text-primary',
         )}
       >
-        <SlidersHorizontal aria-hidden="true" />
+        <span>Claude</span> <ChevronDown aria-hidden="true" />
       </Button>
       {open ? (
         <div
@@ -3098,44 +2869,21 @@ function ToggleControl({
   )
 }
 
-function SwitchControl({
-  label,
-  active,
-  disabled,
-  onClick,
-}: {
+function SwitchControl({ label, inactiveLabel, active, disabled, onClick }: {
   label: string
+  inactiveLabel: string
   active: boolean
   disabled: boolean
   onClick: () => void
 }) {
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-label={label}
-      aria-checked={active}
-      aria-pressed={active}
-      disabled={disabled}
-      onClick={onClick}
-      className="inline-flex h-8 items-center gap-2 rounded-full px-2 text-sm font-semibold text-foreground/72 transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-    >
+    <button type="button" role="switch" aria-label={label} aria-checked={active} aria-pressed={active}
+      title={active ? 'Switch to Agent mode' : 'Switch to Plan mode'}
+      disabled={disabled} onClick={onClick}
+      className={cn('inline-flex min-h-8 items-center gap-1.5 rounded-md px-1.5 hover:bg-muted disabled:opacity-50',
+        active ? 'text-warning' : 'text-muted-foreground')}>
       <ClipboardList className="size-4" aria-hidden="true" />
-      <span>{label}</span>
-      <span
-        className={cn(
-          'relative inline-flex h-4 w-7 shrink-0 rounded-full border transition-colors',
-          active ? 'border-amber-500/50 bg-amber-400 dark:bg-amber-400/70' : 'border-border/80 bg-surface-muted',
-        )}
-        aria-hidden="true"
-      >
-        <span
-          className={cn(
-            'absolute top-1/2 size-3 -translate-y-1/2 rounded-full bg-background shadow-sm transition-transform',
-            active ? 'translate-x-3.5' : 'translate-x-0.5',
-          )}
-        />
-      </span>
+      <span>{active ? label : inactiveLabel}</span>
     </button>
   )
 }
