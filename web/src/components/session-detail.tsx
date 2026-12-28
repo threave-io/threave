@@ -1,4 +1,4 @@
-import { GitBranch, Loader2, WifiOff } from 'lucide-react'
+import { GitBranch, WifiOff } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type {
   AgentEvent,
@@ -37,6 +37,7 @@ import {
 import { cn } from '@/lib/utils'
 import { getMessageSubmissionStatus, listEventTurnsBefore } from '@/lib/api'
 import { Button } from '@/components/ui/button'
+import { PanelState } from '@/components/ui/panel-state'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { pendingSubmissionsChanged, readPendingSubmissions, removePendingSubmission, savePendingSubmission, type PendingSubmission, type SubmissionStatus } from '@/lib/pending-submissions'
 
@@ -408,51 +409,27 @@ function SessionDetailContent({
     return () => observer.disconnect()
   }, [offline, session?.id, userInputRequest, permissionRequests.length])
 
-  if (!session) {
-    if (resolvingSessionID) {
-      if (offline) {
-        return (
-          <section className="command-workspace flex h-full w-full min-h-0 flex-col items-center justify-center overflow-hidden p-8 text-center">
-            <WifiOff className="mb-3 size-6 text-muted-foreground" aria-hidden="true" />
-            <h2 className="text-lg font-semibold">Session unavailable offline</h2>
-            <p className="mt-2 max-w-sm text-sm text-muted-foreground">
-              This session has not been saved on this device yet. It will load when the server reconnects.
-            </p>
-          </section>
-        )
-      }
-      return (
-        <section className="command-workspace flex h-full w-full min-h-0 flex-col items-center justify-center overflow-hidden p-8 text-center">
-          <Loader2 className="mb-3 size-5 animate-spin text-muted-foreground" aria-hidden="true" />
-          <h2 className="text-lg font-semibold">Loading session...</h2>
-          <p className="mt-2 max-w-sm text-sm text-muted-foreground">Loading session details and chat history.</p>
-        </section>
-      )
-    }
-
+  if (!session && resolvingSessionID && offline) {
     return (
-      <section className="command-workspace flex h-full w-full min-h-0 flex-col items-center justify-center overflow-hidden p-8 text-center">
-        <h2 className="text-lg font-semibold">No session selected</h2>
-        {errorMessage ? (
-          <p role="alert" className="mt-2 max-w-sm text-sm text-destructive">
-            {errorMessage}
-          </p>
-        ) : (
-          <p className="mt-2 max-w-sm text-sm text-muted-foreground">
-            Create or select a session to monitor agent work.
-          </p>
-        )}
-      </section>
+      <PanelState kind="offline" title="Session unavailable offline">
+        This session has not been saved on this device yet. It will load when the server reconnects.
+      </PanelState>
     )
   }
 
-  if (resolvingSessionID && streamState === 'loading' && events.length === 0) {
+  if (resolvingSessionID && (!session || (streamState === 'loading' && events.length === 0))) {
     return (
-      <section className="command-workspace flex h-full w-full min-h-0 flex-col items-center justify-center overflow-hidden p-8 text-center">
-        <Loader2 className="mb-3 size-5 animate-spin text-muted-foreground" aria-hidden="true" />
-        <h2 className="text-lg font-semibold">Loading session...</h2>
-        <p className="mt-2 max-w-sm text-sm text-muted-foreground">Loading session details and chat history.</p>
-      </section>
+      <PanelState kind="loading" title="Loading session...">
+        Loading session details and chat history.
+      </PanelState>
+    )
+  }
+
+  if (!session) {
+    return (
+      <PanelState kind={errorMessage ? 'error' : 'empty'} title="No session selected">
+        {errorMessage || 'Create or select a session to monitor agent work.'}
+      </PanelState>
     )
   }
 

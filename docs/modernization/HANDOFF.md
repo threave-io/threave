@@ -22,3 +22,10 @@ No human data or production changes. See E00 for pre-existing lint failures.
 expected roots. E03b isolated store and full Go tests passed in state-b on
 b4bbeb06, waiting for lead merge. E02b in progress on train, including new
 web/src/tokens.css and local font. Avoid checking out over uncommitted work.
+
+14:21 UTC · Previous turn implemented product controls, merged E02a and
+verified all six combinations via specimen.mjs. Interrupted worker roster
+empty. E00b code committed at 92ec56c1, lead collects evidence. E03c ready
+baf68411. Reassign E03d1 to history_recovery on the same tree preserving both
+uncommitted files. E12a in goal-a after this claim. Limit load, only lead runs
+full suites on train, maxWorkers=2. Lead tests E02b then merges serially.

@@ -1926,6 +1926,8 @@ function App() {
     <AppMenu
       themePreference={theme.preference}
       onThemeChange={theme.setPreference}
+      density={theme.density}
+      onDensityChange={theme.setDensity}
       showArchived={showArchivedSessions}
       onShowArchivedChange={handleShowArchivedSessionsChange}
       release={release}

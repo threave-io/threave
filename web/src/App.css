@@ -10,33 +10,24 @@
   min-height: 0;
   display: flex;
   overflow: hidden;
-  background: linear-gradient(135deg, hsl(var(--background)), hsl(var(--surface)));
+  background: hsl(var(--background));
   color: hsl(var(--foreground));
 }
 
 .command-sidebar {
-  background: linear-gradient(180deg, hsl(var(--sidebar)), hsl(var(--surface)));
+  background: hsl(var(--sidebar));
 }
 
 .sidebar-logo-mark {
   border-radius: var(--radius-md);
 }
 
-:root[data-theme='dark'] .sidebar-logo-mark {
-  filter:
-    drop-shadow(0 0 6px hsl(var(--primary) / 0.34))
-    drop-shadow(0 0 12px hsl(var(--glow) / 0.16));
-}
-
 .command-rail {
-  background: linear-gradient(180deg, hsl(var(--rail)), hsl(var(--surface-muted)));
-  box-shadow:
-    inset -1px 0 0 hsl(var(--border) / 0.72),
-    inset 1px 0 0 hsl(var(--foreground) / 0.04);
+  background: hsl(var(--rail));
 }
 
 .command-workspace {
-  background: linear-gradient(180deg, hsl(var(--background) / 0.88), hsl(var(--surface) / 0.94));
+  background: hsl(var(--background));
 }
 
 .mobile-floating-header-shell {
@@ -324,15 +315,10 @@
   box-shadow: 0 0 8px hsl(var(--signal-error) / 0.42);
 }
 
-.command-card {
-  background: linear-gradient(180deg, hsl(var(--card) / 0.98), hsl(var(--surface) / 0.96));
-  border-color: hsl(var(--border) / 0.72);
-}
-
+.command-card,
 .command-composer {
-  background: linear-gradient(180deg, hsl(var(--surface) / 0.78), hsl(var(--background) / 0.86));
-  backdrop-filter: blur(28px) saturate(1.12);
-  -webkit-backdrop-filter: blur(28px) saturate(1.12);
+  background: hsl(var(--card));
+  border-color: hsl(var(--border));
 }
 
 .prompt-composer-shell {
@@ -393,40 +379,14 @@
   }
 }
 
-.command-chat-header {
-  background: linear-gradient(180deg, hsl(var(--surface) / 0.78), hsl(var(--background) / 0.86));
-  backdrop-filter: blur(28px) saturate(1.12);
-  -webkit-backdrop-filter: blur(28px) saturate(1.12);
+.command-chat-header,
+.command-file-overlay {
+  background: hsl(var(--background));
 }
 
 .command-error-banner {
-  background:
-    linear-gradient(180deg, hsl(var(--destructive) / 0.22), hsl(var(--destructive) / 0.16)),
-    linear-gradient(180deg, hsl(var(--surface) / 0.94), hsl(var(--background) / 0.9));
-  backdrop-filter: blur(28px) saturate(1.12);
-  -webkit-backdrop-filter: blur(28px) saturate(1.12);
-}
-
-.command-file-overlay {
-  background: linear-gradient(180deg, hsl(var(--background) / 0.94), hsl(var(--surface) / 0.96));
-  backdrop-filter: blur(24px) saturate(1.15);
-  -webkit-backdrop-filter: blur(24px) saturate(1.15);
-}
-
-:root[data-theme='dark'] .command-composer {
-  background: linear-gradient(180deg, hsl(var(--surface) / 0.52), hsl(var(--background) / 0.66));
-  box-shadow: 0 8px 22px hsl(var(--foreground) / 0.07);
-}
-
-:root[data-theme='dark'] .command-chat-header {
-  background: linear-gradient(180deg, hsl(var(--surface) / 0.52), hsl(var(--background) / 0.66));
-  box-shadow: 0 8px 22px hsl(var(--foreground) / 0.07);
-}
-
-:root[data-theme='dark'] .command-error-banner {
-  background:
-    linear-gradient(180deg, hsl(var(--destructive) / 0.24), hsl(var(--destructive) / 0.18)),
-    linear-gradient(180deg, hsl(var(--surface) / 0.76), hsl(var(--background) / 0.74));
+  color: hsl(var(--danger));
+  background: color-mix(in srgb, hsl(var(--danger)) 8%, hsl(var(--background)));
 }
 
 .codex-plan-composer {
@@ -511,57 +471,8 @@
 }
 
 .chat-canvas {
-  --chat-glow-x: 50%;
-  --chat-glow-y: 50%;
-
   isolation: isolate;
-  background:
-    linear-gradient(hsl(var(--border) / 0.2) 1px, transparent 1px),
-    linear-gradient(90deg, hsl(var(--border) / 0.16) 1px, transparent 1px),
-    linear-gradient(180deg, hsl(var(--background) / 0.56), hsl(var(--surface) / 0.42));
-  background-size:
-    24px 24px,
-    24px 24px,
-    100% 100%;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .chat-canvas::before {
-    position: absolute;
-    z-index: 0;
-    inset: 0;
-    background:
-      linear-gradient(hsl(var(--glow) / 0.58) 1px, transparent 1px),
-      linear-gradient(90deg, hsl(var(--glow) / 0.54) 1px, transparent 1px),
-      linear-gradient(hsl(var(--glow) / 0.14) 3px, transparent 3px),
-      linear-gradient(90deg, hsl(var(--glow) / 0.12) 3px, transparent 3px);
-    background-size: 24px 24px;
-    content: '';
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 240ms ease-out;
-    -webkit-mask-image: radial-gradient(
-      circle 70px at var(--chat-glow-x) var(--chat-glow-y),
-      rgb(0 0 0 / 0.76) 0%,
-      rgb(0 0 0 / 0.54) 28%,
-      rgb(0 0 0 / 0.24) 58%,
-      rgb(0 0 0 / 0.07) 82%,
-      transparent 100%
-    );
-    mask-image: radial-gradient(
-      circle 70px at var(--chat-glow-x) var(--chat-glow-y),
-      rgb(0 0 0 / 0.76) 0%,
-      rgb(0 0 0 / 0.54) 28%,
-      rgb(0 0 0 / 0.24) 58%,
-      rgb(0 0 0 / 0.07) 82%,
-      transparent 100%
-    );
-    will-change: opacity;
-  }
-
-  .chat-canvas[data-glow-active='true']::before {
-    opacity: 1;
-  }
+  background: hsl(var(--background));
 }
 
 .chat-scroll-area {
@@ -569,12 +480,6 @@
   z-index: 1;
   overflow-anchor: none;
   overscroll-behavior-y: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chat-canvas::before {
-    transition: none;
-  }
 }
 
 .subtle-scrollbar {
@@ -670,4 +575,31 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.reading-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--control-text);
+  line-height: 1.5;
+  text-align: left;
+}
+
+.reading-table :is(th, td) {
+  padding: var(--table-space) 0.625rem;
+  border-bottom: 1px solid hsl(var(--border));
+  vertical-align: top;
+}
+
+.reading-table th {
+  color: hsl(var(--muted-foreground));
+  font-size: var(--text-meta);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.reading-table[data-inverted] :is(th, td) {
+  color: inherit;
+  border-color: currentColor;
+  border-color: color-mix(in srgb, currentColor 24%, transparent);
 }

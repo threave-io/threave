@@ -8,7 +8,11 @@ export function useRailContentPreference() {
   const [mode, setMode] = useState<RailContentMode>(() => storedRailContentMode())
 
   useEffect(() => {
-    window.localStorage.setItem(railContentStorageKey, mode)
+    try {
+      window.localStorage.setItem(railContentStorageKey, mode)
+    } catch {
+      // Continue using the current panel in memory with storage blocked.
+    }
   }, [mode])
 
   return { mode, setMode }
@@ -26,8 +30,12 @@ export function isRailContentMode(value: unknown): value is RailContentMode {
 
 function storedRailContentMode(): RailContentMode {
   if (typeof window === 'undefined') return 'files'
-  const stored = window.localStorage.getItem(railContentStorageKey)
-  return isRailContentMode(stored) ? stored : 'files'
+  try {
+    const stored = window.localStorage.getItem(railContentStorageKey)
+    return isRailContentMode(stored) ? stored : 'files'
+  } catch {
+    return 'files'
+  }
 }
 
 export function useDesktopLayout() {

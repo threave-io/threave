@@ -1,0 +1,133 @@
+/* Semantic roles use HSL channels so existing Tailwind alpha utilities still work.
+   Keep canvas colors in sync with the pre-paint script and browser theme color. */
+@font-face {
+  font-family: "DM Sans";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/dm-sans.woff2") format("woff2");
+}
+
+/* Paper */
+:root {
+  --background: 50 50% 97.6%;
+  --sidebar: 54 29.4% 93.3%;
+  --card: 48 100% 99%;
+  --hover: 66.7 20.9% 91.6%;
+  --selected: 142.5 27.6% 88.6%;
+  --border: 76.4 14.7% 85.3%;
+  --input: 146.7 7.2% 49%;
+  --foreground: 166.9 39% 16.1%;
+  --secondary-foreground: 163.8 18.6% 27.5%;
+  --muted-foreground: 158.2 12.6% 34.1%;
+  --link: 165.6 87.3% 21.6%;
+  --primary: 164.5 71.4% 23.3%;
+  --primary-foreground: 0 0% 100%;
+  --warning: 33.3 81.8% 25.9%;
+  --destructive: 1 58.7% 40.8%;
+  --info: 217.3 48.5% 39.6%;
+  --ring: 168.7 86.9% 23.9%;
+}
+
+/* Midnight */
+:root[data-theme="dark"] {
+  --background: 220 14.3% 8.2%;
+  --sidebar: 222.9 13.2% 10.4%;
+  --card: 220 13% 13.5%;
+  --hover: 221.5 15.7% 16.3%;
+  --selected: 165.7 24.7% 16.7%;
+  --border: 218.2 10.3% 21%;
+  --input: 216.4 11.1% 50.6%;
+  --foreground: 222.9 17.9% 92.4%;
+  --secondary-foreground: 221.1 17.8% 79%;
+  --muted-foreground: 217.1 13.4% 69.2%;
+  --link: 165.9 59.8% 61%;
+  --primary: 164.9 56.9% 59%;
+  --primary-foreground: 165 60% 11.8%;
+  --warning: 35.7 78.7% 72.4%;
+  --destructive: 3.8 100% 78%;
+  --info: 216.8 77.2% 77.6%;
+  --ring: 32.6 100% 79.8%;
+}
+
+/* Forest */
+:root[data-palette="forest"] {
+  --background: 162.9 17.9% 7.6%;
+  --sidebar: 163.6 20.8% 10.4%;
+  --card: 163.6 18% 12%;
+  --hover: 161.2 20% 15.7%;
+  --selected: 161.4 31.2% 18.2%;
+  --border: 160 14.6% 20.2%;
+  --input: 153.6 10% 50.8%;
+  --foreground: 140 17.6% 93.3%;
+  --secondary-foreground: 154.3 11.7% 76.5%;
+  --muted-foreground: 153 11.8% 66.7%;
+  --link: 164.2 58.2% 61.6%;
+  --primary: 163 65.2% 63.9%;
+  --primary-foreground: 164.6 57.4% 12%;
+  --warning: 35.7 78.7% 72.4%;
+  --destructive: 3.8 100% 78%;
+  --info: 216.8 77.2% 77.6%;
+  --ring: 32.6 100% 79.8%;
+}
+
+/* Existing utility names are aliases for the same set of roles. */
+:root {
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--hover);
+  --muted: var(--hover);
+  --accent: var(--selected);
+  --accent-foreground: var(--link);
+  --destructive-foreground: var(--primary-foreground);
+  --surface: var(--card);
+  --surface-muted: var(--hover);
+  --rail: var(--sidebar);
+  --success: var(--link);
+  --danger: var(--destructive);
+  --glow: var(--primary);
+
+  --font-ui: "DM Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --text-session: 1.125rem;
+  --text-meta: 0.75rem;
+  --text-code: 0.8125rem;
+  --reading-width: 52.75rem;
+  --control-size: 2.25rem;
+  --control-small: 2rem;
+  --control-text: 0.8125rem;
+  --nav-text: 0.84375rem;
+  --conversation-text: 1rem;
+  --session-row: 1.8125rem;
+  --session-exception-row: 2.8125rem;
+  --global-header: 3.375rem;
+  --session-toolbar: 3.0625rem;
+  --section-space: 1.5rem;
+  --panel-inset: 1rem;
+  --table-space: 0.625rem;
+}
+
+:root[data-density="comfortable"] {
+  --control-size: 2.5rem;
+  --control-small: 2.25rem;
+  --control-text: 0.875rem;
+  --nav-text: 0.90625rem;
+  --conversation-text: 1.0625rem;
+  --session-row: 2.3125rem;
+  --session-exception-row: 3.375rem;
+  --global-header: 3.875rem;
+  --session-toolbar: 3.5rem;
+  --section-space: 2rem;
+  --panel-inset: 1.25rem;
+  --table-space: 0.8125rem;
+}
+
+@media (pointer: coarse) {
+  :root, :root[data-density="comfortable"] {
+    --control-size: 2.75rem;
+    --control-small: 2.5rem;
+    --session-row: 2.75rem;
+    --session-exception-row: 3.5rem;
+  }
+}

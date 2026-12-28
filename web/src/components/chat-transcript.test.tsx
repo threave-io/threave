@@ -452,51 +452,20 @@ test('keeps bottom breathing room in a stable tail item after live activity', ()
   expect(activityRow?.nextElementSibling).toBe(tailSpacer.closest('[data-index]'))
 })
 
-test('positions and clears the hatch glow from mouse movement', () => {
+test.each(['mouse', 'pen', 'touch'])('keeps the reading surface stable during %s movement', (pointerType) => {
   const { container } = render(
     <ChatTranscript
       events={[event(1, 'agent.message.completed', 'assistant', 'completed', { text: 'Tail' })]}
     />,
   )
-  const canvas = container.querySelector<HTMLDivElement>('.chat-canvas')
-  expect(canvas).not.toBeNull()
-  if (!canvas) return
+  const canvas = container.querySelector<HTMLDivElement>('.chat-canvas')!
+  const measure = vi.spyOn(canvas, 'getBoundingClientRect')
+  const style = canvas.getAttribute('style')
 
-  vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
-    x: 100,
-    y: 50,
-    left: 100,
-    top: 50,
-    right: 500,
-    bottom: 450,
-    width: 400,
-    height: 400,
-    toJSON: () => ({}),
-  })
+  fireEvent.pointerMove(canvas, { clientX: 136, clientY: 92, pointerType })
 
-  fireEvent.pointerMove(canvas, { clientX: 136, clientY: 92, pointerType: 'mouse' })
-
-  expect(canvas).toHaveStyle({ '--chat-glow-x': '36px', '--chat-glow-y': '42px' })
-  expect(canvas).toHaveAttribute('data-glow-active', 'true')
-
-  fireEvent.pointerLeave(canvas, { pointerType: 'mouse' })
-
-  expect(canvas).not.toHaveAttribute('data-glow-active')
-})
-
-test('does not activate the hatch glow for touch input', () => {
-  const { container } = render(
-    <ChatTranscript
-      events={[event(1, 'agent.message.completed', 'assistant', 'completed', { text: 'Tail' })]}
-    />,
-  )
-  const canvas = container.querySelector<HTMLDivElement>('.chat-canvas')
-  expect(canvas).not.toBeNull()
-  if (!canvas) return
-
-  fireEvent.pointerMove(canvas, { clientX: 20, clientY: 20, pointerType: 'touch' })
-
-  expect(canvas).not.toHaveAttribute('data-glow-active')
+  expect(measure).not.toHaveBeenCalled()
+  expect(canvas.getAttribute('style')).toBe(style)
 })
 
 test('renders thinking activity status where the transcript tail indicator appears', () => {

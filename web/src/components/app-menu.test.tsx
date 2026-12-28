@@ -12,11 +12,14 @@ beforeAll(() => {
 test('groups theme and version controls in the app menu', async () => {
   const user = userEvent.setup()
   const onThemeChange = vi.fn()
+  const onDensityChange = vi.fn()
   const onShowArchivedChange = vi.fn()
 
   render(
     <AppMenu
       themePreference="system"
+      density="compact"
+      onDensityChange={onDensityChange}
       onThemeChange={onThemeChange}
       showArchived={false}
       onShowArchivedChange={onShowArchivedChange}
@@ -46,8 +49,21 @@ test('groups theme and version controls in the app menu', async () => {
 
   await user.click(screen.getByRole('button', { name: 'App menu, update available' }))
 
-  await user.click(screen.getByRole('menuitemradio', { name: 'Dark' }))
+  await user.click(screen.getByRole('menuitemradio', { name: 'Midnight' }))
   expect(onThemeChange).toHaveBeenCalledWith('dark')
+  expect(onDensityChange).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('button', { name: 'App menu, update available' }))
+  expect(screen.getByRole('menuitemradio', { name: 'Compact' })).toBeChecked()
+  await user.click(screen.getByRole('menuitemradio', { name: 'Comfortable' }))
+  expect(onDensityChange).toHaveBeenCalledWith('comfortable')
+  expect(onThemeChange).toHaveBeenCalledTimes(1)
+
+  for (const [label, value] of [['Paper', 'light'], ['Forest', 'forest'], ['System', 'system']]) {
+    await user.click(screen.getByRole('button', { name: 'App menu, update available' }))
+    await user.click(screen.getByRole('menuitemradio', { name: label }))
+    expect(onThemeChange).toHaveBeenLastCalledWith(value)
+  }
 })
 
 test('labels unstamped builds clearly', async () => {
@@ -56,6 +72,8 @@ test('labels unstamped builds clearly', async () => {
   render(
     <AppMenu
       themePreference="dark"
+      density="comfortable"
+      onDensityChange={() => undefined}
       onThemeChange={() => undefined}
       showArchived={false}
       onShowArchivedChange={() => undefined}

@@ -33,3 +33,17 @@ test('restores the signal field selection', () => {
 
   expect(result.current.mode).toBe('signal-field')
 })
+
+test('keeps the panel usable when the browser disallows storage', () => {
+  const blocked = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+    throw new DOMException('Storage unavailable', 'SecurityError')
+  })
+  try {
+    const { result } = renderHook(useRailContentPreference)
+    expect(result.current.mode).toBe('files')
+    act(() => result.current.setMode('conversation-map'))
+    expect(result.current.mode).toBe('conversation-map')
+  } finally {
+    blocked.mockRestore()
+  }
+})

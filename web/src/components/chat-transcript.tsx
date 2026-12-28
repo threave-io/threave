@@ -690,27 +690,8 @@ export function ChatTranscript({
     )
   }
 
-  function updateChatGlow(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return
-
-    const bounds = event.currentTarget.getBoundingClientRect()
-    event.currentTarget.style.setProperty('--chat-glow-x', `${event.clientX - bounds.left}px`)
-    event.currentTarget.style.setProperty('--chat-glow-y', `${event.clientY - bounds.top}px`)
-    event.currentTarget.dataset.glowActive = 'true'
-  }
-
-  function hideChatGlow(event: ReactPointerEvent<HTMLDivElement>) {
-    delete event.currentTarget.dataset.glowActive
-  }
-
   return (
-    <div
-      className="chat-canvas relative h-full min-h-0 overflow-hidden"
-      onPointerEnter={updateChatGlow}
-      onPointerMove={updateChatGlow}
-      onPointerLeave={hideChatGlow}
-      onPointerCancel={hideChatGlow}
-    >
+    <div className="chat-canvas relative h-full min-h-0 overflow-hidden">
       <div
         ref={scrollerElementRef}
         className="chat-scroll-area subtle-scrollbar flex h-full min-h-0 flex-col overflow-y-auto overscroll-y-none"
@@ -1490,12 +1471,12 @@ const MarkdownContent = memo(function MarkdownContent({
           />
         ),
         table: ({ children }) => (
-          <div className="my-2 overflow-auto">
-            <table className="w-full border-collapse text-xs">{children}</table>
+          <div className="my-3 max-w-full overflow-x-auto">
+            <table className="reading-table" data-inverted={inverted || undefined}>{children}</table>
           </div>
         ),
-        th: ({ children }) => <th className="border px-2 py-1 text-left font-medium">{children}</th>,
-        td: ({ children }) => <td className="border px-2 py-1 align-top">{children}</td>,
+        th: ({ children }) => <th scope="col">{children}</th>,
+        td: ({ children }) => <td>{children}</td>,
     }),
     [inverted, onOpenFilePath, onFollowUp, plan, variant],
   )
