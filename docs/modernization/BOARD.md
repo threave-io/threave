@@ -20,10 +20,10 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | E03 | Shared state and activity contracts | E00 | verified | Lead / ux/modernize | E03a–d, Go suite, build, lint and browser |
 | [E03e](tasks/E03e.md) | Work evidence and inspector discovery | E00 | review | lead | e287d0c4 · evidence constraints |
 | [E03f](tasks/E03f.md) | Scoped Git changes | E03e | verified | git_changes / ux/e03f-changes | a36faddd · 12 tests, Atlas and full Go |
-| [E04a](tasks/E04a.md) | Real integrated slice | E02 E03 | claimed | lead / ux/modernize | c271e7fd base |
-| E04b | Shell and navigation | E04a | queued | – | – |
-| E05 | Conversation, activity and composer | E04a | queued | – | – |
-| E06 | Intent-first session creation | E04a | queued | – | – |
+| [E04a](tasks/E04a.md) | Real integrated slice | E02 E03 | verified | lead / ux/modernize | 9baf5609 · 895 tests + browser |
+| [E04b](tasks/E04b.md) | Shell and navigation | E04a | claimed | Sol / ux/e04b-nav | 9baf5609 gate |
+| [E05](tasks/E05.md) | Conversation, activity and composer | E04a | claimed | Sol / ux/e05-chat | 9baf5609 gate |
+| [E06](tasks/E06.md) | Intent-first session creation | E04a | ready | – | 9baf5609 gate |
 | E07 | Session Work view | E04b E05 E03 | queued | – | – |
 | E08 | Home and Insights | E04b E09 E07 | queued | – | – |
 | E09 | Inbox | E04b E03 | queued | – | – |

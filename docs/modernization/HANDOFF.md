@@ -38,3 +38,12 @@ existing user preview running. Do not use it to test mutations.
 browser gates then catalog review and join. E10a ready at 0282f73e. Two
 pinned read-only leases reassigned per E03e and E10a, no additional writers.
 Full roadmap through local E13 remains in scope. Preview stays available.
+
+15:22 UTC · Gate E04a passed 9baf5609. See task and ignored e04-wave.log.
+Use Threave run with parent current, gpt-6.2-sol for development and research,
+gpt-6.3-astra for architecture, explicit workdir on every operation since
+the root workspace is inherited. Read ignored .tmp/modernization/*.json
+run handles and check runs show before reassignment. Active catalog polish,
+read-only Work architecture, wave 3 navigation and chat. E06 starts after
+a writer frees up. Join E04b, E05 and E06 in order. Lead handles shared
+App and API seams, checks and browser. Keep user preview running.
