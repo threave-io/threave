@@ -16,14 +16,16 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | [E03b](tasks/E03b.md) | Authoritative control counts | E03a | verified | Lead recovery / ux/e03b-counts | a8bc97e0 · store, stream and 21 checks |
 | [E03c](tasks/E03c.md) | Shared selectors | E00 | verified | projection_recovery / ux/e03c-projection | 81db7ab9 · store and 105 checks |
 | [E03d1](tasks/E03d1.md) | Bounded control history | E03a | integrated | history_recovery / ux/e03d1-history | 2c6dd57a · HTTP, store and Atlas |
-| [E03d](tasks/E03d.md) | Request recovery and consumer | E03a, b for count use | claimed | Lead / ux/modernize | staged integration |
+| [E03d](tasks/E03d.md) | Request recovery and consumer | E03a, b for count use | integrated | Lead / ux/modernize | 81f68c18 and e287d0c4 · 206 focused tests |
 | E03 | Shared state and activity contracts | E00 | claimed | Lead / ux/modernize | E03a–d |
+| [E03e](tasks/E03e.md) | Work evidence and inspector discovery | E00 | claimed | two read-only advisors | e287d0c4 |
 | E04 | Shell and navigation | E02 E03 | queued | – | – |
 | E05 | Conversation, activity and composer | E04a | queued | – | – |
 | E06 | Intent-first session creation | E04a | queued | – | – |
 | E07 | Session Work view | E04b E05 E03 | queued | – | – |
 | E08 | Home and Insights | E04b E09 E07 | queued | – | – |
 | E09 | Inbox | E04b E03 | queued | – | – |
+| [E10a](tasks/E10a.md) | Scoped skills catalog | E02 and existing skills API | claimed | skills_catalog / ux/e10a-catalog | early lane |
 | E10 | Skills | E02 E03 | queued | – | – |
 | E11 | First use and resume | E06 E10 | queued | – | – |
 | [E12a](tasks/E12a.md) | Goal lint baseline | E00 | verified | quality_goal / ux/e12a-goal | 965666da · 98 tests, lint, build |

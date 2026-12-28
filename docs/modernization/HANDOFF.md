@@ -25,3 +25,8 @@ Do not rely on old workers still running. Check live roster and tree state.
 14:27 UTC · E03d client recovery committed, see task lease. Verify with
 node docs/modernization/review/reconnect.mjs after implementing it, full Go
 and frontend checks. Lead proceeds into E04a after the gates. No other writers.
+
+14:38 UTC · Lead integrated E03d at e287d0c4. See e03d-final.log for
+full gates in progress. E10a on separate catalog branch and E03e read-only
+advisors claimed, see records and check live roster before recovery. Next
+lead verifies E03 then builds E04a. No external or production operations.
