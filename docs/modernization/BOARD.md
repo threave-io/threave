@@ -26,6 +26,6 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | E09 | Inbox | E04b E03 | queued | – | – |
 | E10 | Skills | E02 E03 | queued | – | – |
 | E11 | First use and resume | E06 E10 | queued | – | – |
-| [E12a](tasks/E12a.md) | Goal lint baseline | E00 | integrated | quality_goal / ux/e12a-goal | 965666da · combined checks running |
+| [E12a](tasks/E12a.md) | Goal lint baseline | E00 | verified | quality_goal / ux/e12a-goal | 965666da · 98 tests, lint, build |
 | E12 | Integrated quality | E04–E11 | queued | – | – |
 | E13 | Public demonstration and adoption | E12 for final captures | queued | – | – |
