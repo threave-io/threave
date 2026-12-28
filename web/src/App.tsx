@@ -548,7 +548,7 @@ function App() {
         setAppView('session')
         setComposerFocusRequest((current) => current + 1)
       }
-      if (appViewRef.current === 'session') clearNotificationAttentionForSession(sessionID)
+      if (appViewRef.current === 'session' && (historyMode !== 'none' || !eventSequenceFromLocation())) clearNotificationAttentionForSession(sessionID)
       selectSession(sessionID, historyMode)
       setMobileListOpen(false)
     },
@@ -558,7 +558,7 @@ function App() {
   const requestSessionSelection = useCallback(
     (sessionID: string | null, historyMode: SessionRouteHistoryMode = 'push') => {
       if (sessionID === selectedSessionIDRef.current) {
-        if (appViewRef.current === 'session') clearNotificationAttentionForSession(sessionID)
+        if (appViewRef.current === 'session' && !eventSequenceFromLocation()) clearNotificationAttentionForSession(sessionID)
         return
       }
       completeSessionSelection(sessionID, historyMode)
@@ -590,7 +590,7 @@ function App() {
   }, [])
 
   const handleComposerFocus = useCallback(() => {
-    if (document.visibilityState !== 'visible' || !document.hasFocus() || appViewRef.current !== 'session') return
+    if (document.visibilityState !== 'visible' || !document.hasFocus() || appViewRef.current !== 'session' || eventSequenceFromLocation()) return
     const sessionID = selectedSessionIDRef.current
     if (!sessionID) return
 
@@ -1078,7 +1078,7 @@ function App() {
   const heldSeq = selectedSessionID ? effectiveNotificationAttentionSeqBySession[selectedSessionID] ?? 0 : 0
   const sharedSeq = Math.max(selectedSession?.read_seq ?? 0, positions[selectedSessionID ?? ''] ?? 0)
   useEffect(() => {
-    if (!selectedSessionID || !notificationAttentionRestored || appView !== 'session' ||
+    if (!selectedSessionID || focusedEventSeq > 0 || !notificationAttentionRestored || appView !== 'session' ||
         mobileListOpen || hasNewerEvents || detachedSession === selectedSessionID || !latestSeq) return
     const id = selectedSessionID
     function check() {
@@ -1098,7 +1098,7 @@ function App() {
       window.removeEventListener('threave:completion-viewed', check)
       document.removeEventListener('visibilitychange', check)
     }
-  }, [appView, detachedSession, hasNewerEvents, heldSeq, latestSeq, markRead, markSessionSeen,
+  }, [appView, detachedSession, focusedEventSeq, hasNewerEvents, heldSeq, latestSeq, markRead, markSessionSeen,
     mobileListOpen, notificationAttentionRestored, selectedSessionID, selectedSession?.status, serverReachable, sharedSeq])
 
   const loadSessions = useCallback(

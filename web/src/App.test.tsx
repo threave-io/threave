@@ -1429,6 +1429,24 @@ test('returning to Work with browser Back leaves the unseen parent result unread
   expect(screen.getByRole('button', { name: /Inbox, .*unread/ })).toBeInTheDocument()
 })
 
+test('returning to older evidence with browser Back leaves the unseen parent result unread', async () => {
+  const parent = { ...firstSession, child_count: 1, last_event_seq: 8, event_count: 8, notification_attention_seq: 8 }
+  const child = { ...secondSession, parent_session_id: parent.id, lineage_depth: 1 }
+  window.history.replaceState({}, '', '/sessions/sess_2')
+  const fetch = fetchMock({ sessions: [parent, child] })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  await screen.findAllByRole('button', { name: 'Back to parent session' })
+  act(() => {
+    window.history.replaceState({}, '', '/sessions/sess_1?event_seq=2')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
+  await waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes('/sess_1/events?around_seq=2'))).toBe(true))
+  expect(fetch).not.toHaveBeenCalledWith('/api/sessions/read',
+    expect.objectContaining({ body: JSON.stringify({ session_id: parent.id, seq: 8 }) }))
+  expect(screen.getByRole('button', { name: /Inbox, .*unread/ })).toBeInTheDocument()
+})
+
 test('duplicate child title keeps an unambiguous route across foreground resync', async () => {
   const user = userEvent.setup()
   const parent: Session = { ...firstSession, id: 'sess_parent', title: 'Shared title', child_count: 1 }

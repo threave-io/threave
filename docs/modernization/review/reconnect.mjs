@@ -58,14 +58,31 @@ await withAtlas(async ({baseURL,children,leadID}) => {
       name: 'Inbox, 2 sessions waiting for you' + (unread ? ', 2 unread outcomes' : ''), exact:true,
     })
     await desktop.goto(baseURL + '/sessions/' + leadID)
+    // Browser Back into earlier evidence must not consume a later result.
+    const anchoredID = children['ATL-284']
+    const previous = await api('/'+anchoredID)
+    await phone.goto(baseURL + '/sessions/' + leadID)
+    await phone.getByRole('button',{name:'Open sessions'}).click()
+    await trigger(phone,true).waitFor()
+    await trigger(desktop,true).waitFor()
+    await desktop.evaluate(([id,parent])=>{
+      history.pushState({},'', '/sessions/'+id+'?event_seq=1')
+      history.pushState({},'', '/sessions/'+parent)
+    },[anchoredID,leadID])
+    await desktop.goBack()
+    await desktop.locator('[data-transcript-row].ring-2').first().waitFor()
+    await desktop.getByRole('textbox',{name:'Prompt',exact:true}).focus()
+    await desktop.goForward()
+    await trigger(desktop,true).waitFor()
+    await trigger(phone,true).waitFor()
+    assert.equal((await api('/'+anchoredID)).read_seq,previous.read_seq)
+    assert.ok(!reads.some(item=>item.session_id===anchoredID))
     await trigger(desktop,true).click()
     await desktop.getByRole('menuitem',{name:'Dismiss unread outcomes'}).click()
     await trigger(desktop,false).waitFor()
     assert.deepEqual(reads.filter(item => item.session_id !== leadID).map(item => item.session_id).sort(),
       [children['ATL-284'],children['ATL-281']].sort())
     assert.ok(reads.every(item => item.seq > 0 && !item.all))
-    await phone.goto(baseURL + '/sessions/' + leadID)
-    await phone.getByRole('button',{name:'Open sessions'}).click()
     await trigger(phone,false).waitFor()
     // A pin is durable metadata, not another result. Inspect both lineage paths.
     const resultID = children['ATL-284']
