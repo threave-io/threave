@@ -83,7 +83,7 @@ await withAtlas(async ({baseURL,children,leadID}) => {
     assert.deepEqual(reads.filter(item => item.session_id !== leadID).map(item => item.session_id).sort(),
       [children['ATL-284'],children['ATL-281']].sort())
     assert.ok(reads.every(item => item.seq > 0 && !item.all))
-    await trigger(phone,false).waitFor()
+    await trigger(phone,false).waitFor({timeout:15000})
     // A pin is durable metadata, not another result. Inspect both lineage paths.
     const resultID = children['ATL-284']
     const beforePin = await api('/'+resultID)
