@@ -4,3 +4,34 @@ Append dated decisions with ID, status (proposed/accepted/superseded), owner, ev
 - D01 proposed — compare Forest, Paper and Midnight on the same dense session before selecting one system. Joey chooses unless delegated.
 - D02 proposed — prioritize the Work list and evidence before board and bulk lifecycle actions. Confirm backend support in E03.
 - D03 proposed — retain the public headline until a demo and usability review justify a change.
+
+## D01 · Accepted 2026-12-28 · Joey, product owner
+
+Joey reviewed Forest, Paper and Midnight on the shared Atlas audit. Use one
+Midnight-based application structure. The initial lead recommendation to
+use Forest as the structure is superseded. Midnight retained the complete
+session tree, navigation, inspector and status bar. Paper had stronger reading
+hierarchy and Forest made exceptional requests easier to scan. Preserve these
+advantages independently of theme. See E01 and the original studies at 3aeafdeb.
+
+- Appearance is System, Paper (primary light), Midnight (primary dark), or Forest
+  (alternate dark). System tracks the OS. Preserve existing system/light/dark
+  preferences. Use semantic tokens and identical components across palettes.
+- Layout uses a global header with centered search, workspace selection and a
+  prominent New session action where space permits. Keep a contextual session
+  toolbar, compact tree and bottom status bar. Give the conversation priority
+  under width pressure. Persist inspector visibility and width independently.
+- Density is Comfortable or Compact via size and spacing tokens. Compact starts
+  from Midnight. Reserve extra text for exceptional requests and failures.
+  Keep columns and scroll position stable.
+- Use Paper's reading hierarchy and understated tables, a softer right-aligned
+  prompt and readable tool summaries with access to exact raw details. Increase
+  conversation spacing and review small text. Inspector order is requests,
+  recent activity, changed files, then resources.
+- E01 stays open for one unified reference checkpoint before broad product
+  implementation. Compare Paper and Midnight at 1280×800 and 1440×900, open
+  and collapsed, holding content, density and layout constant. Keep Forest
+  selectable. Independent engineering and characterization may proceed.
+
+Applies to E01–E13. Recover earlier proposals by inspecting 3aeafdeb. No
+production migration or default preference change is authorized by this record.

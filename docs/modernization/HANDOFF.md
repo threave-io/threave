@@ -1,11 +1,12 @@
 # Current checkpoint
 
-2026-12-28 13:46 UTC · wave 1. Main and local origin/main at ff4dca7a, original
-untracked plan untouched there. Use git worktree list --porcelain to locate
-ux/modernize (train). Plan 74380c81, verified E00 6b2727e1, first three E01
-renders 01000c10. Read BOARD, DECISIONS, EXECUTION and tasks/E00 and E01.
-No active workers, merges or product changes. See E00 for prior lint failures.
-Local evidence in ignored .tmp/modernization. D01 requires the owner's choice.
+2026-12-28 13:54 UTC · wave 1. Source main and local origin/main ff4dca7a,
+untracked pack preserved there. Use git worktree list --porcelain to find
+ux/modernize (train). Plan 74380c81, verified E00 6b2727e1, three studies
+3aeafdeb reviewed. Read BOARD, DECISIONS, EXECUTION and tasks/E00, E01, E03a.
 
-Lead next fixes the E01 review findings, verifies the interactive review and
-updates the decision record. Forest is the preferred direction. No approval yet.
+D01 accepted. Midnight shell, independent appearance, density and inspector.
+Lead refines E01 and prepares eight renders before broad implementation.
+Read-only preference audit and E03a test-only branch in parallel. Inspect Git
+and worker status before assigning anything. Only expected merge is E03a after
+review. No product runtime changes. Baseline lint issues in E00.
