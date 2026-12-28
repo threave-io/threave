@@ -14,3 +14,4 @@ semantic tokens. E03a merged and verified at 9e572a55. Engineer E03b and E03c
 independently from this claim. Inspect live roster, branches and worktrees
 before reassigning. Lead owns consumer integration after contract review.
 See E03a for the three regression cases. Full frontend baseline now 850 tests.
+E02a preference compatibility work on prefs-a joins first. Lead owns the menu.
