@@ -714,7 +714,7 @@ test('notification launch keeps the selected finished session unseen until delib
   render(<App />)
 
   await waitFor(() =>
-    expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveClass('bg-[hsl(var(--warning))]'),
+    expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveAttribute('data-state', 'unseen-idle'),
   )
   await waitFor(() => expect(setAppBadge).toHaveBeenCalledWith(1))
   expect(window.location.search).not.toContain('notification_seq')
@@ -739,7 +739,7 @@ test('background notification attention survives app launch for the selected ses
   render(<App />)
 
   await waitFor(() =>
-    expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveClass('bg-[hsl(var(--warning))]'),
+    expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveAttribute('data-state', 'unseen-idle'),
   )
   await waitFor(() => expect(setAppBadge).toHaveBeenCalledWith(1))
 })
@@ -758,7 +758,7 @@ test('server notification attention survives app launch for the selected session
   render(<App />)
 
   await waitFor(() =>
-    expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveClass('bg-[hsl(var(--warning))]'),
+    expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveAttribute('data-state', 'unseen-idle'),
   )
   await waitFor(() => expect(setAppBadge).toHaveBeenCalledWith(1))
 
@@ -788,7 +788,7 @@ test('focusing the composer clears finished-turn notification attention', async 
   render(<App />)
 
   await waitFor(() =>
-    expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveClass('bg-[hsl(var(--warning))]'),
+    expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveAttribute('data-state', 'unseen-idle'),
   )
 
   await user.click(screen.getByRole('textbox', { name: 'Prompt' }))
@@ -2139,10 +2139,7 @@ test('global activity stream marks another session pending input', async () => {
     )
   })
 
-  expect(await screen.findByRole('img', { name: 'Session pending user input' })).toHaveClass(
-    'animate-pulse',
-    'bg-[hsl(var(--warning))]',
-  )
+  expect(await screen.findByRole('img', { name: 'Session pending user input' })).toHaveAttribute('data-state', 'pending-input')
   await waitFor(() => expect(faviconPath()).toBe('/favicon-notify.svg'))
 })
 
@@ -2431,7 +2428,7 @@ test('global activity stream marks finished unselected sessions as unseen until 
     )
   })
 
-  expect(await screen.findByRole('img', { name: 'Session has unseen results' })).toHaveClass('bg-[hsl(var(--warning))]')
+  expect(await screen.findByRole('img', { name: 'Session has unseen results' })).toHaveAttribute('data-state', 'unseen-idle')
   await waitFor(() => expect(faviconPath()).toBe('/favicon-notify.svg'))
 
   await user.click(screen.getAllByRole('button', { name: /Write docs/ })[0])
@@ -2454,7 +2451,7 @@ test('global terminal events mark unselected sessions unseen even when seen stat
     )
   })
 
-  expect(await screen.findByRole('img', { name: 'Session has unseen results' })).toHaveClass('bg-[hsl(var(--warning))]')
+  expect(await screen.findByRole('img', { name: 'Session has unseen results' })).toHaveAttribute('data-state', 'unseen-idle')
   await waitFor(() => expect(faviconPath()).toBe('/favicon-notify.svg'))
 })
 
@@ -3501,4 +3498,30 @@ test('a history response ahead of the session list cannot swallow the approval s
   }), global_seq: 12 }))
   expect(screen.queryByLabelText('Session pending approval')).toBeNull()
   expect(screen.queryByRole('group', { name: 'Permission required' })).toBeNull()
+})
+
+test('the status bar keeps scoped Git evidence below the composer when the inspector closes', async () => {
+  const normal = fetchMock({ sessions: [firstSession, secondSession] })
+  const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url) === '/api/sessions/sess_1/files') return jsonResponse({
+      root_path: '/repo', path: '', entries: [], git_summary: {
+        branch: 'feat/stronger-reading-hierarchy', added: 0, modified: 1, deleted: 0,
+        changes: [{ path: 'src/index.ts', status: 'modified' }],
+      },
+    })
+    return normal(url, init)
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  const status = within(await screen.findByLabelText('Session status'))
+  expect(await status.findByText('feat/stronger-reading-hierarchy')).toBeInTheDocument()
+  expect(status.getByText('1 file')).toBeInTheDocument()
+  expect(status.getByText('Context unknown')).toBeInTheDocument()
+  fireEvent.click(within(screen.getByTestId('floating-session-header')).getByRole('button', { name: 'Close inspector' }))
+  expect(screen.queryByRole('separator', { name: 'Resize inspector' })).toBeNull()
+  expect(status.getByText('1 file')).toBeVisible()
+  expect(fetch.mock.calls.filter(([url]) => String(url) === '/api/sessions/sess_1/files')).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Write docs' }))
+  await waitFor(() => expect(status.queryByText('feat/stronger-reading-hierarchy')).toBeNull())
+  expect(status.queryByText('1 file')).toBeNull()
 })

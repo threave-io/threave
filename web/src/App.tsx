@@ -1,3 +1,5 @@
+import { WorkspaceStatus } from '@/components/workspace-status'
+import { useWorkspaceGit, WorkspaceGitReporter } from '@/hooks/use-workspace-git'
 import { FileDirectory } from '@/lib/file-references'
 import { useReadSync, useSessionReads, withServerReads } from '@/hooks/use-session-reads'
 import { Folder, PanelRight, Menu, MessageSquare, MoreHorizontal, Plus, RefreshCw, Settings, Square, Terminal, WifiOff, X } from 'lucide-react'
@@ -61,6 +63,7 @@ import {
   isTerminalEvent,
   knownEventTypes,
   lastSeq,
+  latestTokenUsage,
   statusFromEvent,
 } from '@/lib/events'
 import { invalidateSessionEventTails, useSessionEvents, type StreamState } from '@/hooks/use-session-events'
@@ -269,8 +272,9 @@ function App() {
   const railContent = useRailContentPreference()
   const filesVisible = appView === 'files' || (layout.inspectorVisible && railContent.mode === 'files')
   const { fileRefreshKey, scheduleWorkspaceFileRefresh } = useWorkspaceFileRefresh(
-    workspaceSessionID, workspace, serverReachable && filesVisible, selectedSession?.status === 'running',
+    workspaceSessionID, workspace, serverReachable, selectedSession?.status === 'running',
   )
+  const workspaceGit = useWorkspaceGit(selectedSession, fileRefreshKey, serverReachable, filesVisible)
 
   const setWorkspaceFile = useCallback((next: OpenWorkspaceFile | null) => {
     openFileRef.current = next
@@ -971,6 +975,8 @@ function App() {
     liveStreamState: activityStreamState,
     networkAvailable: serverReachable,
   })
+
+  const contextUsage = useMemo(() => latestTokenUsage(liveEvents), [liveEvents])
 
   const readDebugSnapshot = useCallback((): ClientDebugSnapshot => {
     const debugTransport = debugTransportRef.current
@@ -2041,6 +2047,7 @@ function App() {
 
   return (
     <ClientDebugContext.Provider value={clientDebug}>
+    <WorkspaceGitReporter.Provider value={workspaceGit.report}>
     <FileDirectory.Provider value={fileDirectory}>
     <main className="app-shell" style={{ '--tree-size': layout.left.value + 'px' } as CSSProperties}>
       {layout.desktop && (
@@ -2339,6 +2346,19 @@ function App() {
       </div>
       </div>
 
+      {selectedSession && (
+        <WorkspaceStatus
+          workspace={selectedSession.workspace_path}
+          summary={workspaceGit.summary}
+          usage={contextUsage}
+          palette={theme.palette}
+          density={theme.density}
+          stream={streamState}
+          offline={!serverReachable}
+          onOpenFiles={() => selectAppView('files')}
+        />
+      )}
+
       <Dialog open={layout.drawer} onOpenChange={open => { if (!open) layout.closeDrawer() }}>
         <DialogContent aria-describedby={undefined} className="inspector-drawer"
           onCloseAutoFocus={event => {
@@ -2447,6 +2467,7 @@ function App() {
       {clientDebug ? <ClientDebugPanel readSnapshot={readDebugSnapshot} onClose={toggleClientDebug} /> : null}
     </main>
     </FileDirectory.Provider>
+    </WorkspaceGitReporter.Provider>
     </ClientDebugContext.Provider>
   )
 }

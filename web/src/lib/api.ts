@@ -568,8 +568,17 @@ export type WorkspaceSearchResult = WorkspaceEntry & {
   line_text?: string
 }
 
+export type WorkspaceGitChange = {
+  path: string
+  status: string
+  directory?: boolean
+}
+
 export type WorkspaceGitSummary = {
   branch?: string
+  changes?: WorkspaceGitChange[]
+  changes_truncated?: boolean
+  status_unavailable?: boolean
   added: number
   modified: number
   deleted: number

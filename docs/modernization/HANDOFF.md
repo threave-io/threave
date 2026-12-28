@@ -28,3 +28,8 @@ E03f scoped Git changes claimed for inspector. E04a layout on train.
 See tasks/E04a. Keep it running. Continue compact tree, inspector, status
 and browser verification. E03f worker e882ea1d ready for lead join. E10a
 clean partial tip 5eb05409, ownership transferred to catalog_finish.
+
+15:04 UTC · E03f merged at a36faddd, full Go passed. Compact tree 4b232699,
+status bar integrated, see E04a. Next build inspector sections and verify
+on fresh Atlas. E10a partial UI 93f642eb in isolated catalog. Keep the
+existing user preview running. Do not use it to test mutations.

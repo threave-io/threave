@@ -856,3 +856,46 @@
 @media (max-width: 365px) {
   .session-view-controls nav span { display: none; }
 }
+
+.workspace-status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1.2rem;
+  padding: 0 1rem env(safe-area-inset-bottom, 0px);
+  border-top: 1px solid hsl(var(--border));
+  background: hsl(var(--sidebar));
+  color: hsl(var(--muted-foreground));
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.workspace-status svg { width: .9rem; height: .9rem; flex: none; }
+.workspace-status .status-files, .status-change-count, .status-host, .status-context {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 1.8rem;
+}
+.workspace-status .status-files { min-width: 0; cursor: pointer; }
+.status-files:not(:disabled):hover { color: hsl(var(--link)); }
+.status-branch, .status-host span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status-branch { font-family: var(--font-code); }
+.status-change-count { margin-left: .8rem; }
+.status-spacer { flex: 1; }
+.status-preferences, .status-host::first-letter { text-transform: capitalize; }
+.status-host { min-width: 0; max-width: 20%; }
+.status-context svg { width: 1rem; height: 1rem; transform: rotate(-90deg); }
+.status-context circle { fill: none; stroke: hsl(var(--border)); stroke-width: 3; }
+.status-context circle + circle { stroke: hsl(var(--link)); stroke-linecap: round; }
+.status-context[data-pressure] circle + circle { stroke: hsl(var(--destructive)); }
+@media (max-width: 1023px) {
+  .workspace-status { background: hsl(var(--background)); padding-inline: .875rem; gap: .6rem; }
+  .status-preferences, .status-host, .status-spacer { display: none; }
+  .status-context { margin-left: auto; }
+  .status-change-count { margin-left: .25rem; }
+  .app-shell:has(.workspace-status) .session-bottom-safe-area { padding-bottom: 0; }
+}

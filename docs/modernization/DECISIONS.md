@@ -45,3 +45,13 @@ keep saved preferences. Match the same shell across all three palettes, then
 compare the application against the eight reference renders at E04a. The
 preview's simulated actions are separate from the application's actual store,
 provider and approval semantics. Deployment and publishing remain out of scope.
+
+### D01 · Status details confirmed 2026-12-28 15:04 UTC · lead
+
+Joey checked that Paper's under-composer Git and context details remain
+in scope. Keep the unified status bar immediately beneath the composer
+even when the inspector closes. On phones reserve space for branch, change
+count and measured context. On desktop add the effective palette, density
+and server. Use “changes” when Git collapses a directory or older servers
+only provide counts. Use “files” when each path is known to be a file.
+Unavailable or stale usage never becomes an invented percentage.

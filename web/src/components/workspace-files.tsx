@@ -1,3 +1,5 @@
+import { invalidateWorkspaceFileListCache, listSessionFilesOnce } from '@/lib/workspace-file-list'
+import { WorkspaceGitReporter } from '@/hooks/use-workspace-git'
 import { FileDirectory } from '@/lib/file-references'
 import Editor from '@monaco-editor/react'
 import {
@@ -20,7 +22,6 @@ import remarkGfm from 'remark-gfm'
 import type {
   Session,
   WorkspaceEntry,
-  WorkspaceBrowseResponse,
   WorkspaceFileContent,
   WorkspaceGitSummary,
   WorkspaceSearchResult,
@@ -28,7 +29,6 @@ import type {
 import {
   APIError,
   getSessionFileContent,
-  listSessionFiles,
   searchSessionFiles,
   sessionFileRawURL,
   updateSessionFileContent,
@@ -41,16 +41,6 @@ import { readFileDraft, writeFileDraft } from '@/lib/file-drafts'
 
 type FileSaveState = 'clean' | 'dirty' | 'saving' | 'saved' | 'error'
 type FileViewMode = 'preview' | 'edit'
-
-type WorkspaceFileListCacheEntry = {
-  response?: WorkspaceBrowseResponse
-  request?: Promise<WorkspaceBrowseResponse>
-  usedAt: number
-}
-
-const workspaceFileListCacheLimit = 100
-const workspaceFileListCache = new Map<string, WorkspaceFileListCacheEntry>()
-let workspaceFileListFetch = globalThis.fetch
 
 export function WorkspaceFilesView({
   session,
@@ -164,6 +154,7 @@ export function WorkspaceFileBrowser({
   const isAtWorkspaceRoot = currentPath === ''
   const pathLabel = useMemo(() => basename(currentPath) || 'Workspace', [currentPath])
 
+  const reportGit = useContext(WorkspaceGitReporter)
   const fileDirectoryRef = useContext(FileDirectory)
   useEffect(() => {
     if (fileDirectoryRef) fileDirectoryRef.current = { sessionID, path: currentPath }
@@ -208,10 +199,12 @@ export function WorkspaceFileBrowser({
         if (cancelled) return
         setEntries(response.entries)
         setGitSummary(response.git_summary ?? null)
+        reportGit?.(response)
       } catch (loadError) {
         if (!cancelled) {
           setEntries([])
           setGitSummary(null)
+          reportGit?.(null)
           setError(loadError instanceof Error ? loadError.message : 'Failed to load files')
         }
       } finally {
@@ -223,7 +216,7 @@ export function WorkspaceFileBrowser({
     return () => {
       cancelled = true
     }
-  }, [currentPath, offline, refreshKey, reloadKey, sessionID])
+  }, [currentPath, offline, refreshKey, reloadKey, reportGit, sessionID])
 
   useEffect(() => {
     const trimmed = query.trim()
@@ -314,7 +307,6 @@ export function WorkspaceFileBrowser({
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <SectionTitle icon={Folder} label="Files" />
-          <GitSummary summary={gitSummary} />
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <input
@@ -356,6 +348,7 @@ export function WorkspaceFileBrowser({
         </div>
       </div>
 
+      <GitSummary summary={gitSummary} />
       <div className="mt-2 flex h-8 items-center gap-1.5 rounded border border-border/70 bg-background/55 px-2">
         <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
@@ -840,8 +833,9 @@ function GitSummary({ summary }: { summary: WorkspaceGitSummary | null }) {
   }
 
   return (
-    <div className="flex shrink-0 items-center gap-1" aria-label="Git file summary">
+    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1" aria-label="Git file summary">
       {summary.branch ? <GitBranchBadge branch={summary.branch} /> : null}
+      {summary.status_unavailable && <span className="text-xs text-muted-foreground">Status unavailable</span>}
       <GitSummaryBadge label="+" value={summary.added} tone="added" />
       <GitSummaryBadge label="~" value={summary.modified} tone="modified" />
       <GitSummaryBadge label="-" value={summary.deleted} tone="deleted" />
@@ -1238,49 +1232,4 @@ function formatBytes(value: number) {
   if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`
   if (value >= 1024) return `${(value / 1024).toFixed(1)} KB`
   return `${value} B`
-}
-
-function workspaceFileListCacheKey(sessionID: string, path: string, refreshKey: number) {
-  return `${sessionID}:${refreshKey}:${path}`
-}
-
-function listSessionFilesOnce(sessionID: string, path: string, refreshKey: number) {
-  if (workspaceFileListFetch !== globalThis.fetch) {
-    workspaceFileListCache.clear()
-    workspaceFileListFetch = globalThis.fetch
-  }
-  const key = workspaceFileListCacheKey(sessionID, path, refreshKey)
-  const existing = workspaceFileListCache.get(key)
-  if (existing?.response) {
-    existing.usedAt = Date.now()
-    return Promise.resolve(existing.response)
-  }
-  if (existing?.request) return existing.request
-
-  const request = listSessionFiles(sessionID, path)
-    .then((response) => {
-      workspaceFileListCache.set(key, { response, usedAt: Date.now() })
-      evictWorkspaceFileListCache()
-      return response
-    })
-    .catch((error) => {
-      workspaceFileListCache.delete(key)
-      throw error
-    })
-  workspaceFileListCache.set(key, { request, usedAt: Date.now() })
-  return request
-}
-
-function invalidateWorkspaceFileListCache(sessionID: string, path: string) {
-  for (const key of workspaceFileListCache.keys()) {
-    if (key.startsWith(`${sessionID}:`) && key.endsWith(`:${path}`)) workspaceFileListCache.delete(key)
-  }
-}
-
-function evictWorkspaceFileListCache() {
-  if (workspaceFileListCache.size <= workspaceFileListCacheLimit) return
-  const oldest = [...workspaceFileListCache.entries()]
-    .sort((left, right) => left[1].usedAt - right[1].usedAt)
-    .slice(0, workspaceFileListCache.size - workspaceFileListCacheLimit)
-  for (const [key] of oldest) workspaceFileListCache.delete(key)
 }
