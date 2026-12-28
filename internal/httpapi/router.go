@@ -267,9 +267,10 @@ type eventResponse struct {
 }
 
 type eventHistoryResponse struct {
-	Events      []eventResponse  `json:"events"`
-	Page        eventHistoryPage `json:"page"`
-	InputEvents []eventResponse  `json:"input_events"`
+	Events           []eventResponse  `json:"events"`
+	Page             eventHistoryPage `json:"page"`
+	InputEvents      []eventResponse  `json:"input_events"`
+	PermissionEvents []eventResponse  `json:"permission_events"`
 }
 
 type eventHistoryPage struct {
@@ -629,20 +630,35 @@ func (api API) eventHistoryHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to inspect event page")
 		return
 	}
-	inputs := make([]eventResponse, 0)
-	if source, ok := api.store.(interface {
-		ListPendingInputEvents(context.Context, string, int64) ([]store.Event, error)
-	}); ok && api.runs != nil && api.runs.Active(sessionID) {
-		pending, err := source.ListPendingInputEvents(r.Context(), sessionID, page.ServerLastSeq)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to load pending questions")
-			return
+	// Controls belong to the active run at the page watermark. A bounded
+	// transcript may omit a request or contain one that has since closed.
+	response := eventHistoryResponse{
+		Events: responses, Page: page,
+		InputEvents: []eventResponse{}, PermissionEvents: []eventResponse{},
+	}
+	if api.runs != nil && api.runs.Active(sessionID) {
+		if source, ok := api.store.(interface {
+			ListPendingInputEvents(context.Context, string, int64) ([]store.Event, error)
+		}); ok {
+			pending, err := source.ListPendingInputEvents(r.Context(), sessionID, page.ServerLastSeq)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to load pending questions")
+				return
+			}
+			response.InputEvents = eventResponses(pending)
 		}
-		for _, event := range pending {
-			inputs = append(inputs, newEventResponse(event))
+		if source, ok := api.store.(interface {
+			ListPendingPermissionEvents(context.Context, string, int64) ([]store.Event, error)
+		}); ok {
+			pending, err := source.ListPendingPermissionEvents(r.Context(), sessionID, page.ServerLastSeq)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to load pending permissions")
+				return
+			}
+			response.PermissionEvents = eventResponses(pending)
 		}
 	}
-	writeCompressedJSON(w, r, http.StatusOK, eventHistoryResponse{Events: responses, Page: page, InputEvents: inputs})
+	writeCompressedJSON(w, r, http.StatusOK, response)
 }
 
 func (api API) eventAttachmentHandler(w http.ResponseWriter, r *http.Request) {
@@ -1690,7 +1706,7 @@ func boundedEventResponses(events []store.Event, preferLatest bool, maxBytes int
 			break
 		}
 		if next > maxBytes {
-			responses[index].Payload = json.RawMessage(`{"_gorchestra_window_truncated":true}`)
+			responses[index].Payload = truncationPayload(responses[index].Type, responses[index].Payload, true)
 			return responses[index : index+1]
 		}
 		end = index + 1
@@ -1773,20 +1789,27 @@ func boundedLatestEventResponses(responses []eventResponse, maxBytes int) []even
 
 func compactEventResponsesToBytes(responses []eventResponse, maxBytes int) []eventResponse {
 	compacted := append([]eventResponse(nil), responses...)
-	marker := json.RawMessage(`{"_gorchestra_window_truncated":true}`)
-	for encodedEventResponsesBytes(compacted)+2 > maxBytes {
-		largestIndex := -1
-		largestPayload := len(marker)
-		for index := range compacted {
-			if len(compacted[index].Payload) > largestPayload {
-				largestIndex = index
-				largestPayload = len(compacted[index].Payload)
-			}
-		}
-		if largestIndex < 0 {
+	// Count-bearing markers differ in size. Visit each candidate only once,
+	// preserving the largest-first policy even if no marker can fit the budget.
+	order := make([]int, len(compacted))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		return len(compacted[order[i]].Payload) > len(compacted[order[j]].Payload)
+	})
+	used := encodedEventResponsesBytes(compacted) + 2
+	for _, index := range order {
+		if used <= maxBytes {
 			break
 		}
-		compacted[largestIndex].Payload = marker
+		event := &compacted[index]
+		marker := truncationPayload(event.Type, event.Payload, true)
+		if len(marker) < len(event.Payload) {
+			used -= encodedEventResponseBytes(*event)
+			event.Payload = marker
+			used += encodedEventResponseBytes(*event)
+		}
 	}
 	return compacted
 }
@@ -1868,14 +1891,25 @@ func responseEventPayload(eventType string, payload json.RawMessage) json.RawMes
 		return payload
 	}
 
+	// Never display an actionable approval for a partial command or diff.
+	if eventType == "agent.permission.requested" && len(payload) > budget {
+		return truncationPayload(eventType, payload, false)
+	}
+
 	var decoded any
 	if err := json.Unmarshal(payload, &decoded); err != nil {
+		if eventType == "agent.permission.requested" {
+			return truncationPayload(eventType, payload, false)
+		}
 		return payload
 	}
 
 	stringLimit := min(maxEventPayloadStringLen, budget/2)
 	for stringLimit >= 128 {
 		truncated, changed := truncatePayloadValue(decoded, stringLimit)
+		if changed && eventType == "agent.permission.requested" {
+			break
+		}
 		encoded, err := json.Marshal(truncated)
 		if err != nil {
 			return payload
@@ -1889,11 +1923,34 @@ func responseEventPayload(eventType string, payload json.RawMessage) json.RawMes
 		decoded = truncated
 		stringLimit /= 2
 	}
-	fallback, _ := json.Marshal(map[string]any{
-		"_gorchestra_truncated":      true,
-		"_gorchestra_original_bytes": len(payload),
-	})
-	return fallback
+	return truncationPayload(eventType, payload, false)
+}
+
+// Preserve only server summary fields on control events. The client can
+// report pending work without constructing an action from incomplete data.
+func truncationPayload(eventType string, payload json.RawMessage, window bool) json.RawMessage {
+	marker := make(map[string]any)
+	if window {
+		marker["_gorchestra_window_truncated"] = true
+	} else {
+		marker["_gorchestra_truncated"] = true
+		marker["_gorchestra_original_bytes"] = len(payload)
+	}
+	switch eventType {
+	case "agent.input.requested", "agent.input.answered", "agent.input.failed", "agent.input.cancelled",
+		"agent.permission.requested", "agent.permission.resolved", "agent.permission.cancelled":
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(payload, &fields) == nil {
+			for _, key := range []string{"session_pending_input_count", "session_pending_permission_count"} {
+				// The browser must be able to represent each count exactly.
+				if count, err := strconv.ParseUint(string(fields[key]), 10, 53); err == nil {
+					marker[key] = count
+				}
+			}
+		}
+	}
+	encoded, _ := json.Marshal(marker)
+	return encoded
 }
 
 func truncatePayloadValue(value any, stringLimit int) (any, bool) {
