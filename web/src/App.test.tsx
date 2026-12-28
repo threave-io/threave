@@ -245,6 +245,24 @@ test('initial gateway failure recovers automatically without an online event or 
   expect(screen.queryByText('HTTP 502')).not.toBeInTheDocument()
 }, 10000)
 
+test('a navigation disconnect waits for pageshow before reconnecting', async () => {
+  const fetch = fetchMock()
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  await findEventSource('/api/sessions/activity/stream')
+  const snapshots = () => fetch.mock.calls.filter(([url]) => String(url) === '/api/sessions?limit=50').length
+  const before = snapshots()
+  act(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+    window.dispatchEvent(new Event('offline'))
+  })
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)) })
+  expect(snapshots()).toBe(before)
+  act(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+  await waitFor(() => expect(snapshots()).toBeGreaterThan(before))
+  await waitFor(() => expect(screen.queryByTestId('offline-session-status')).not.toBeInTheDocument())
+})
+
 test('offline transition keeps the dirty file editor mounted', async () => {
   vi.stubGlobal('fetch', fetchMock({ fileEntry: true }))
   window.history.replaceState({}, '', '/sessions/inspect-repo/files/main.go')

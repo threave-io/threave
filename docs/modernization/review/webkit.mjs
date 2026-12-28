@@ -4,7 +4,7 @@ import { webkit } from '../../../web/node_modules/playwright/index.mjs'
 import { withAtlas } from './atlas-server.mjs'
 import { permission } from './atlas.mjs'
 
-await withAtlas(async ({baseURL,leadID,children})=>{
+for (const navigation of ['Inbox','document']) await withAtlas(async ({baseURL,leadID,children})=>{
   const browser=await webkit.launch({executablePath:process.env.THREAVE_TEST_WEBKIT})
   const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,
     isMobile:true,reducedMotion:'reduce',serviceWorkers:'block'})
@@ -23,9 +23,13 @@ await withAtlas(async ({baseURL,leadID,children})=>{
       assert.equal(await prompt.inputValue(),'Keep draft through rotation')
     }
     const id=children['ATL-291']
-    await page.getByRole('button',{name:'Open sessions'}).tap()
-    await page.getByRole('button',{name:/^Inbox,/}).tap()
-    await page.getByRole('menuitem',{name:/ATL-291/}).tap()
+    if (navigation==='document') {
+      await page.goto(baseURL+'/sessions/'+id)
+    } else {
+      await page.getByRole('button',{name:'Open sessions'}).tap()
+      await page.getByRole('button',{name:/^Inbox,/}).tap()
+      await page.getByRole('menuitem',{name:/ATL-291/}).tap()
+    }
     const panel=page.getByRole('group',{name:'Permission required',exact:true})
     await panel.waitFor()
     assert.ok((await panel.innerText()).includes(permission.command))
@@ -36,7 +40,7 @@ await withAtlas(async ({baseURL,leadID,children})=>{
     await page.goBack()
     await page.waitForFunction(()=>document.querySelector('textarea[aria-label="Prompt"]')?.value==='Keep draft through rotation')
     assert.deepEqual(errors,[])
-    console.log('WebKit',browser.version(),'touch denial, viewport change, Back and draft passed')
+    console.log('WebKit',browser.version(),navigation,'touch denial, viewport change, Back and draft passed')
   } catch(error) {
     console.error(errors,(await page.locator('body').innerText()).slice(-360))
     await page.screenshot({path:'.tmp/modernization/webkit-failure.png'})

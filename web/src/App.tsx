@@ -242,6 +242,7 @@ function App() {
   const [activityCursorReady, setActivityCursorReady] = useState(false)
   const [activityStreamState, setActivityStreamState] = useState<StreamState>('loading')
   const [serverReachable, setServerReachable] = useState(() => browserIsOnline())
+  const pageHiddenRef = useRef(false)
   const [connectivityRetryKey, setConnectivityRetryKey] = useState(0)
   const sessionSyncErrorRef = useRef('')
   const [lastSeenSeqBySession, setLastSeenSeqBySession] = useState<Record<string, number>>(() => loadSessionSeenSeqs())
@@ -366,7 +367,12 @@ function App() {
       if (document.visibilityState === 'visible') handleOnline()
     }
 
+    function handlePageHide() {
+      pageHiddenRef.current = true
+    }
+
     function handlePageShow(event: PageTransitionEvent) {
+      pageHiddenRef.current = false
       if (event.persisted) handleOnline()
     }
 
@@ -374,12 +380,14 @@ function App() {
     window.addEventListener('offline', handleOffline)
     window.addEventListener('online', handleOnline)
     document.addEventListener('visibilitychange', handleVisible)
+    window.addEventListener('pagehide', handlePageHide)
     window.addEventListener('pageshow', handlePageShow)
     return () => {
       window.removeEventListener(serverConnectivityEventName, handleConnectivity)
       window.removeEventListener('offline', handleOffline)
       window.removeEventListener('online', handleOnline)
       document.removeEventListener('visibilitychange', handleVisible)
+      window.removeEventListener('pagehide', handlePageHide)
       window.removeEventListener('pageshow', handlePageShow)
     }
   }, [])
@@ -1378,13 +1386,16 @@ function App() {
     let cancelled = false
     let retryTimer: number | undefined
     async function retry() {
+      // WebKit cancels in-flight requests during navigation. Resume on pageshow.
+      if (pageHiddenRef.current) return
       const synchronized = await loadSessions({ showLoading: false })
       if (!cancelled && !synchronized) {
         retryTimer = window.setTimeout(() => void retry(), offlineReconnectDelayMs)
       }
     }
 
-    void retry()
+    // Cancellation can precede pagehide. Let navigation settle before probing.
+    retryTimer = window.setTimeout(() => void retry(), 100)
     return () => {
       cancelled = true
       if (retryTimer !== undefined) window.clearTimeout(retryTimer)
