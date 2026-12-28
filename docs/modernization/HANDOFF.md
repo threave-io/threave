@@ -17,3 +17,8 @@ New standalone leases E00b and E03d1 from this claim. Inspect live roster,
 branch tips, logs and Git diffs before recovery. Lead implements E02b then
 E03d. Join E03b, E03c, E03d1 and E00b one by one. Verify E02/E03 before E04a.
 No human data or production changes. See E00 for pre-existing lint failures.
+
+14:16 UTC · Roster confirmed all three recovery/fixture assignments on their
+expected roots. E03b isolated store and full Go tests passed in state-b on
+b4bbeb06, waiting for lead merge. E02b in progress on train, including new
+web/src/tokens.css and local font. Avoid checking out over uncommitted work.
