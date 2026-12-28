@@ -154,3 +154,82 @@
     gap: 8px;
   }
 }
+
+.session-work-child {
+  display: flex;
+  align-items: start;
+  gap: 4px;
+}
+
+.session-work-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+}
+
+.session-work-check input {
+  accent-color: hsl(var(--primary));
+}
+
+.session-work :is(.session-work-actions, .session-work-recovery) {
+  border-block-start: 1px solid hsl(var(--border));
+  padding-block: 8px;
+}
+
+.session-work-action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+:is(.session-work, .session-work-dialog) :is(.session-work-action-buttons button, .session-work-retry) {
+  min-height: var(--control-size);
+  border: 1px solid hsl(var(--input));
+  border-radius: 6px;
+  padding-inline: 8px;
+  color: inherit;
+}
+
+:is(.session-work, .session-work-dialog) button:disabled {
+  opacity: 0.55;
+}
+
+:is(.session-work, .session-work-dialog) .session-work-selection-details li {
+  padding-block: 6px;
+  border-block-end: 1px solid hsl(var(--border));
+}
+
+.session-work-dialog {
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: var(--control-text);
+}
+
+.session-work-dialog pre {
+  white-space: pre-wrap;
+  font-family: var(--font-code);
+}
+
+.session-work-dialog small {
+  display: block;
+  color: hsl(var(--muted-foreground));
+}
+
+.session-work-dialog button[data-tone="danger"] {
+  color: hsl(var(--danger));
+}
+
+.session-work-dialog :focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .session-work-check {
+    min-width: var(--control-small);
+    min-height: var(--control-small);
+  }
+}
