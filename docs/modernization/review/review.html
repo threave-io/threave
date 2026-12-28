@@ -1,169 +1,72 @@
 <!doctype html>
 <html lang="en">
-<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-src 'self' about:">
-<title>Threave · Visual direction review</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:">
+<title>Threave · Unified reference</title>
 <style>
 @font-face{font-family:DM;src:url(DM_SOURCE);font-weight:100 900}
 *{box-sizing:border-box}
-body{font:14px/1.45 DM,system-ui,sans-serif;background:#eaece6;color:#163833;margin:0;height:100dvh;display:flex;flex-direction:column}
-header,nav,.controls,.bodyline,.caption,.brand,button,.lockup,.palette,.directions{display:flex;align-items:center;gap:8px}
-header{padding:13px 22px;border-bottom:1px solid #cfd6cf;background:#fafbf6;justify-content:space-between}
-.brand{font-weight:800;font-size:23px;letter-spacing:-.065em}
-.brand img{height:29px;width:29px}
-.brand b{color:#098071}
-button,select{background:none;padding:0 12px;color:#38534a;cursor:pointer;font:560 13px/1.3 DM;height:34px;border:0;border-radius:7px;justify-content:center}
-button:hover,select:hover{background:#e1e8df}
-button:focus-visible,select:focus-visible{outline:2px solid #0e7461;outline-offset:2px}
-button[aria-pressed=true]{background:#193e35;color:#f2f6ef}
-nav{padding:3px;gap:2px;background:#eaece6;border-radius:10px}
-nav button{min-width:93px}
-nav span{font-size:11px;opacity:.76}
-select{border:1px solid #ced6ce;background:#fff;padding:0 7px}
-.controls button{border:1px solid #ced6ce}
-.controls button.primary,.primary{background:#146953;color:white}
-.bodyline{justify-content:space-between;padding:11px 24px 0;font-size:14px;gap:18px}
-.bodyline p{margin:0;max-width:950px}
-.eyebrow{color:#126352;font-size:12px;font-weight:680;letter-spacing:.03em}
-main{flex:1;min-height:0;display:grid;place-items:center;padding:14px 22px}
-#surface{width:100%;height:100%;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}
-iframe{position:absolute;flex-shrink:0;border:none;background:#fff;transform-origin:center;box-shadow:0 0 0 1px #b9c5b9;display:block}
-.caption{justify-content:space-between;font-size:12px;color:#425d55;padding:0 24px 12px}
-.caption button{font-size:12px;padding:0 6px;height:24px}
-h1,h2,h3,p{margin:0}
-dialog{padding:0;color:#1a3932;background:#faf9f2;border:1px solid #bac9c0;border-radius:18px;max-width:min(916px,96vw);max-height:94dvh}
-dialog::backdrop{background:#09231ec2}
-.close{position:absolute;right:14px;top:12px;color:#eaf3f1}
-.close:hover{background:#203d34}
-.intro{background:#101715;color:#ebf1ed;padding:34px 40px}
-.intro .brand{font-size:37px;margin-bottom:26px;gap:12px}
-.intro .brand img{width:46px;height:46px}
-.intro .brand b{color:#64d6b8}
-.intro .eyebrow{color:#e4bb86}
-h1{font-size:clamp(27px,3.2vw,38px);font-weight:630;line-height:1.17;letter-spacing:-.045em;margin:7px 0 11px}
-.intro p{color:#bccac4;font-size:16px;max-width:675px}
-.notes{padding:28px 40px 34px;display:grid;gap:20px}
-.notes p{max-width:670px;color:#3e5b51}
-.palette{width:100%;display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
-.swatch{font-size:13px;font-weight:600;display:grid;gap:3px}
-.swatch i{display:block;height:45px;border-radius:6px;border:1px solid #0001;margin-bottom:5px}
-.swatch code{font:12px ui-monospace,monospace;color:#53685f}
-.directions{align-items:flex-start;gap:25px}
-.directions>div{flex:1}
-h2{font-size:18px;letter-spacing:-.03em;margin-bottom:6px}
-.notes .primary{justify-self:start}
-@media(max-width:1120px){
-  header{padding:10px 12px;gap:8px}
-  nav button{min-width:0;padding:0 9px}
-  .brand:not(.intro .brand) span,nav span{display:none}
-  .controls{gap:5px}
-  .bodyline{font-size:13px}
-}
-@media(max-width:845px){
-  header{flex-wrap:wrap;justify-content:center;padding:7px 6px}
-  .controls{width:100%;justify-content:center;flex-wrap:wrap}
-  select,.controls button{font-size:12px;padding:0 5px;height:30px;max-width:26vw}
-  .bodyline{padding:8px 10px 0;font-size:12px;gap:6px}
-  .bodyline .eyebrow{display:none}
-  main{padding:9px 7px}
-  .caption{padding:0 9px 5px;font-size:11px}
-  .caption span:nth-child(2){display:none}
-  .intro,.notes{padding:24px}
-  .palette{grid-template-columns:repeat(3,1fr)}
-  .directions{display:grid;gap:15px}
-}
-@media(max-height:520px){.bodyline,.caption{display:none}main{padding:0}}
+body{background:#eef0e9;color:#163833;margin:0;font:14px/1.5 DM,system-ui,sans-serif}
+header,.brand,nav,section,figcaption,footer,.zoom-bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{position:sticky;top:0;padding:15px 3vw;background:#fcfbf6;border-bottom:1px solid #d5ddd1;z-index:1}
+.brand{font:800 24px DM;letter-spacing:-.065em;justify-content:start;gap:9px}
+.brand img{width:30px;height:30px}.brand b{color:#09816a}
+.brand small{font:520 14px DM;letter-spacing:0;border-left:1px solid #c1ccc1;margin-left:10px;padding-left:18px;color:#426454}
+main{max-width:2000px;margin:auto;padding:26px 3vw}
+h1,p,figure{margin:0}h1{font:640 24px DM;letter-spacing:-.04em}
+p,footer,figcaption small{color:#486357}p{margin-top:4px}
+button,a{font:580 14px DM;cursor:pointer;border-radius:7px;padding:9px 14px;border:0;color:inherit;background:transparent;text-decoration:none}
+a{color:#fff;background:#116954}
+nav{background:#dce3da;border-radius:10px;padding:3px;gap:1px}
+nav button[aria-pressed=true]{background:#fcfbf6;box-shadow:0 1px 4px #1539331c}
+:focus-visible{outline:3px solid #a66613;outline-offset:3px}
+.grid{margin:20px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+figure button{padding:0;display:block;overflow:hidden;width:100%;box-shadow:0 0 0 1px #23392025;cursor:zoom-in}
+figure img{display:block;width:100%}
+figcaption{margin-bottom:9px;justify-content:flex-start;gap:10px;font-size:15px}
+figcaption small{font-size:13px;margin-left:auto}
+footer{flex-wrap:wrap;font-size:13px;padding:14px 0}
+dialog{background:#e6ebe4;color:#193931;width:100vw;height:100dvh;max-width:none;max-height:none;border:0;padding:0}
+.zoom-bar{padding:9px 16px;display:flex;flex-wrap:wrap;background:#fcfbf6}
+.zoom-bar button{border:1px solid #c3d1c5}
+.zoom-bar strong{margin-right:auto}
+#canvas{overflow:auto;height:calc(100% - 58px);display:flex}
+#canvas img{display:block;margin:auto;max-width:100%;max-height:100%;cursor:zoom-in}
+#canvas.native img{max-width:none;max-height:none;cursor:zoom-out;flex:none}
+@media(max-width:880px){.grid{grid-template-columns:1fr}.brand small{display:none}section{flex-wrap:wrap}h1{font-size:21px}.zoom-bar{gap:4px}.zoom-bar button{font-size:12px;padding:6px 8px}.zoom-bar strong{font-size:12px}}
 </style>
-</head>
-<body>
-<header>
-  <div class="brand"><img alt="" src="MARK_SOURCE"><span>threave<b>.</b></span></div>
-  <nav aria-label="Visual directions">
-    <button data-direction="forest"><span>A</span> Forest</button>
-    <button data-direction="paper"><span>B</span> Paper</button>
-    <button data-direction="midnight"><span>C</span> Midnight</button>
-  </nav>
-  <div class="controls">
-    <select aria-label="Viewport" id="size">
-      <option value="1280,800">Laptop · 1280</option><option value="1440,900">Desktop · 1440</option>
-      <option value="1024,768">Small · 1024</option><option value="390,844">Phone · 390</option>
-      <option value="320,720">Compact · 320</option><option value="fit">Fit window</option>
-    </select>
-    <select aria-label="Scenario" id="state">
-      <option value="busy">Release audit</option><option value="inbox">Inbox</option>
-      <option value="approval">Approval</option><option value="question">Question</option>
-      <option value="running">Running</option><option value="failed">Failure</option>
-      <option value="activity">Raw activity</option><option value="workspace">Workspace</option>
-      <option value="work">Work list</option><option value="tree">Session tree</option>
-      <option value="offline">Offline</option><option value="empty">Welcome</option><option value="no-provider">No agent</option>
-    </select>
-    <select aria-label="Appearance" id="theme">
-      <option value="default">Original</option><option value="light">Light</option><option value="dark">Dark</option>
-    </select>
-    <button class="primary" id="brief">Identity</button>
-  </div>
-</header>
-<div class="bodyline"><p id="rationale" aria-live="polite"></p><span class="eyebrow">Design review · Synthetic data</span></div>
-<main><div id="surface"><iframe title="Interactive Atlas session" sandbox="allow-scripts"></iframe></div></main>
-<div class="caption"><span>Local preview · No real actions</span><span>Try a waiting session, a CI result or a follow-up.</span><span id="dims"></span><button id="reset">Reset example</button></div>
-<dialog aria-labelledby="briefTitle">
-  <button class="close" onclick="this.closest('dialog').close()">Close ×</button>
-  <div class="intro">
-    <div class="brand"><img alt="" src="MARK_SOURCE"><span>threave<b>.</b></span></div>
-    <div class="eyebrow">Proposed identity · Forest</div>
-    <h1 id="briefTitle">Keep the work connected.</h1>
-    <p>Keep the lead’s answer in view, mark the sessions that need a decision and let every claim open its evidence.</p>
-  </div>
-  <div class="notes">
-    <div class="palette">
-      <div class="swatch"><i style="background:#101715"></i>Canvas<code>#101715</code></div>
-      <div class="swatch"><i style="background:#15201d"></i>Navigation<code>#15201D</code></div>
-      <div class="swatch"><i style="background:#ebf1ed"></i>Text<code>#EBF1ED</code></div>
-      <div class="swatch"><i style="background:#64d6b8"></i>Accent<code>#64D6B8</code></div>
-      <div class="swatch"><i style="background:#f0c381"></i>Requests<code>#F0C381</code></div>
-      <div class="swatch"><i style="background:#ff968f"></i>Failure<code>#FF968F</code></div>
-    </div>
-    <div class="directions">
-      <div><h2>One layout</h2><p>Evergreen at night, warm white by day. Keep the same tree, reading width, composer and shortcuts. Open the inspector when needed.</p></div>
-      <div><h2>Type and mark</h2><p>Use the woven mark and lowercase wordmark. Set working text in DM Sans, commands and IDs in local mono. Reserve the serif and landscape for welcome.</p></div>
-      <div><h2>Decisions first</h2><p>Pair gold with a written request, coral with a failed run, blue with an unread result. Separate the lead’s recommendation from the action taken.</p></div>
-    </div>
-    <button class="primary" id="seeLight">See Forest in light mode</button>
-  </div>
+<header><div class="brand"><img src="MARK_SOURCE" alt=""><span>threave<b>.</b></span><small>Unified reference</small></div>
+<a href="workspace.html">Open live reference ↗</a></header>
+<main>
+<section><div><h1>Atlas release audit</h1><p>20 child sessions · Compact density · Synthetic data</p></div>
+<nav aria-label="Viewport"><button data-width="1280">1280 × 800</button><button data-width="1440">1440 × 900</button></nav></section>
+<div class="grid"></div>
+<footer><span>Open a frame for full size. Use the arrow keys to compare and Escape to return.</span><span id="measure"></span></footer>
+</main>
+<dialog aria-label="Full-size comparison">
+<div class="zoom-bar"><strong></strong><button id="prev">← Previous</button><button id="next">Next →</button><button id="zoom">100%</button><button id="close">Close</button></div>
+<div id="canvas"><img alt="Atlas release audit"></div>
 </dialog>
 <script>
-const shell=STUDY_SHELL, script=STUDY_SCRIPT
-const $=selector=>document.querySelector(selector)
-const directions={
-  forest:'<strong>Forest · Recommended.</strong> Read the full audit with requests in the tree. Open the inspector for detail.',
-  paper:'<strong>Paper.</strong> A report with room for longer text and a status on every row. Fewer sessions fit at once.',
-  midnight:'<strong>Midnight.</strong> Monitor all 20 children and the activity log together. The conversation has less space.'
-}
-const frame=$('iframe'), surface=$('#surface'), size=$('#size'), scenario=$('#state'), theme=$('#theme')
-let direction='forest'
-if(innerWidth<800)size.value='fit'
-function resize(){
-  const [width,height]=size.value==='fit'?[surface.clientWidth,surface.clientHeight]:size.value.split(',').map(Number)
-  const scale=Math.min(1,surface.clientWidth/width,surface.clientHeight/height)
-  frame.width=width;frame.height=height;frame.style.transform='scale('+scale+')'
-  $('#dims').textContent=width+' × '+height+' · '+Math.round(100*scale)+'%'
-}
+const images=FRAME_IMAGES
+const $=q=>document.querySelector(q)
+let width='1280',selected=0
+const frames=['paper-open','midnight-open','paper-closed','midnight-closed']
+const label=i=>['Paper','Midnight'][i%2]+' · Inspector '+(i<2?'expanded':'collapsed')
 function render(){
-  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.direction===direction))
-  $('#rationale').innerHTML=directions[direction]
-  const options={direction,state:scenario.value,appearance:theme.value}
-  frame.srcdoc=shell+'<script>window.EXAMPLE='+JSON.stringify(options)+';<\/script>'+script
-  resize()
+  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.width===width))
+  $('.grid').innerHTML=frames.map((frame,i)=>'<figure><figcaption><strong>'+label(i)+'</strong><small>'+width+' px</small></figcaption><button aria-label="Enlarge '+label(i)+'"><img alt="" src="'+images[width+'-'+frame]+'"></button></figure>').join('')
+  document.querySelectorAll('figure button').forEach((b,i)=>b.onclick=()=>{selected=i;show();$('dialog').showModal()})
+  $('#measure').textContent=width==='1280'?'Reading width · 694 px expanded / 844 px collapsed':'Reading width · 844 px with either layout'
 }
-for(const b of document.querySelectorAll('nav button'))b.onclick=()=>{direction=b.dataset.direction;render()}
-$('#brief').onclick=()=>$('dialog').showModal()
-$('#seeLight').onclick=()=>{$('dialog').close();direction='forest';theme.value='light';scenario.value='busy';render()}
-$('#reset').onclick=render
-size.onchange=resize;scenario.onchange=theme.onchange=render
-new ResizeObserver(resize).observe(surface)
+function show(){selected=(selected+4)%4;$('.zoom-bar strong').textContent=label(selected)+' · '+width+' px';$('#canvas img').src=images[width+'-'+frames[selected]]}
+for(const b of document.querySelectorAll('nav button'))b.onclick=()=>{width=b.dataset.width;render()}
+$('#prev').onclick=()=>{selected--;show()}
+$('#next').onclick=()=>{selected++;show()}
+$('#zoom').onclick=$('#canvas img').onclick=()=>{$('#zoom').textContent=$('#canvas').classList.toggle('native')?'Fit':'100%'}
+$('#close').onclick=()=>$('dialog').close()
+$('dialog').onkeydown=e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();(e.key==='ArrowRight'?$('#next'):$('#prev')).click()}}
 render()
 </script>
-</body>
 </html>

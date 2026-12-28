@@ -7,9 +7,11 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | ID | Outcome | Depends on | State | Owner / branch | Merge / evidence |
 |---|---|---|---|---|---|
 | [E00](tasks/E00.md) | Baseline and characterization | – | verified | Lead / ux/modernize | 6b2727e1 · fixtures, five sizes, interaction probes |
-| [E01](tasks/E01.md) | Unified reference after selection | E00 | claimed | Lead / ux/modernize | [D01 accepted](DECISIONS.md) · reference pending |
+| [E01](tasks/E01.md) | Unified reference after selection | E00 | review | Lead / ux/modernize | [D01 accepted](DECISIONS.md) · 023dce8a presented, interaction QA |
 | E02 | Design system | E01 reference | queued | – | – |
-| [E03a](tasks/E03a.md) | Characterize live summaries | E00 | review | state_recovery / ux/e03a-state | tests only |
+| [E03a](tasks/E03a.md) | Characterize live summaries | E00 | verified | state_recovery / ux/e03a-state | 9e572a55 · 850 tests, build |
+| [E03b](tasks/E03b.md) | Authoritative control counts | E03a | claimed | control_store / ux/e03b-counts | isolated Go tests |
+| [E03c](tasks/E03c.md) | Shared selectors | E00 | claimed | projections / ux/e03c-projection | isolated TypeScript |
 | E03 | Shared state and activity contracts | E00 | queued | – | – |
 | E04 | Shell and navigation | E02 E03 | queued | – | – |
 | E05 | Conversation, activity and composer | E04a | queued | – | – |

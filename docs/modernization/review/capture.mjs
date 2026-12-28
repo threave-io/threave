@@ -52,3 +52,16 @@ try{
   assert.deepEqual(errors,[])
   await writeFile(dir+'geometry.json',JSON.stringify(measures,null,2))
 }finally{await browser.close()}
+
+const {readFile}=await import('node:fs/promises')
+const inline=async (path,type)=>'data:'+type+';base64,'+(await readFile(path)).toString('base64')
+const images={}
+for (const {name} of measures.filter(m=>m.mast[2]>=1280&&!m.name.includes('forest'))){
+  images[name]=await inline(dir+name+'.png','image/png')
+}
+assert.equal(Object.keys(images).length,8)
+const html=(await readFile('docs/modernization/review/review.html','utf8'))
+  .replace('DM_SOURCE',await inline('site/assets/fonts/dm-sans.woff2','font/woff2'))
+  .replace('MARK_SOURCE',await inline('site/assets/mark.svg','image/svg+xml'))
+  .replace('FRAME_IMAGES',JSON.stringify(images))
+await writeFile(dir+'index.html',html)

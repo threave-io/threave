@@ -1,12 +1,16 @@
 # Current checkpoint
 
-2026-12-28 13:54 UTC · wave 1. Source main and local origin/main ff4dca7a,
-untracked pack preserved there. Use git worktree list --porcelain to find
-ux/modernize (train). Plan 74380c81, verified E00 6b2727e1, three studies
-3aeafdeb reviewed. Read BOARD, DECISIONS, EXECUTION and tasks/E00, E01, E03a.
+2026-12-28 14:06 UTC · waves 1–2. Source main and local origin/main ff4dca7a.
+Untracked pack preserved there. Use git worktree list --porcelain to find
+ux/modernize (train). Read BOARD, DECISIONS, EXECUTION and active task records.
+Plan 74380c81, E00 6b2727e1, original studies 3aeafdeb, selected D01. No
+external mutation, human stack changes or rollout. E00 lists baseline lint.
 
-D01 accepted. Midnight shell, independent appearance, density and inspector.
-Lead refines E01 and prepares eight renders before broad implementation.
-Read-only preference audit and E03a test-only branch in parallel. Inspect Git
-and worker status before assigning anything. Only expected merge is E03a after
-review. No product runtime changes. Baseline lint issues in E00.
+E01.4 presented at 023dce8a plus gallery in this checkpoint. Reproduce with
+node docs/modernization/review/build.mjs and node docs/modernization/review/capture.mjs.
+Open ignored .tmp/modernization/reference/index.html and workspace.html.
+Next verify interactions on the reference and implement E02 preferences and
+semantic tokens. E03a merged and verified at 9e572a55. Engineer E03b and E03c
+independently from this claim. Inspect live roster, branches and worktrees
+before reassigning. Lead owns consumer integration after contract review.
+See E03a for the three regression cases. Full frontend baseline now 850 tests.
