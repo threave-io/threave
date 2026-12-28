@@ -85,3 +85,9 @@ E11, E12 and E13. Keep the existing isolated browser preview available.
 passed, application regression running. E08a 370132f2 and E08b 8028e561
 ready to review and join serially. E11a isolated guide preparation
 claimed, wire after E10b. Work and reconnect checks under review/.
+
+15:52 UTC · Wave 4 passed at 8f0d40b2. E08a 0288c02d with lead
+a19dc1e9, E08b ef1c8c9e, 987 tests and 28 captures. E11a guide
+(internal run), E12b review
+(internal run) and E13a study
+(internal run). Next E10b then E11a.
