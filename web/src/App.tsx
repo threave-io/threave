@@ -270,7 +270,7 @@ function App() {
   const openWorkspaceFile = openFile?.workspace === workspace ? openFile.file : null
   const openWorkspaceFilePath = openWorkspaceFile?.path
   const railContent = useRailContentPreference()
-  const filesVisible = appView === 'files' || (layout.inspectorVisible && railContent.mode === 'files')
+  const filesVisible = appView === 'files' || (layout.desktop && layout.inspectorVisible && railContent.mode === 'files')
   const { fileRefreshKey, scheduleWorkspaceFileRefresh } = useWorkspaceFileRefresh(
     workspaceSessionID, workspace, serverReachable, selectedSession?.status === 'running',
   )
@@ -2004,6 +2004,25 @@ function App() {
       streamState={streamState}
       streamError={chatErrorMessage}
       fileRefreshKey={fileRefreshKey}
+      usage={contextUsage}
+      inspector={{
+        sessions,
+        read: effectiveLastSeenSeqBySession,
+        git: workspaceGit.summary,
+        onOpenRequest: id => {
+          layout.closeDrawer()
+          if (id === selectedSessionID) selectAppView('session')
+          else requestSessionSelection(id, 'push')
+        },
+        onOpenPath: path => {
+          layout.closeDrawer()
+          void handleOpenWorkspacePath(path)
+        },
+        onShowFiles: () => {
+          layout.closeDrawer()
+          selectAppView('files')
+        },
+      }}
       contentMode={railContent.mode}
       onContentModeChange={railContent.setMode}
       contentActive={layout.inspectorVisible}

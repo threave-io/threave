@@ -1,5 +1,5 @@
 import type { AgentEvent, Session } from '@/lib/api'
-import { recentSessionActivity, sessionProjection } from '@/lib/session-projection'
+import { pendingSessionRequests, recentSessionActivity, sessionProjection } from '@/lib/session-projection'
 
 const child: Session = {
   id: 'sess_child', parent_session_id: 'sess_parent', title: 'Checkout tests', agent_type: 'fake',
@@ -77,7 +77,7 @@ test('orders overlapping tool evidence by completion and deduplicates replay wit
   const replay = Object.freeze([end, start, other, { ...end }])
   const result = recentSessionActivity(child, replay)
   expect(result.items).toEqual([
-    { event: end, label: 'bun test', failed: true },
+    { event: end, label: 'bun test', failed: true, sources: [start, end] },
     { event: other, label: 'git status', failed: false },
   ])
   expect(result.items[0].event).toBe(end)
@@ -134,4 +134,12 @@ test('preserves distinct runs when a provider reuses a tool ID after reconnect',
   const after = event(8, 'tool.call.completed', { item_id: 'a', command: 'bun run build' })
   const replay = [before, terminal, start, { ...terminal }, after]
   expect(recentSessionActivity(child, replay).items.map(item => item.event)).toEqual([after, start, terminal, before])
+})
+
+test('actionable sessions keep approval and input independent and suppress muted or archived alerts', () => {
+  const pending = { ...child, status: 'running' as const, pending_input: true, pending_permission_count: 2 }
+  expect(pendingSessionRequests([
+    pending, { ...pending, id: 'muted', muted: true }, { ...pending, id: 'archived', archived_at: child.updated_at },
+    { ...child, id: 'done' },
+  ], {})).toEqual([{ session: pending, approvals: 2, question: true, label: '2 approvals · Needs input' }])
 })

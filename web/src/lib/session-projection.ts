@@ -35,6 +35,7 @@ export type SessionActivityItem = {
   event: AgentEvent
   label: string
   failed: boolean
+  sources?: AgentEvent[]
 }
 
 // Use the loaded live tail, even while the user is browsing an older page.
@@ -66,7 +67,10 @@ export function recentSessionActivity(session: Session, events?: readonly AgentE
       if (!event || bySeq.get(event.seq) !== event) continue
       const failed = isErrorEvent(event.type, event.status) || toolFailed(event)
       const label = activityLabel(group, event, failed)
-      if (label) items.push({ event, label, failed })
+      if (!label) continue
+      const item: SessionActivityItem = { event, label, failed }
+      if (group.events.length > 1) item.sources = group.events.filter(entry => bySeq.get(entry.seq) === entry)
+      items.push(item)
     }
   }
   return { throughSeq, lagging, items }
@@ -114,4 +118,20 @@ function activityLabel(group: EventGroup, event: AgentEvent, failed: boolean): s
     case 'action-break': return group.label
     default: return failed ? 'Activity failed' : null
   }
+}
+
+// One row per session. Both request families can be active at once. Counts
+// of sessions do not purport to be a count of all individual questions.
+export function pendingSessionRequests(sessions: Session[], read: Record<string, number>) {
+  return sessions.flatMap(session => {
+    const projected = sessionProjection(session, read)
+    if (projected.attention !== 'pending-permission' && projected.attention !== 'pending-input') return []
+    const approvals = projected.pendingPermissionCount ?? 0
+    const question = projected.pendingInput === true
+    const label = [
+      approvals > 1 ? approvals + ' approvals' : approvals ? 'Needs approval' : '',
+      question ? 'Needs input' : '',
+    ].filter(Boolean).join(' · ')
+    return [{ session, approvals, question, label }]
+  })
 }

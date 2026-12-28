@@ -920,12 +920,13 @@ test('the desktop rail picker persists its selected utility', async () => {
   const user = userEvent.setup()
   render(<App />)
 
-  await user.click(await screen.findByRole('button', { name: 'Rail content: Files' }))
+  const inspector = within(await screen.findByRole('complementary', { name: 'Inspector' }))
+  await user.click(inspector.getByRole('button', { name: 'Rail content: Files' }))
   await user.click(screen.getByRole('menuitemradio', { name: 'Blocks' }))
 
   await waitFor(() => expect(window.localStorage.getItem('gorchestra.rail-content.v1')).toBe('blocks'))
   expect(screen.getByRole('region', { name: 'Blocks game' })).toBeInTheDocument()
-  expect(screen.getByText('Activity')).toBeInTheDocument()
+  expect(inspector.getByRole('region', { name: 'Recent activity' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Archive selected session' })).toBeInTheDocument()
 })
 
@@ -1083,6 +1084,7 @@ test('mobile debug toggle reflects URL, keyboard, and panel close state', async 
 })
 
 test('mobile Activity settings show live context usage without fetching more data', async () => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
   const user = userEvent.setup()
   const fetch = fetchMock({
     sessions: [{ ...firstSession, agent_type: 'codex', provider_session_id: 'thread_1' }, secondSession],
@@ -1101,7 +1103,7 @@ test('mobile Activity settings show live context usage without fetching more dat
     } },
   })
   act(() => source.emit(usageEvent(5, 128_000)))
-  await waitFor(() => expect(screen.getByText('128k / 256k current')).toBeInTheDocument())
+  await waitFor(() => expect(screen.getByText('50% context')).toHaveAttribute('title', '128,000 / 256,000 context tokens'))
   const requestCount = fetch.mock.calls.length
   await user.click(header.getByRole('button', { name: 'Show session settings' }))
   await user.click(screen.getByRole('tab', { name: 'Activity' }))

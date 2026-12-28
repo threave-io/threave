@@ -616,7 +616,6 @@
   grid-template-columns: 1fr min(27vw, 26rem) 1fr;
   align-items: center;
   gap: 1rem;
-  padding-right: 1rem;
   background: hsl(var(--sidebar));
   border-bottom: 1px solid hsl(var(--border));
   font-size: var(--control-text);
@@ -698,7 +697,7 @@
   font-size: var(--text-meta);
 }
 
-.mast-tools { justify-content: end; gap: .5rem; }
+.mast-tools { padding-right: 1rem; justify-content: end; gap: .5rem; }
 .mast-tools button:not(.mast-new) { border: 0; background: transparent; box-shadow: none; }
 .mast-tools button[aria-current="page"], .inspector-toggle[aria-expanded="true"] {
   background: hsl(var(--selected));
