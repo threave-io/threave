@@ -1,0 +1,22 @@
+# Modernization board
+
+Lead updates this index. Split E04 into a and b on claim. Add rows for individual tickets and link task records. Early audits are permitted per EXECUTION.md.
+
+Target / base SHA / train / latest verified SHA — unassigned
+
+| ID | Outcome | Depends on | State | Owner / branch | Merge / evidence |
+|---|---|---|---|---|---|
+| E00 | Baseline and characterization | – | ready | – | – |
+| E01 | Visual direction and choice | E00 | queued | – | – |
+| E02 | Design system | E01 choice | queued | – | – |
+| E03 | Shared state and activity contracts | E00 | queued | – | – |
+| E04 | Shell and navigation | E02 E03 | queued | – | – |
+| E05 | Conversation, activity and composer | E04a | queued | – | – |
+| E06 | Intent-first session creation | E04a | queued | – | – |
+| E07 | Session Work view | E04b E05 E03 | queued | – | – |
+| E08 | Home and Insights | E04b E09 E07 | queued | – | – |
+| E09 | Inbox | E04b E03 | queued | – | – |
+| E10 | Skills | E02 E03 | queued | – | – |
+| E11 | First use and resume | E06 E10 | queued | – | – |
+| E12 | Integrated quality | E04–E11 | queued | – | – |
+| E13 | Public demonstration and adoption | E12 for final captures | queued | – | – |
