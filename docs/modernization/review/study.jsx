@@ -8,7 +8,7 @@ import {
   ShieldQuestion, MessageCircleQuestion, MessageSquare, GitPullRequest, GitBranch,
   FileCode2, FolderClosed, Files, SquareTerminal, SquarePen, Server,
   Layers3, ListChecks, WifiOff, CircleDot,
-  FileDiff, ListFilter,
+  FileDiff, ListFilter, Activity,
 } from 'lucide-react'
 import {title, workspace, branch, prompt, summary, note, caveat, children, audit,
         tools, failed, permission, question, choices, files} from './atlas.mjs'

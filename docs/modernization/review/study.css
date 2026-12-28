@@ -51,7 +51,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}
 time,small{font-size:12px;font-weight:440;color:var(--muted);font-variant-numeric:tabular-nums}
 .spacer{flex:1}
 kbd{border:1px solid var(--edge);border-radius:5px;font-size:11px;color:var(--muted);padding:0 5px}
-.mobile,.mobile-context,.mast,.inspector,footer{display:none}
+.mobile,.mobile-context,.mast,aside.inspector,footer{display:none}
 .word{font-size:23px;font-weight:800;letter-spacing:-.065em;gap:9px;line-height:1}
 .word b{color:var(--accent)}
 .word img{width:30px;height:30px}
@@ -212,8 +212,8 @@ td:nth-child(3) button{font-size:13.5px}
 .composer-actions{margin-top:5px}
 footer{display:flex;height:30px;gap:19px;padding:0 16px;background:var(--side);border-top:1px solid var(--line);flex-shrink:0}
 footer button:first-child{font:12px var(--mono)}
-.inspector{display:flex;flex-direction:column;width:272px;flex-shrink:0;border-left:1px solid var(--line);background:var(--side)}
-.inspector{position:relative;min-height:0}
+aside.inspector{display:flex;flex-direction:column;width:272px;flex-shrink:0;border-left:1px solid var(--line);background:var(--side)}
+aside.inspector{position:relative;min-height:0}
 .grip{position:absolute;top:0;bottom:0;left:-5px;width:10px;cursor:col-resize;touch-action:none;z-index:2}
 .grip:hover:after,.grip:focus-visible:after,.grip:active:after{content:'';position:absolute;background:var(--accent);inset:0 4px}
 .grip:focus-visible{outline:none}

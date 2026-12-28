@@ -10,9 +10,8 @@ The reference case is a parent coordinating 20 child sessions. The lead checks e
 
 ## Current design gate
 
-D01 records the owner’s choice after review of the three studies. Follow E01.4
-for the unified comparison before broad implementation. E03 characterization
-may continue independently. The initial steps below are historical on resume.
+D01 records the owner’s choice after review of the three studies. E01.4 is presented
+and verified. Continue wave 2, then the E04a vertical slice. The initial steps below are historical on resume.
 
 ## First turn
 
