@@ -23,11 +23,11 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | [E04a](tasks/E04a.md) | Real integrated slice | E02 E03 | verified | lead / ux/modernize | 9baf5609 · 895 tests + browser |
 | [E04b](tasks/E04b.md) | Shell and navigation | E04a | claimed | Sol / ux/e04b-nav | 9baf5609 gate |
 | [E05](tasks/E05.md) | Conversation, activity and composer | E04a | claimed | Sol / ux/e05-chat | 9baf5609 gate |
-| [E06](tasks/E06.md) | Intent-first session creation | E04a | ready | – | 9baf5609 gate |
+| [E06](tasks/E06.md) | Intent-first session creation | E04a | claimed | Sol / ux/e06-create | 9baf5609 gate |
 | E07 | Session Work view | E04b E05 E03 | queued | – | – |
 | E08 | Home and Insights | E04b E09 E07 | queued | – | – |
 | E09 | Inbox | E04b E03 | queued | – | – |
-| [E10a](tasks/E10a.md) | Scoped skills catalog | E02 and existing skills API | claimed | Sol catalog polish / ux/e10a-catalog | 0282f73e · review fixes |
+| [E10a](tasks/E10a.md) | Scoped skills catalog | E02 and existing skills API | review | Sol catalog polish / ux/e10a-catalog | 057b60a3 · fixes |
 | E10 | Skills | E02 E03 | queued | – | – |
 | E11 | First use and resume | E06 E10 | queued | – | – |
 | [E12a](tasks/E12a.md) | Goal lint baseline | E00 | verified | quality_goal / ux/e12a-goal | 965666da · 98 tests, lint, build |

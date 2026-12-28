@@ -7,6 +7,8 @@ import {
   clearAPIRequestCachesForTest,
   compactSession,
   createSession,
+  CreatedSessionLoadError,
+  listAgents,
   eventStreamURL,
   fetchAgentOptions,
   fetchQueuedMessages,
@@ -931,3 +933,32 @@ function jsonResponse(body: unknown) {
     headers: { 'Content-Type': 'application/json' },
   })
 }
+
+test('agent availability distinguishes unknown catalogs from no supported providers', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(jsonResponse({ agents: [
+      { type: 'claude', available: false, error: 'Missing' },
+      { type: 'codex', available: true },
+      { type: 'unrecognized', available: true },
+    ] }))
+    .mockResolvedValueOnce(jsonResponse({ agents: [] }))
+    .mockResolvedValueOnce(jsonResponse({}))
+  vi.stubGlobal('fetch', fetch)
+  expect(await listAgents()).toEqual([
+    { type: 'claude', available: false, error: 'Missing' },
+    { type: 'codex', available: true },
+  ])
+  expect(await listAgents()).toEqual([])
+  await expect(listAgents()).rejects.toThrow('Agent availability is unknown')
+  expect(fetch.mock.calls.every(([url]) => url === '/api/agents')).toBe(true)
+})
+
+test('a failed detail lookup preserves the created session ID without another POST', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(jsonResponse({ session_id: 'created' }))
+    .mockResolvedValueOnce(new Response('', { status: 503 }))
+  vi.stubGlobal('fetch', fetch)
+  const result = createSession({ agent_type: 'codex' })
+  await expect(result).rejects.toBeInstanceOf(CreatedSessionLoadError)
+  await expect(result).rejects.toMatchObject({ sessionID: 'created' })
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/sessions', '/api/sessions/created'])
+})

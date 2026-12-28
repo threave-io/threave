@@ -1017,6 +1017,22 @@ export function sessionReads(request?: { session_id: string, seq: number } | { a
     : {})
 }
 
+export type AgentAvailability = { type: AgentType, available: boolean, error?: string }
+
+export async function listAgents(signal?: AbortSignal): Promise<AgentAvailability[]> {
+  const data = await requestJSON<{ agents: AgentAvailability[] }>('/api/agents', { signal })
+  if (!Array.isArray(data?.agents)) throw new Error('Agent availability is unknown.')
+  return data.agents.filter(entry => entry && isAgentType(entry.type) && typeof entry.available === 'boolean')
+}
+
+export class CreatedSessionLoadError extends Error {
+  readonly sessionID: string
+  constructor(sessionID: string, cause: unknown) {
+    super('Session created, but its details could not be loaded. Open the existing session to continue.', { cause })
+    this.sessionID = sessionID
+  }
+}
+
 export async function createSession(params: {
   agent_type?: AgentType
   title?: string
@@ -1028,7 +1044,11 @@ export async function createSession(params: {
     method: 'POST',
     body: JSON.stringify(params),
   })
-  return getSession(data.session_id)
+  try {
+    return await getSession(data.session_id)
+  } catch (cause) {
+    throw new CreatedSessionLoadError(data.session_id, cause)
+  }
 }
 
 export async function updateSessionTitle(sessionID: string, title: string) {
