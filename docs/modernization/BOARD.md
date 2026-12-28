@@ -27,7 +27,7 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | [E05](tasks/E05.md) | Conversation, activity and composer | E04a | verified | Sol / ux/e05-chat | 9c83032d · 381 checks |
 | [E06](tasks/E06.md) | Intent-first session creation | E04a | verified | Sol / ux/e06-create | 590c6e5a |
 | [E07](tasks/E07.md) | Session Work view | E04b E05 E03 | verified | Sol + lead | b5109851 · 20 and 100 Atlas |
-| [E08b](tasks/E08b.md) | Insights | E04b | review | Sol / ux/e08b-insights | 8028e561 |
+| [E08b](tasks/E08b.md) | Insights | E04b | integrated | Sol + lead | ef1c8c9e |
 | [E08a](tasks/E08a.md) | Home | E09 E07 contracts | integrated | Sol + lead | 0288c02d · 184 checks and browser |
 | E08 | Home and Insights | E04b E09 E07 | queued | – | – |
 | [E09](tasks/E09.md) | Inbox | E04b E03 | verified | Sol + lead | acbacb2c · scoped reads and reconnect |
@@ -37,5 +37,7 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | [E11a](tasks/E11a.md) | First use | E06 E10 contracts | claimed | Sol / ux/e11a-guide | b5109851 + claim |
 | E11 | First use and resume | E06 E10 | queued | – | – |
 | [E12a](tasks/E12a.md) | Goal lint baseline | E00 | verified | quality_goal / ux/e12a-goal | 965666da · 98 tests, lint, build |
+| [E12b](tasks/E12b.md) | Wave four review | E04–09 | claimed | Sol / ux/e12b-review | ef1c8c9e + claim |
 | E12 | Integrated quality | E04–E11 | queued | – | – |
+| [E13a](tasks/E13a.md) | Study preparation | E01 | claimed | Sol / ux/e13a-study | ef1c8c9e + claim |
 | E13 | Public demonstration and adoption | E12 for final captures | queued | – | – |

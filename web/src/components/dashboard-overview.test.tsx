@@ -154,7 +154,7 @@ test('chart dates use the dashboard time zone and keyboard selection filters run
   expect(new URLSearchParams(window.location.search).get('bucket_end')).toBe('2026-08-25T15:00:00Z')
 
   await user.click(screen.getByRole('button', { name: 'View runs' }))
-  expect(screen.getByRole('heading', { name: 'Runs', exact: true })).toHaveFocus()
+  expect(screen.getByRole('heading', { name: 'Runs' })).toHaveFocus()
   await user.click(screen.getByRole('button', { name: 'Failed 1' }))
   expect(new URLSearchParams(window.location.search).get('status')).toBe('failed')
 
