@@ -41,6 +41,7 @@ for (const count of [20,100]) await withAtlas(async ({baseURL, leadID, children}
     if (count===100) await page.reload()
     await button('Back to parent session').click()
     await work.waitFor()
+    await page.waitForFunction(()=>document.activeElement?.textContent.includes('ATL-283'))
     assert.equal(await search.inputValue(),count===100?'':'ATL-283')
     assert.ok(await work.getByRole('checkbox',{name:/ATL-283/}).isChecked())
     assert.equal(await button('Board').getAttribute('aria-pressed'),'true')

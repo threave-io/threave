@@ -255,6 +255,7 @@ function App() {
   const [focusedEventRequest, setFocusedEventRequest] = useState(0)
   const [transcriptVisibleRange, setTranscriptVisibleRange] = useState<TranscriptSequenceRange | null>(null)
   const [focusedFileLine, setFocusedFileLine] = useState(() => fileLineFromLocation())
+  const [workReturnFocus, setWorkReturnFocus] = useState<{ parent: string; child: string } | null>(null)
   const [appView, setAppView] = useState<AppView>(() => selectedSessionRouteFromLocation().view)
   const [userSkillsSelected, setUserSkillsSelected] = useState(() => isUserSkillsLocation())
   const [insightsSelected, setInsightsSelected] = useState(isInsightsLocation)
@@ -521,6 +522,7 @@ function App() {
       if (view === 'session') {
         setComposerFocusRequest((current) => current + 1)
       }
+      setWorkReturnFocus(null)
       appViewRef.current = view
       setAppView(view)
       setFocusedEventSeq(0)
@@ -680,7 +682,11 @@ function App() {
       }
       appViewRef.current = route.view
       setAppView(route.view)
-      requestSessionSelection(resolveSessionRouteSessionID(route, sessionsRef.current), 'none')
+      const next = resolveSessionRouteSessionID(route, sessionsRef.current)
+      const child = sessionsRef.current.find(item => item.id === selectedSessionIDRef.current)
+      setWorkReturnFocus(route.view === 'work' && next && child?.parent_session_id === next
+        ? { parent: next, child: child.id } : null)
+      requestSessionSelection(next, 'none')
     }
 
     window.addEventListener('popstate', handlePopState)
@@ -2005,12 +2011,13 @@ function App() {
       target ??= sessionStorage.getItem('threave.work-parent.' + child) ?? undefined
       sessionStorage.removeItem('threave.work-parent.' + child)
     } catch { /* Memory only. */ }
-    if (target === parent) openWork(parent)
+    if (target === parent) openWork(parent, child)
     else completeSessionSelection(parent)
   }
   const childrenCount = selectedSessionID ? sessions.filter(item => item.parent_session_id === selectedSessionID && !item.archived_at).length : 0
   const expectedChildren = selectedSession?.child_count ?? 0
-  const openWork = (id: string) => {
+  const openWork = (id: string, child?: string) => {
+    setWorkReturnFocus(child ? { parent: id, child } : null)
     appViewRef.current = 'work'
     setAppView('work')
     selectSession(id)
@@ -2310,6 +2317,7 @@ function App() {
                 onSelectParent={openWork} />
               <SessionWork session={selectedSession} sessions={sessions} events={liveEvents}
                 read={effectiveLastSeenSeqBySession} offline={!serverReachable}
+                returnFocusChildId={workReturnFocus?.parent === selectedSession.id ? workReturnFocus.child : undefined}
                 onOpenSource={handleSelectConversationSeq}
                 onOpenChild={id => {
                   rememberWorkParent(id, selectedSession.id)
