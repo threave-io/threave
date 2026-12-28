@@ -91,3 +91,9 @@ a19dc1e9, E08b ef1c8c9e, 987 tests and 28 captures. E11a guide
 (internal run), E12b review
 (internal run) and E13a study
 (internal run). Next E10b then E11a.
+
+15:56 UTC · E10b 82990222 wired 7fe0e898 with scoped draft confirmation.
+E11a 628b7a94 wired 71ac58b3, browser creation and regression passed.
+E12b b5ee4e73 findings 1,4,5,6 to lead, 2 to recovery, 3 to outcome.
+E13a 601aedfe adopted study preparation only. Tour claim for script only.
+Full wave gate after fixes. No production operations. Preview still 15275.

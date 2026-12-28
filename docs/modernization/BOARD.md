@@ -34,10 +34,13 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | [E10a](tasks/E10a.md) | Scoped skills catalog | E02 and existing skills API | verified | Sol catalog polish / ux/e10a-catalog | 9d74fdc0 · 111 checks and browser |
 | [E10b](tasks/E10b.md) | Skills draft target | E10a | verified | Sol + lead | 82990222 · two scoped drafts |
 | E10 | Skills | E02 E03 | verified | lead | 82990222 |
-| [E11a](tasks/E11a.md) | First use | E06 E10 contracts | review | Sol / ux/e11a-guide | 469c61b3 |
-| E11 | First use and resume | E06 E10 | queued | – | – |
+| [E11a](tasks/E11a.md) | First use | E06 E10 contracts | verified | Sol + lead | 628b7a94 |
+| E11 | First use and resume | E06 E10 | integrated | lead | 71ac58b3 |
 | [E12a](tasks/E12a.md) | Goal lint baseline | E00 | verified | quality_goal / ux/e12a-goal | 965666da · 98 tests, lint, build |
-| [E12b](tasks/E12b.md) | Wave four review | E04–09 | claimed | Sol / ux/e12b-review | ef1c8c9e + claim |
+| [E12b](tasks/E12b.md) | Wave four review | E04–09 | integrated | Sol / ux/e12b-review | b5ee4e73 · 6 findings |
 | E12 | Integrated quality | E04–E11 | queued | – | – |
-| [E13a](tasks/E13a.md) | Study preparation | E01 | claimed | Sol / ux/e13a-study | ef1c8c9e + claim |
+| [E13a](tasks/E13a.md) | Study preparation | E01 | integrated | Sol / ux/e13a-study | 601aedfe |
 | E13 | Public demonstration and adoption | E12 for final captures | queued | – | – |
+| [E03i](tasks/E03i.md) | Outcome identity | Wave 5 | claimed | Sol / ux/e03i-outcome | 601aedfe + claim |
+| [E12c](tasks/E12c.md) | Archive recovery | Wave 5 | claimed | Sol / ux/e12c-recovery | 601aedfe + claim |
+| [E13b](tasks/E13b.md) | Synthetic tour | Wave 5 | claimed | Sol / ux/e13b-tour | 601aedfe + claim |
