@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { RepositorySkills } from '@/components/repository-skills'
 import {
-  createRepositorySkill, createUserSkill, deleteUserSkill, getRepositorySkill, getUserSkill,
+  createRepositorySkill, createUserSkill, deleteRepositorySkill, deleteUserSkill, getRepositorySkill, getUserSkill,
   listRepositorySkills, listUserSkills, repairRepositorySkillClaudeBridge,
-  repairRepositorySkillClaudeBridges, repairUserSkillClaudeBridge, updateUserSkill, type RepositorySkill,
+  repairRepositorySkillClaudeBridges, repairUserSkillClaudeBridge, updateRepositorySkill, updateUserSkill, type RepositorySkill,
 } from '@/lib/api'
 
 vi.mock('@/lib/api', async (importOriginal) => {
@@ -76,6 +76,20 @@ const conflictingSkill = {
   path: '.agents/skills/review-code/SKILL.md', modified_at: '2026-09-01T12:00:00Z', revision: 'rev_1',
   validation_errors: [], resource_count: 0, editable: true, linked: false,
   claude_bridge: { status: 'conflict' as const, path: '.claude/skills/review-code', message: 'an existing non-symlink entry is in the way' },
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: Error) => void
+  const promise = new Promise<T>((accept, fail) => { resolve = accept; reject = fail })
+  return { promise, resolve, reject }
+}
+
+async function editSkill(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const trigger = await screen.findByRole('button', { name: `Actions for ${name}` })
+  await user.click(trigger)
+  await user.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+  return trigger
 }
 
 const linkedSkill: RepositorySkill = {
@@ -390,4 +404,142 @@ test('can replace a conflict with a backed-up Claude bridge', async () => {
   await user.click(await screen.findByRole('button', { name: 'Replace with bridge' }))
   await waitFor(() => expect(repairRepositorySkillClaudeBridge).toHaveBeenCalledWith('sess_1', 'review-code', true))
   expect(await screen.findByText(/previous entry is backed up at/)).toHaveTextContent('.claude/skills/review-code.gorchestra-backup-20260901T120000Z')
+})
+
+test('locks the editor and catalog mutations during a save and restores the draft on failure', async () => {
+  const pending = deferred<RepositorySkill>()
+  const missing = { ...otherSkill, claude_bridge: { ...otherSkill.claude_bridge, status: 'missing' as const } }
+  vi.mocked(listRepositorySkills).mockResolvedValue([linkedSkill, missing])
+  vi.mocked(getRepositorySkill).mockResolvedValue(linkedSkill)
+  vi.mocked(updateRepositorySkill).mockReturnValueOnce(pending.promise)
+  const user = userEvent.setup()
+  render(<RepositorySkills session={session} />)
+
+  await editSkill(user, 'review-code')
+  const description = screen.getByLabelText('Description')
+  await user.type(description, ' More detail')
+  const save = screen.getByRole('button', { name: 'Save skill' })
+  act(() => { save.click(); save.click() })
+  expect(updateRepositorySkill).toHaveBeenCalledTimes(1)
+  for (const field of ['Name', 'Description', 'Instructions (Markdown)']) {
+    expect(screen.getByLabelText(field)).toBeDisabled()
+  }
+  for (const button of ['Saving…', 'Cancel', 'Close skill editor', 'Link Claude', 'Repair Claude bridges']) {
+    expect(screen.getByRole('button', { name: button })).toBeDisabled()
+  }
+  await user.click(screen.getByRole('button', { name: 'Actions for check-layout' }))
+  expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveAttribute('data-disabled')
+  await user.keyboard('{Escape}')
+  await act(async () => pending.reject(new Error('revision conflict')))
+  expect(screen.getByRole('alert')).toHaveTextContent('revision conflict')
+  expect(description).toHaveValue(linkedSkill.description + ' More detail')
+  expect(description).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Save skill' })).toBeEnabled()
+})
+
+test('protects the edited bundle while keeping the draft editable during unrelated repair and refresh', async () => {
+  const missing = { ...linkedSkill, claude_bridge: { ...linkedSkill.claude_bridge, status: 'missing' as const } }
+  const pending = deferred<{ skill: RepositorySkill }>()
+  const refresh = deferred<RepositorySkill[]>()
+  vi.mocked(listRepositorySkills).mockResolvedValueOnce([missing, conflictingSkillForOtherDirectory()])
+    .mockReturnValueOnce(refresh.promise)
+  vi.mocked(getRepositorySkill).mockResolvedValue(missing)
+  vi.mocked(repairRepositorySkillClaudeBridge).mockReturnValueOnce(pending.promise)
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const user = userEvent.setup()
+  render(<RepositorySkills session={session} />)
+
+  const trigger = await editSkill(user, 'review-code')
+  expect(screen.getByRole('button', { name: 'Repair Claude bridges' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Link Claude' })).toBeDisabled()
+  await user.click(trigger)
+  expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveAttribute('data-disabled')
+  await user.keyboard('{Escape}')
+  await user.click(screen.getByRole('button', { name: 'Replace with bridge' }))
+  expect(repairRepositorySkillClaudeBridge).toHaveBeenCalledExactlyOnceWith(session.id, 'check-layout', true)
+  const description = screen.getByLabelText('Description')
+  await user.type(description, ' Still editable')
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Save skill' })).toBeDisabled()
+  expect(deleteRepositorySkill).not.toHaveBeenCalled()
+
+  await act(async () => pending.resolve({ skill: otherSkill }))
+  expect(screen.getByText('Loading repository skills…')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Save skill' })).toBeDisabled()
+  expect(description).toBeEnabled()
+  await act(async () => refresh.resolve([missing, otherSkill]))
+  expect(description).toHaveValue(missing.description + ' Still editable')
+  expect(screen.getByRole('button', { name: 'Save skill' })).toBeEnabled()
+})
+
+function conflictingSkillForOtherDirectory(): RepositorySkill {
+  return { ...otherSkill, claude_bridge: { ...otherSkill.claude_bridge, status: 'conflict' } }
+}
+
+test('unlinks only the chosen linked entry and blocks a competing save while unlinking', async () => {
+  const link = { ...otherSkill, name: linkedSkill.name, editable: false, linked: true, resource_count: 2 }
+  const pending = deferred<void>()
+  vi.mocked(listRepositorySkills).mockResolvedValueOnce([linkedSkill, link]).mockResolvedValue([linkedSkill])
+  vi.mocked(getRepositorySkill).mockResolvedValue(linkedSkill)
+  vi.mocked(deleteRepositorySkill).mockReturnValueOnce(pending.promise)
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const user = userEvent.setup()
+  render(<RepositorySkills session={session} />)
+
+  await editSkill(user, 'review-code')
+  await user.click(screen.getByRole('button', { name: 'Actions for check-layout' }))
+  expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull()
+  await user.click(screen.getByRole('menuitem', { name: 'Unlink' }))
+  expect(confirm).toHaveBeenCalledExactlyOnceWith('Unlink “check-layout”? Its source bundle and supporting files will stay in place.')
+  expect(deleteRepositorySkill).toHaveBeenCalledExactlyOnceWith(session.id, 'check-layout')
+  expect(screen.getByLabelText('Name')).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Save skill' })).toBeDisabled()
+  await act(async () => pending.resolve(undefined))
+  expect(await screen.findByText('Unlinked check-layout.')).toBeVisible()
+  expect(await screen.findByRole('button', { name: 'Actions for review-code' })).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Actions for check-layout' })).toBeNull()
+})
+
+test.each([false, true])('preserves keep-existing across refresh with blocked writes (blocked reads: %s)', async (blockReads) => {
+  const missing = { ...otherSkill, claude_bridge: { ...otherSkill.claude_bridge, status: 'missing' as const } }
+  vi.mocked(listUserSkills).mockResolvedValueOnce({ home_path: '/home/test', skills: [conflictingSkill, missing] })
+    .mockResolvedValueOnce({ home_path: '/home/test', skills: [conflictingSkill, otherSkill] })
+  vi.mocked(repairUserSkillClaudeBridge).mockResolvedValue({ skill: otherSkill })
+  if (blockReads) vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => { throw new Error('Blocked') })
+  vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => { throw new Error('Blocked') })
+  const user = userEvent.setup()
+  render(<RepositorySkills userScope />)
+
+  await user.click(await screen.findByRole('button', { name: 'Keep existing' }))
+  await user.click(screen.getByRole('button', { name: 'Link Claude' }))
+  expect(await screen.findByRole('button', { name: 'Reconsider' })).toBeVisible()
+  expect(screen.getByText('Claude kept existing')).toBeVisible()
+  expect(screen.queryByText(/path has a conflict/)).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Reconsider' }))
+  expect(screen.getByRole('button', { name: 'Keep existing' })).toBeVisible()
+})
+
+test('moves focus into Edit and restores the directory trigger or search on cancel', async () => {
+  const duplicate = { ...otherSkill, name: linkedSkill.name }
+  vi.mocked(listRepositorySkills).mockResolvedValue([duplicate, linkedSkill])
+  vi.mocked(getRepositorySkill).mockResolvedValueOnce(duplicate)
+  const pending = deferred<RepositorySkill>()
+  vi.mocked(getRepositorySkill).mockReturnValueOnce(pending.promise)
+  const user = userEvent.setup()
+  render(<RepositorySkills session={session} />)
+
+  const trigger = await editSkill(user, 'check-layout')
+  await waitFor(() => expect(screen.getByLabelText('Name')).toHaveFocus())
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(trigger).toHaveFocus()
+
+  await editSkill(user, 'check-layout')
+  await act(async () => pending.resolve(duplicate))
+  await waitFor(() => expect(screen.getByLabelText('Name')).toHaveFocus())
+  const search = screen.getByRole('searchbox')
+  await user.type(search, 'regressions')
+  expect(trigger).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Close skill editor' }))
+  expect(search).toHaveFocus()
 })

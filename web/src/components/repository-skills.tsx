@@ -33,6 +33,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 
+type Operation = 'edit' | 'save' | 'mutation' | 'refresh'
+
 type FormState = {
   currentName: string | null
   name: string
@@ -67,20 +69,54 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [refresh, setRefresh] = useState(0)
-  const [busy, setBusy] = useState('')
+  const [busy, setBusy] = useState<Operation | null>(null)
+  const operation = useRef<Operation | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [ignoredConflicts, setIgnoredConflicts] = useState<string[]>([])
+  const [ignoredConflicts, setIgnoredConflicts] = useState({ root: '', names: [] as string[], temporary: false })
   const [homePath, setHomePath] = useState('')
   const [query, setQuery] = useState('')
   const [favoritesOnly, setFavoritesOnly] = useState(false)
   const [favorites, setFavorites] = useState({ key: '', names: new Set<string>(), temporary: false })
   const search = useRef<HTMLInputElement>(null)
+  const newSkill = useRef<HTMLButtonElement>(null)
+  const catalogView = useRef<HTMLDivElement>(null)
+  const editorTrigger = useRef<HTMLButtonElement | null>(null)
+  const restoreEditorFocus = useRef(false)
   const sessionID = userScope ? '' : session?.id ?? ''
   const workspace = userScope ? '' : session?.workspace_path ?? ''
   const root = userScope ? homePath : workspace
 
+  const ready = !loading && !loadError
+  const formOpen = Boolean(form)
+
+  useEffect(() => {
+    if (formOpen || !restoreEditorFocus.current) return
+    const trigger = editorTrigger.current
+    const target = trigger?.isConnected && !trigger.disabled
+      ? trigger
+      : search.current ?? (newSkill.current?.disabled ? null : newSkill.current)
+    if (!target) return
+    restoreEditorFocus.current = false
+    target.focus()
+  }, [formOpen, ready])
+
+  const begin = (next: Operation) => {
+    if (!ready || operation.current) return false
+    operation.current = next
+    setBusy(next)
+    return true
+  }
+
+  const finish = () => {
+    if (operation.current === 'refresh') return
+    operation.current = null
+    setBusy(null)
+  }
+
   const reload = () => {
+    operation.current = 'refresh'
+    setBusy('refresh')
     setLoading(true)
     setLoadError('')
     setRefresh((current) => current + 1)
@@ -95,7 +131,10 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
           : { home_path: workspace, skills: await listRepositorySkills(sessionID) }
         if (!current) return
         setHomePath(catalog.home_path)
-        setIgnoredConflicts(readIgnoredBridgeConflicts(catalog.home_path))
+        const namesFromStorage = readIgnoredBridgeConflicts(catalog.home_path)
+        setIgnoredConflicts((previous) => previous.root === catalog.home_path && (previous.temporary || !namesFromStorage)
+          ? previous
+          : { root: catalog.home_path, names: namesFromStorage ?? [], temporary: false })
         const key = skillFavoritesKey(userScope ? 'user' : 'repo', catalog.home_path, sessionID)
         const names = readSkillFavorites(key)
         setFavorites((current) => current.key === key ? current : { key, names, temporary: false })
@@ -106,7 +145,11 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
           setLoadError(errorMessage(reason))
         }
       } finally {
-        if (current) setLoading(false)
+        if (current) {
+          operation.current = null
+          setBusy(null)
+          setLoading(false)
+        }
       }
     }
     void load()
@@ -127,16 +170,20 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
     search.current?.focus()
   }
 
+  const conflictNames = ignoredConflicts.names
   const setConflictIgnored = (name: string, ignored: boolean) => {
     const next = ignored
-      ? Array.from(new Set([...ignoredConflicts, name])).sort()
-      : ignoredConflicts.filter((item) => item !== name)
-    writeIgnoredBridgeConflicts(root, next)
-    setIgnoredConflicts(next)
+      ? Array.from(new Set([...conflictNames, name])).sort()
+      : conflictNames.filter((item) => item !== name)
+    const temporary = !writeIgnoredBridgeConflicts(root, next)
+    setIgnoredConflicts({ root, names: next, temporary })
   }
 
   const edit = async (skill: RepositorySkill) => {
-    setBusy(`edit-${skill.directory_name}`)
+    if (form || !begin('edit')) return
+    const label = `Actions for ${skill.directory_name}`
+    editorTrigger.current = Array.from(catalogView.current?.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]') ?? [])
+      .find((button) => button.getAttribute('aria-label') === label) ?? null
     setError('')
     try {
       const detail = userScope
@@ -152,13 +199,12 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
     } catch (editError) {
       setError(errorMessage(editError))
     } finally {
-      setBusy('')
+      finish()
     }
   }
 
   const save = async () => {
-    if (!form) return
-    setBusy('save')
+    if (!form || !begin('save')) return
     setError('')
     setNotice('')
     try {
@@ -188,22 +234,22 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
     } catch (saveError) {
       setError(errorMessage(saveError))
     } finally {
-      setBusy('')
+      finish()
     }
   }
 
-  const perform = async (key: string, action: () => Promise<unknown>, message = '') => {
-    setBusy(key)
-    setError('')
-    setNotice('')
+  const perform = async (blockedByDraft: boolean, action: () => Promise<void>, confirmation?: string) => {
+    if (blockedByDraft || !begin('mutation')) return
     try {
+      if (confirmation && !window.confirm(confirmation)) return
+      setError('')
+      setNotice('')
       await action()
-      if (message) setNotice(message)
       reload()
     } catch (actionError) {
       setError(errorMessage(actionError))
     } finally {
-      setBusy('')
+      finish()
     }
   }
 
@@ -214,11 +260,13 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
   const missingBridges = skills.filter((skill) => skill.claude_bridge.status === 'missing').length
   const bridgeErrors = skills.filter((skill) => skill.claude_bridge.status === 'error').length
   const bridgeConflicts = skills.filter((skill) =>
-    skill.claude_bridge.status === 'conflict' && !ignoredConflicts.includes(skill.directory_name),
+    skill.claude_bridge.status === 'conflict' && !conflictNames.includes(skill.directory_name),
   ).length
   const title = userScope ? 'User skills' : 'Repository skills'
   const skillPath = `${root || (userScope ? '~' : '')}/.agents/skills`
-  const ready = !loading && !loadError
+  const bulkBlockedByDraft = skills.some((skill) =>
+    skill.directory_name === form?.currentName && skill.claude_bridge.status === 'missing',
+  )
   const count = ready && (
     <span role="status" className="text-xs tabular-nums text-muted-foreground">
       {filtering && `${results.length} of `}{skills.length} {skills.length === 1 ? 'skill' : 'skills'}
@@ -226,7 +274,7 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
   )
 
   return (
-    <div className={userScope ? 'h-full overflow-y-auto bg-background' : `${embedded ? '' : 'repository-skills-body px-3 pb-3 '}flex h-full min-h-0 flex-col overflow-y-auto`}>
+    <div ref={catalogView} className={userScope ? 'h-full overflow-y-auto bg-background' : `${embedded ? '' : 'repository-skills-body px-3 pb-3 '}flex h-full min-h-0 flex-col overflow-y-auto`}>
       <SettingsPanel className={userScope ? 'dashboard-overview-content mx-auto max-w-5xl px-4 sm:px-6 lg:px-8' : embedded ? undefined : 'px-0 pt-0'}>
         <section className="grid min-w-0 grid-cols-1 gap-3" aria-label={embedded ? title : undefined} aria-labelledby={embedded ? undefined : 'repository-skills-heading'}>
           <SettingsToolbar>
@@ -248,7 +296,11 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
               </div>
               {!embedded && <p className="mt-1 font-mono text-xs text-muted-foreground">{skillPath}</p>}
             </div>
-            <Button size="sm" disabled={!ready || Boolean(busy) || Boolean(form)} onClick={() => setForm(emptyForm())}>
+            <Button size="sm" ref={newSkill} disabled={!ready || Boolean(busy) || formOpen} onClick={(event) => {
+              if (operation.current || form) return
+              editorTrigger.current = event.currentTarget
+              setForm(emptyForm())
+            }}>
               <Plus />New skill
             </Button>
           </SettingsToolbar>
@@ -286,8 +338,8 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
               <Button
                 size="sm"
                 variant="outline"
-                disabled={Boolean(busy)}
-                onClick={() => void perform('repair-all', async () => {
+                disabled={Boolean(busy) || bulkBlockedByDraft}
+                onClick={() => void perform(bulkBlockedByDraft, async () => {
                   const result = userScope
                     ? await repairUserSkillClaudeBridges()
                     : await repairRepositorySkillClaudeBridges(sessionID)
@@ -317,7 +369,15 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
           {notice ? <div role="status" className="text-success">{notice}</div> : null}
         </section>
 
-        {form ? <SkillEditor userScope={userScope} form={form} setForm={setForm} saving={busy === 'save'} onSave={() => void save()} onCancel={() => setForm(null)} /> : null}
+        {form && (
+          <SkillEditor userScope={userScope} form={form} setForm={setForm} saving={busy === 'save'}
+            saveBlocked={!ready || Boolean(busy)} onSave={() => void save()} onCancel={() => {
+              if (operation.current === 'save') return
+              restoreEditorFocus.current = true
+              setForm(null)
+            }}
+          />
+        )}
 
         {!loading && !loadError && skills.length === 0 && !form ? (
           <SettingsEmptyState>No {userScope ? 'user' : 'repository'} skills</SettingsEmptyState>
@@ -338,7 +398,10 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
               const { skill } = entry
               const name = skill.directory_name
               const favorite = favorites.names.has(name)
-              const conflictIgnored = skill.claude_bridge.status === 'conflict' && ignoredConflicts.includes(name)
+              const editingSkill = form?.currentName === name
+              const mutationDisabled = Boolean(busy) || editingSkill
+              const removeLabel = skill.linked ? 'Unlink' : 'Delete'
+              const conflictIgnored = skill.claude_bridge.status === 'conflict' && conflictNames.includes(name)
               return (
                 <li key={name} className="min-w-0 py-(--table-space)">
                   <SkillPreview entry={entry}>
@@ -360,18 +423,20 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
                     <SettingsActions name={name}>
                       <SettingsAction disabled={!skill.editable || Boolean(busy) || Boolean(form)} onSelect={() => void edit(skill)}><Pencil />Edit</SettingsAction>
                       <SettingsAction
-                        disabled={Boolean(busy)}
+                        disabled={mutationDisabled}
                         onSelect={() => {
                           const resources = skill.resource_count ? ` and ${skill.resource_count} supporting ${skill.resource_count === 1 ? 'file' : 'files'}` : ''
-                          if (window.confirm(`Delete “${name}”${resources}? This removes the entire bundle.`)) {
-                            void perform(`delete-${name}`, async () => {
-                              if (userScope) await deleteUserSkill(name)
-                              else await deleteRepositorySkill(sessionID, name)
-                              if (favorite) updateFavorite(name, false)
-                            }, `Deleted ${name}.`)
-                          }
+                          const confirmation = skill.linked
+                            ? `Unlink “${name}”? Its source bundle and supporting files will stay in place.`
+                            : `Delete “${name}”${resources}? This removes the entire bundle.`
+                          void perform(editingSkill, async () => {
+                            if (userScope) await deleteUserSkill(name)
+                            else await deleteRepositorySkill(sessionID, name)
+                            if (favorite) updateFavorite(name, false)
+                            setNotice(`${skill.linked ? 'Unlinked' : 'Deleted'} ${name}.`)
+                          }, confirmation)
                         }}
-                      ><Trash2 />Delete</SettingsAction>
+                      ><Trash2 />{removeLabel}</SettingsAction>
                     </SettingsActions>
                   </SkillPreview>
                   {skill.validation_errors.length > 0 && (
@@ -385,11 +450,11 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
                     <BridgeBadge skill={skill} ignored={conflictIgnored} />
                     {!skill.editable && onOpenFile ? <Button size="sm" variant="outline" onClick={() => onOpenFile(skill.path)}><FileCode2 />Open SKILL.md</Button> : null}
                     {skill.claude_bridge.status === 'missing' ? (
-                      <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void perform(
-                        `bridge-${name}`,
-                        () => userScope ? repairUserSkillClaudeBridge(name) : repairRepositorySkillClaudeBridge(sessionID, name),
-                        `Linked ${name} for Claude.`,
-                      )}><Link2 />Link Claude</Button>
+                      <Button size="sm" variant="outline" disabled={mutationDisabled} onClick={() => void perform(editingSkill, async () => {
+                        if (userScope) await repairUserSkillClaudeBridge(name)
+                        else await repairRepositorySkillClaudeBridge(sessionID, name)
+                        setNotice(`Linked ${name} for Claude.`)
+                      })}><Link2 />Link Claude</Button>
                     ) : null}
                     {skill.claude_bridge.status === 'conflict' ? (
                       <>
@@ -399,17 +464,14 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={Boolean(busy)}
-                          onClick={() => {
-                            if (!window.confirm(`Replace the existing Claude entry for “${name}” with a bridge? Threave will move it to a timestamped backup first.`)) return
-                            void perform(`replace-${name}`, async () => {
-                              const result = userScope
-                                ? await repairUserSkillClaudeBridge(name, true)
-                                : await repairRepositorySkillClaudeBridge(sessionID, name, true)
-                              setConflictIgnored(name, false)
-                              setNotice(result.backup_path ? `Linked ${name} for Claude. The previous entry is backed up at ${result.backup_path}.` : `Linked ${name} for Claude.`)
-                            })
-                          }}
+                          disabled={mutationDisabled}
+                          onClick={() => void perform(editingSkill, async () => {
+                            const result = userScope
+                              ? await repairUserSkillClaudeBridge(name, true)
+                              : await repairRepositorySkillClaudeBridge(sessionID, name, true)
+                            setConflictIgnored(name, false)
+                            setNotice(result.backup_path ? `Linked ${name} for Claude. The previous entry is backed up at ${result.backup_path}.` : `Linked ${name} for Claude.`)
+                          }, `Replace the existing Claude entry for “${name}” with a bridge? Threave will move it to a timestamped backup first.`)}
                         ><Link2 />Replace with bridge</Button>
                       </>
                     ) : null}
@@ -476,21 +538,27 @@ function SkillPreview({ entry, children }: { entry: SkillCatalogEntry; children:
   )
 }
 
-function SkillEditor({ userScope, form, setForm, saving, onSave, onCancel }: { userScope: boolean; form: FormState; setForm: (value: FormState | null | ((current: FormState | null) => FormState | null)) => void; saving: boolean; onSave: () => void; onCancel: () => void }) {
+function SkillEditor({ userScope, form, setForm, saving, saveBlocked, onSave, onCancel }: { userScope: boolean; form: FormState; setForm: (value: FormState | null | ((current: FormState | null) => FormState | null)) => void; saving: boolean; saveBlocked: boolean; onSave: () => void; onCancel: () => void }) {
+  const nameInput = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    // Let the row menu finish restoring focus before moving into the editor.
+    const frame = window.requestAnimationFrame(() => nameInput.current?.focus())
+    return () => window.cancelAnimationFrame(frame)
+  }, [])
   const valid = /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(form.name.trim()) && form.name.trim().length <= 64 && form.description.trim().length > 0 && form.description.trim().length <= 1024
   const change = (key: 'name' | 'description' | 'instructions', value: string) => setForm((current) => current ? { ...current, [key]: value } : current)
   return (
     <section className="rounded-lg border border-border/80 bg-card p-4 shadow-sm" aria-labelledby="skill-editor-heading">
       <div className="mb-4 flex items-center justify-between">
         <div><h2 id="skill-editor-heading" className="font-semibold">{form.currentName ? 'Edit' : 'New'} {userScope ? 'user' : 'repository'} skill</h2></div>
-        <Button size="icon" variant="ghost" aria-label="Close skill editor" onClick={onCancel}><X /></Button>
+        <Button size="icon" variant="ghost" aria-label="Close skill editor" disabled={saving} onClick={onCancel}><X /></Button>
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Field label="Name" help="Use lowercase letters, numbers and single hyphens. Renaming preserves supporting files." htmlFor="repository-skill-name"><Input id="repository-skill-name" value={form.name} maxLength={64} placeholder="review-pull-request" onChange={(event) => change('name', event.target.value)} /></Field>
-        <Field label="Description" htmlFor="repository-skill-description"><Textarea id="repository-skill-description" className="min-h-20 resize-y" value={form.description} maxLength={1024} placeholder="Review a pull request for correctness and regressions." onChange={(event) => change('description', event.target.value)} /></Field>
-        <div className="md:col-span-2"><Field label="Instructions (Markdown)" htmlFor="repository-skill-instructions"><Textarea id="repository-skill-instructions" className="min-h-72 resize-y font-mono text-sm" value={form.instructions} placeholder="# Workflow&#10;&#10;1. Inspect the changes…" onChange={(event) => change('instructions', event.target.value)} /></Field></div>
+        <Field label="Name" help="Use lowercase letters, numbers and single hyphens. Renaming preserves supporting files." htmlFor="repository-skill-name"><Input ref={nameInput} disabled={saving} id="repository-skill-name" value={form.name} maxLength={64} placeholder="review-pull-request" onChange={(event) => change('name', event.target.value)} /></Field>
+        <Field label="Description" htmlFor="repository-skill-description"><Textarea disabled={saving} id="repository-skill-description" className="min-h-20 resize-y" value={form.description} maxLength={1024} placeholder="Review a pull request for correctness and regressions." onChange={(event) => change('description', event.target.value)} /></Field>
+        <div className="md:col-span-2"><Field label="Instructions (Markdown)" htmlFor="repository-skill-instructions"><Textarea disabled={saving} id="repository-skill-instructions" className="min-h-72 resize-y font-mono text-sm" value={form.instructions} placeholder="# Workflow&#10;&#10;1. Inspect the changes…" onChange={(event) => change('instructions', event.target.value)} /></Field></div>
       </div>
-      <div className="mt-5 flex justify-end gap-2"><Button variant="outline" onClick={onCancel}>Cancel</Button><Button disabled={!valid || saving} onClick={onSave}>{saving ? 'Saving…' : 'Save skill'}</Button></div>
+      <div className="mt-5 flex justify-end gap-2"><Button variant="outline" disabled={saving} onClick={onCancel}>Cancel</Button><Button disabled={!valid || saveBlocked} onClick={onSave}>{saving ? 'Saving…' : 'Save skill'}</Button></div>
     </section>
   )
 }
@@ -519,18 +587,19 @@ function readIgnoredBridgeConflicts(workspace: string) {
     const names = stored[workspace]
     return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : []
   } catch {
-    return []
+    return undefined
   }
 }
 
 function writeIgnoredBridgeConflicts(workspace: string, names: string[]) {
-  if (!workspace) return
+  if (!workspace) return false
   try {
     const stored = JSON.parse(window.localStorage.getItem(ignoredBridgeConflictsStorageKey) ?? '{}') as Record<string, unknown>
     if (names.length > 0) stored[workspace] = names
     else delete stored[workspace]
     window.localStorage.setItem(ignoredBridgeConflictsStorageKey, JSON.stringify(stored))
+    return true
   } catch {
-    // Acknowledgement remains active for this view when storage is unavailable.
+    return false
   }
 }
