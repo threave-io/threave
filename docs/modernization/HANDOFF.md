@@ -33,3 +33,8 @@ clean partial tip 5eb05409, ownership transferred to catalog_finish.
 status bar integrated, see E04a. Next build inspector sections and verify
 on fresh Atlas. E10a partial UI 93f642eb in isolated catalog. Keep the
 existing user preview running. Do not use it to test mutations.
+
+15:14 UTC · E04a inspector in progress on train. Lead verifies inspector,
+browser gates then catalog review and join. E10a ready at 0282f73e. Two
+pinned read-only leases reassigned per E03e and E10a, no additional writers.
+Full roadmap through local E13 remains in scope. Preview stays available.
