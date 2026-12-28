@@ -12,7 +12,8 @@ import type {
   UserInputAnswers,
 } from '@/lib/api'
 import type { StreamState } from '@/hooks/use-session-events'
-import { SessionGoalPanel, useSessionGoal } from '@/components/session-goal'
+import { SessionGoalPanel } from '@/components/session-goal'
+import { useSessionGoal } from '@/hooks/use-session-goal'
 import { ChatTranscript } from '@/components/chat-transcript'
 import { PromptComposer, type PromptInsertion } from '@/components/prompt-composer'
 import { PermissionQueue } from '@/components/permission-queue'
