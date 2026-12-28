@@ -97,6 +97,8 @@ import { RunHealthRail } from '@/components/run-health-rail'
 import { ChatSessionHeader, SessionDetail } from '@/components/session-detail'
 import { SessionList } from '@/components/session-list'
 import { SessionSettingsPage } from '@/components/session-settings-page'
+import { useAgentCatalog } from '@/hooks/use-agent-catalog'
+import { submitFirstPrompt } from '@/lib/first-prompt'
 import { SpotlightSearch } from '@/components/spotlight-search'
 import { WorkspaceFilesView } from '@/components/workspace-files'
 import { hasSessionAttention, latestSessionSeq, sessionAttention } from '@/lib/session-attention'
@@ -199,6 +201,7 @@ function App() {
   const [selectedSessionID, setSelectedSessionID] = useState<string | null>(initialSessionState.selectedSessionID)
   const [showArchivedSessions, setShowArchivedSessions] = useState(initialPreferences.showArchivedSessions)
   const [createOpen, setCreateOpen] = useState(false)
+  const createAgents = useAgentCatalog(createOpen)
   const [createParentSession, setCreateParentSession] = useState<Session | null>(null)
   const [moveSessionID, setMoveSessionID] = useState<string | null>(null)
   const [mobileListOpen, setMobileListOpen] = useState(false)
@@ -2502,6 +2505,14 @@ function App() {
         onOpenChange={handleCreateOpenChange}
         parentSession={createParentSession}
         initialWorkspace={newWorkspace}
+        agents={createAgents}
+        onFirstPrompt={submitFirstPrompt}
+        onResumeCreated={async id => {
+          const created = await getSession(id)
+          applySession(created)
+          completeSessionSelection(id, 'push')
+          return created
+        }}
         onCreate={handleCreate}
       />
       <MoveSessionDialog

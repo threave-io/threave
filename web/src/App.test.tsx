@@ -2996,7 +2996,7 @@ test('new child session action opens a prefilled dialog before creating', async 
 
   const dialog = await screen.findByRole('dialog', { name: 'Create child session' })
   expect(within(dialog).getByLabelText('Workspace')).toHaveValue('/repo/parent')
-  expect(within(dialog).getByRole('radio', { name: 'Bypass' })).toHaveAttribute('aria-checked', 'true')
+  expect(within(dialog).getByRole('radio', { name: 'Ask' })).toBeChecked()
   expect(fetch.mock.calls.filter(([url, init]) => String(url) === '/api/sessions' && init?.method === 'POST')).toHaveLength(0)
 
   await user.click(within(dialog).getByRole('button', { name: 'Create' }))
@@ -3006,7 +3006,8 @@ test('new child session action opens a prefilled dialog before creating', async 
     expect(createCall).toBeDefined()
     expect(JSON.parse(String(createCall?.[1]?.body))).toEqual({
       agent_type: 'codex',
-      agent_options: { codex: { permission_policy: 'bypass' } },
+      agent_options: { codex: { permission_policy: 'ask' } },
+      workspace_path: '/repo/parent',
       parent_session_id: 'sess_1',
     })
   })
@@ -3106,6 +3107,9 @@ function fetchMock({
     if (path === '/api/health') {
       return jsonResponse({ status: 'ok' })
     }
+    if (path === '/api/agents') return jsonResponse({ agents: [{ type: 'codex', available: true }] })
+    if (path === '/api/workspaces/roots') return jsonResponse({ roots: [{ id: 'repo', name: 'repo', path: '/repo', default: true }] })
+    if (path === '/api/workspaces/browse?root_id=repo') return jsonResponse({ root_id: 'repo', root_path: '/repo', path: '', entries: [] })
     if (path === '/api/sessions' && init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as { title?: string }
       const createdSession = session('sess_created', body.title || 'Untitled session', '2026-06-12T16:03:00Z')

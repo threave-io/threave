@@ -18,7 +18,7 @@ type Props = {
   initialWorkspace?: string
   initialTask?: string
   agents?: Array<{ type: string; available: boolean; error?: string }> | null
-  onFirstPrompt?: (id: string, text: string, submissionID: string) => Promise<void>
+  onFirstPrompt?: (id: string, text: string, submissionID: string, retry?: boolean) => Promise<void>
   onResumeCreated?: (id: string) => Promise<Session>
   onCreate: (params: {
     agent_type: AgentType
@@ -183,7 +183,8 @@ function CreateSessionForm(props: Omit<Props, 'open'>) {
       if (onFirstPrompt && taskText) {
         const submissionID = progress?.stage === 'retry' ? progress.submissionID : newSubmissionID()
         setProgress({ stage: 'retry', id, submissionID })
-        await onFirstPrompt(id, taskText, submissionID)
+        if (progress?.stage === 'retry') await onFirstPrompt(id, taskText, submissionID, true)
+        else await onFirstPrompt(id, taskText, submissionID)
       }
       onOpenChange(false)
     } catch (cause) {

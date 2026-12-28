@@ -62,3 +62,10 @@ E04b merged 62bca52a and wired, browser passed. E06 ready at 28ca9960,
 wait for E05 join before merging E06. Active Threave Sol worktrees
 chat, archive and target with ignored sol-*.json handles. API hook and
 durable first prompt recovery wiring next. D02 records Work evidence.
+
+15:39 UTC · Guarded archive integrated 10ff591d and full Go suite passed.
+Chat integrated 9c83032d and lead 3cb2abca. Creation integrated 590c6e5a
+with lead receipt check. Wave 3 full verification in progress. E09 Sol
+running, E10b verified on worker only at c5d22b7a. Claim E07 Work and E08b
+Insights now on isolated branches for independent implementation, join only
+after wave 3 gate. Lead owns routes, menu, status and callback wiring.

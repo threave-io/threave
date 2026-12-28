@@ -3,10 +3,12 @@ import { readPendingSubmissions, removePendingSubmission, savePendingSubmission 
 
 // The session has already been created. Never consult current selection or
 // create another session while recovering an uncertain first message.
-export async function submitFirstPrompt(sessionID: string, content: string, id: string) {
+export async function submitFirstPrompt(sessionID: string, content: string, id: string, retry = false) {
   const pending = await readPendingSubmissions(sessionID)
-  if (pending.length) {
-    if (pending.length !== 1 || pending[0].id !== id || pending[0].content !== content) {
+  // Live events may already have removed the pending record after the
+  // original HTTP acknowledgment was lost. Always check on explicit retry.
+  if (pending.length || retry) {
+    if (pending.some(item => item.id !== id || item.content !== content)) {
       throw new Error('Check the pending message in the created session before sending another task.')
     }
     const receipt = await getMessageSubmissionStatus(sessionID, id)
@@ -19,7 +21,8 @@ export async function submitFirstPrompt(sessionID: string, content: string, id: 
         ? 'The first message was rejected. Close this dialog and edit the saved draft in the session.'
         : 'Delivery is uncertain. Check the existing session before retrying.')
     }
-  } else {
+  }
+  if (!pending.length) {
     await savePendingSubmission({ id, sessionID, content, attachments: [], skills: [], queue: false,
       createdAt: new Date().toISOString() })
   }

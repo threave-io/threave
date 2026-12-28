@@ -26,3 +26,11 @@ test.each(['not_received','unknown','accepted','rejected'])('explicit recovery a
   if (state==='not_received') expect(fetch.mock.calls[2][1].body).toBe(fetch.mock.calls[0][1].body)
   expect(await readPendingSubmissions('created')).toHaveLength(unresolved ? 1 : 0)
 })
+
+test('a stream acknowledgment can clear local storage before a first-prompt retry', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ state:'accepted' }))
+  vi.stubGlobal('fetch',fetch)
+  await submitFirstPrompt('created','Review','unique',true)
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(fetch.mock.calls[0][0]).toBe('/api/sessions/created/submissions/unique')
+})

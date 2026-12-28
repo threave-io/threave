@@ -25,8 +25,9 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | [E04a](tasks/E04a.md) | Real integrated slice | E02 E03 | verified | lead / ux/modernize | 9baf5609 · 895 tests + browser |
 | [E04b](tasks/E04b.md) | Shell and navigation | E04a | verified | Sol / ux/e04b-nav | 62bca52a · 203 checks and browser |
 | [E05](tasks/E05.md) | Conversation, activity and composer | E04a | integrated | Sol / ux/e05-chat | 9c83032d · 381 checks |
-| [E06](tasks/E06.md) | Intent-first session creation | E04a | review | Sol / ux/e06-create | 28ca9960 |
-| E07 | Session Work view | E04b E05 E03 | queued | – | – |
+| [E06](tasks/E06.md) | Intent-first session creation | E04a | integrated | Sol / ux/e06-create | 590c6e5a |
+| [E07](tasks/E07.md) | Session Work view | E04b E05 E03 | claimed | Sol / ux/e07-work | 3cb2abca |
+| [E08b](tasks/E08b.md) | Insights | E04b | claimed | Sol / ux/e08b-insights | f9a47932 |
 | E08 | Home and Insights | E04b E09 E07 | queued | – | – |
 | [E09](tasks/E09.md) | Inbox | E04b E03 | claimed | Sol / ux/e09-inbox | f9a47932 gate |
 | [E10a](tasks/E10a.md) | Scoped skills catalog | E02 and existing skills API | verified | Sol catalog polish / ux/e10a-catalog | 9d74fdc0 · 111 checks and browser |

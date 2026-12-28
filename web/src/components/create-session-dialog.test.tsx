@@ -544,7 +544,7 @@ test('retries an uncertain first prompt with the same content and ID on the crea
   expect(onCreate).toHaveBeenCalledTimes(1)
   expect(onFirstPrompt).toHaveBeenCalledTimes(2)
   expect(onFirstPrompt.mock.calls[0]).toEqual(['sess_1', 'Inspect navigation', expect.any(String)])
-  expect(onFirstPrompt.mock.calls[1]).toEqual(onFirstPrompt.mock.calls[0])
+  expect(onFirstPrompt.mock.calls[1]).toEqual([...onFirstPrompt.mock.calls[0], true])
 })
 
 test('loads the existing session after a partial create and waits for explicit first-prompt submission', async () => {
