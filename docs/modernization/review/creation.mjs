@@ -6,7 +6,7 @@ import { withAtlas } from './atlas-server.mjs'
 
 const out = '.tmp/modernization/creation/'
 await mkdir(out,{ recursive:true })
-async function exercise({baseURL,leadID,workspace},available) {
+async function exercise({baseURL,leadID,workspace},available,loseCreation=false) {
   const browser = await chromium.launch()
   const page = await browser.newPage({viewport:{width:1280,height:800},serviceWorkers:'block', reducedMotion:'reduce'})
   await page.route(url=>/^https?:/.test(url.protocol) && url.origin!==baseURL,r=>r.abort())
@@ -67,6 +67,29 @@ async function exercise({baseURL,leadID,workspace},available) {
       assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth && el.clientHeight<=innerHeight))
     }
     await page.setViewportSize({width:1280,height:800})
+    if (loseCreation) {
+      await page.route(baseURL+'/api/sessions',async route=>{
+        const response=await route.fetch()
+        assert.equal(response.status(),201)
+        await route.fulfill({status:503,json:{error:'Missing receipt'}})
+      },{times:1})
+      await task.press('Control+Enter')
+      await dialog.getByText(/Check Sessions before creating again/).waitFor()
+      assert.equal(await task.inputValue(),input+' Include keyboard access.')
+      await task.press('Control+Enter')
+      assert.equal(await dialog.locator('[type="submit"]').count(),0)
+      await page.screenshot({path:out+'uncertain.png'})
+      await dialog.getByRole('button',{name:'Close',exact:true}).last().click()
+      await dialog.waitFor({state:'detached'})
+      await page.getByText('Review mobile navigation',{exact:true}).first().waitFor()
+      const {sessions}=await (await fetch(baseURL+'/api/sessions')).json()
+      assert.equal(sessions.filter(s=>s.title==='Review mobile navigation').length,1)
+      assert.equal(creates.length,1)
+      assert.deepEqual(sends,[])
+      assert.deepEqual(errors,[])
+      console.log('Unconfirmed creation held for review, one session and zero prompts')
+      return
+    }
     // Simulate a dropped response after the server has accepted the request.
     await page.route('**/messages',async route=>{
       const response=await route.fetch()
@@ -78,6 +101,13 @@ async function exercise({baseURL,leadID,workspace},available) {
     const {session_id:id}=await (await created).json()
     await dialog.getByText('Receipt unavailable').waitFor()
     await page.screenshot({path:out+'recovery.png'})
+    await page.context().setOffline(true)
+    await dialog.getByText(/Offline/).first().waitFor()
+    assert.equal(await task.inputValue(),input+' Include keyboard access.')
+    assert.ok(await button('Retry first prompt').isDisabled())
+    await page.context().setOffline(false)
+    await dialog.getByText(/Offline/).first().waitFor({state:'detached'})
+    assert.equal(await task.inputValue(),input+' Include keyboard access.')
     await button('Retry first prompt').click()
     await dialog.waitFor({state:'detached'})
     assert.equal(creates.length,1)
@@ -102,3 +132,4 @@ async function exercise({baseURL,leadID,workspace},available) {
 await withAtlas(info=>exercise(info,true))
 await withAtlas(info=>exercise(info,true),{count:0})
 await withAtlas(info=>exercise(info,false),{count:0,available:false})
+await withAtlas(info=>exercise(info,true,true))

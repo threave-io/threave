@@ -386,8 +386,6 @@ function App() {
 
   useEffect(() => {
     if (!serverReachable) {
-      setCreateOpen(false)
-      setInitialTask('')
       setSpotlightOpen(false)
     }
   }, [serverReachable])
@@ -2615,6 +2613,8 @@ function App() {
       </Dialog>
       <CreateSessionDialog
         open={createOpen}
+        offline={!serverReachable}
+        onReviewCreated={() => { void loadSessions({ showLoading: false }) }}
         onOpenChange={handleCreateOpenChange}
         parentSession={createParentSession}
         initialWorkspace={newWorkspace}
