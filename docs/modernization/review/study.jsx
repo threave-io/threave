@@ -3,14 +3,14 @@ import React, {createContext, useContext, useEffect, useRef, useState} from 'rea
 import {createRoot} from 'react-dom/client'
 import {
   PanelLeft, PanelRight, Search, Inbox, Plus, X, Pin, Ellipsis, ChevronDown, ChevronRight,
-  ArrowLeft, ArrowUp, ArrowUpRight, CornerDownLeft, BookOpen, ChartColumn, Settings2,
-  Circle, CircleDashed, CircleCheck, CircleX, CircleAlert, BellOff, LoaderCircle, Check,
-  ShieldQuestion, MessageCircleQuestion, MessageSquare, GitPullRequest, GitBranch, GitMerge,
-  FileCode2, FolderClosed, Files, SquareTerminal, Activity, ListTree, Clock3, SquarePen, Server,
-  Archive, PanelsTopLeft, Layers3, ListChecks, SlidersHorizontal, WifiOff, Tag, CircleDot,
-  FileDiff, Command, Paperclip, Monitor, PanelBottom, ListFilter, Play, Box, ExternalLink,
+  ArrowLeft, ArrowUp, ArrowUpRight, BookOpen, ChartColumn, Settings2,
+  Circle, CircleDashed, CircleCheck, CircleX, BellOff, LoaderCircle, Check,
+  ShieldQuestion, MessageCircleQuestion, MessageSquare, GitPullRequest, GitBranch,
+  FileCode2, FolderClosed, Files, SquareTerminal, Activity, SquarePen, Server,
+  Layers3, ListChecks, SlidersHorizontal, WifiOff, CircleDot,
+  FileDiff, ListFilter,
 } from 'lucide-react'
-import {title, workspace, branch, prompt, summary, note, caveat, children, audit, child,
+import {title, workspace, branch, prompt, summary, note, caveat, children, audit,
         tools, failed, permission, question, choices, files} from './atlas.mjs'
 
 const Project=createContext(null)
@@ -61,7 +61,7 @@ function Navigation({compact=false}){
   </nav>
 }
 function Tree({drawer=false}){
-  const {active,go,open,direction,collapsed,setCollapsed,modifier,items}=useStudy()
+  const {active,go,open,direction,collapsed,setCollapsed,modifier,items,offline}=useStudy()
   const paper=direction==='paper'
   const midnight=direction==='midnight'
   return <aside className="tree" aria-label="Session navigator">
@@ -73,8 +73,8 @@ function Tree({drawer=false}){
     <div className="tree-title"><span>Sessions</span>
       {paper&&<span className="count">21</span>}
       <span className="spacer"/>
-      <Btn label="Find session" icon={Search} onClick={()=>open('search')}/>
-      <Btn label="New session" icon={SquarePen} onClick={()=>open('create')}/>
+      <Btn label="Filter sessions" icon={ListFilter} onClick={()=>open('search')}/>
+      {midnight&&<Btn label="New session" icon={SquarePen} onClick={()=>open('create')}/>}
     </div>
     <div className="session-scroll">
       <div className={'parent'+(!active?' selected':'')}>
@@ -89,12 +89,13 @@ function Tree({drawer=false}){
           label={c.title+' · '+states[c.state][1]} aria-current={active?.id===c.id?'page':undefined}>
           <Status value={c.state}/>
           {midnight&&<code>{c.key}</code>}
-          <span className="name">{c.label}{paper&&<small>{c.key} · {states[c.state][1]}</small>}</span>
+          <span className="name">{c.label}{paper&&<small>{c.key} · {states[c.state][1]}</small>}
+            {direction==='forest'&&['approval','question','failed'].includes(c.state)&&<small className={'exception '+c.state}>{states[c.state][1]}</small>}</span>
           {modifier&&c.index<4?<kbd>⌘{c.index+2}</kbd>:!paper&&!midnight&&<code>{c.key}</code>}
         </Btn>)}</div>}
     </div>
     {!midnight&&<div className="server">
-      <Btn label="Local server" onClick={()=>open('workspace')}><span className="online"/>Local server</Btn>
+      <Btn label="Local server" onClick={()=>open('workspace')}>{offline?<><WifiOff/>Offline</>:<><span className="online"/>Local server</>}</Btn>
       <Btn label="Preferences" icon={SlidersHorizontal} onClick={()=>open('preferences')}/>
     </div>}
   </aside>
@@ -106,7 +107,7 @@ function Masthead(){
     <div className="branding"><Mark word/><Btn label={hidden?'Show sessions':'Collapse sessions'} icon={PanelLeft} onClick={()=>open('collapse')}/></div>
     {direction==='paper'?<><Navigation/><NewSession/></>:<>
       <Btn className="project" label="Workspace" icon={FolderClosed} onClick={()=>open('workspace')}>atlas-web<ChevronDown/></Btn>
-      <Btn label="Search" className="find" icon={Search} onClick={()=>open('search')}>Search sessions and files<kbd>⌘ K</kbd></Btn>
+      <Btn label="Search" className="find" icon={Search} onClick={()=>open('search')}>Search sessions<kbd>⌘ K</kbd></Btn>
       <div className="mast-tools">
         <Btn label="Inbox" icon={Inbox} onClick={()=>open('inbox')}>Inbox <b className="badge">{waiting.length}</b></Btn>
         <Btn label="Skills" icon={BookOpen} onClick={()=>open('skills')}/>
@@ -140,7 +141,7 @@ function Header(){
       {!forest&&!paper&&<Btn icon={SquareTerminal} onClick={()=>open('console')}>Terminal</Btn>}
     </div>
     <div className="header-actions">
-      <Btn className="attention" icon={Inbox} label="See requests" onClick={()=>open('inbox')}>{waiting.length} waiting</Btn>
+      {hidden&&forest&&<Btn icon={Inbox} label="See requests" onClick={()=>open('inbox')}>{waiting.length} waiting</Btn>}
       {forest&&<Btn label="Terminal" icon={SquareTerminal} onClick={()=>open('console')}/>}
       <Btn label="Session tools" icon={Ellipsis} onClick={()=>open('menu')}/>
       <Btn label={inspector?'Close inspector':'Open inspector'} icon={PanelRight} aria-pressed={inspector} onClick={toggleInspector}/>
@@ -148,13 +149,13 @@ function Header(){
     <div className="mobile-context">
       <WorkspaceLink/><span className="spacer"/>
       {!active&&<Btn onClick={()=>setTab(tab==='chat'?'work':'chat')} icon={tab==='chat'?Layers3:MessageSquare}>{tab==='chat'?'Work · 20':'Chat'}</Btn>}
-      <Btn onClick={()=>open('workspace')} label="Context"><Meter/></Btn>
+      {!active&&<Btn onClick={()=>open('workspace')} label="Context"><Meter/></Btn>}
     </div>
   </header>
 }
 
-function ToolList({expanded=false}){
-  return <div className="tool-list">{tools.map((t,i)=><details key={t.command} open={expanded&&i===3}>
+function ToolList({expanded}){
+  return <div className="tool-list">{tools.map((t,i)=><details key={t.command} open={i===expanded}>
     <summary><ChevronRight/><code>{t.command}</code><Check/></summary>
     <div className="raw">
       <pre>{t.output}</pre>
@@ -172,14 +173,14 @@ function Audit(){
   const {go,open}=useStudy()
   return <div className="report">
     <table aria-label="Lead recommendations">
-      <thead><tr><th>Session</th><th>Status</th><th>Evidence</th><th>Advice</th></tr></thead>
+      <thead><tr><th>Session</th><th>Status</th><th>Evidence</th><th>Recommendation</th></tr></thead>
       <tbody>{audit.map(({id,key,label,stage,source,advice},i)=>{
         const Icon=[CircleCheck,CircleDashed,GitPullRequest,CircleX][i]
         return <tr key={id}>
           <td><Btn label={'Open '+key} onClick={()=>go(id)}><code>{key}</code><span>{label}</span></Btn></td>
           <td><span className={'stage stage-'+i}><Icon/>{stage}</span></td>
-          <td><Btn label={'Inspect evidence for '+key} onClick={()=>open('activity')}>{source}</Btn></td>
-          <td><span className={i===0?'recommend':''}>{advice}</span></td>
+          <td><Btn label={'Inspect evidence for '+key} onClick={()=>open('activity',[1,2,2,3][i])}>{source}</Btn></td>
+          <td><span className={i===0?'recommend':''}>{i===0?'Candidate':advice}</span></td>
         </tr>
       })}</tbody>
     </table>
@@ -198,19 +199,19 @@ function Lead(){
       <time>10:42</time><span className="elapsed">· 59s</span>
       {midnight&&<Btn className="calls" onClick={()=>open('activity')} icon={SquareTerminal}>4 commands<ChevronRight/></Btn>}
     </div>
-    {!paper&&!midnight&&<ActivityLine/>}
-    <p className="summary"><strong>{summary.split('. ')[0]}.</strong>{' '+summary.slice(summary.indexOf('. ')+2)}</p>
+    {!midnight&&<ActivityLine/>}
+    <p className="summary"><strong>{summary.split('. ')[0]}.</strong>{' '+summary.slice(summary.indexOf('. ')+2)} <span>{caveat}</span></p>
     <Audit/>
-    <p className="conclusion">{note} <strong>{caveat}</strong></p>
-    {paper&&<ActivityLine/>}
+    <p className="conclusion">{note}</p>
+
   </article>
 }
 function WorkList({items}){
   const {go}=useStudy()
   return <div className="list">{items.map(c=>
-    <Btn key={c.id} label={c.title} onClick={()=>go(c.id)}>
+    <Btn key={c.id} label={c.title+' · '+states[c.state][1]} onClick={()=>go(c.id)}>
       <Status value={c.state}/><span><strong>{c.key} · {c.label}</strong>
-        <small>{c.detail}</small></span>
+        <small>{c.detail}</small>{['question','approval'].includes(c.state)&&<small className="request-label">{states[c.state][1]}</small>}</span>
       <span className="list-state">{states[c.state][1]}</span><ChevronRight/>
     </Btn>)}</div>
 }
@@ -230,7 +231,7 @@ function Child(){
   const {active:c,go,resolve,offline,decisions}=useStudy()
   const [selection,select]=useState('')
   return <article className="child">
-    <Btn className="return" icon={ArrowLeft} label="Return to Atlas release audit" onClick={()=>go(0)}>{title}</Btn>
+    <div className="return"><WorkspaceLink/><ChevronRight/><Btn label="Return to Atlas release audit" onClick={()=>go(0)}>{title}</Btn></div>
     <h2>{c.key} · {c.label}</h2>
     <p>{c.detail}</p>
     <div className="author"><Mark/><strong>{names[c.agent]}</strong><Status value={c.state} withText/></div>
@@ -277,7 +278,7 @@ function Composer(){
       <div className="composer-actions">
         <Btn icon={Plus} label="Add context" onClick={()=>open('attach')}/>
         <Btn label="Skills" icon={BookOpen} onClick={()=>open('skills')}><span>Skills</span></Btn>
-        <Btn label="Agent options" className="agent" onClick={()=>open('mode')}>{names[active?.agent||'codex']}<ChevronDown/></Btn>
+        <Btn label="Agent options" className="agent" onClick={()=>open('settings')}>{names[active?.agent||'codex']}<ChevronDown/></Btn>
         <span className="spacer"/>
         <Btn className="mode" icon={ListChecks} onClick={()=>open('mode')}>{mode}<ChevronDown/></Btn>
         <Btn className="send" label={label} disabled={blocked} onClick={send}>
@@ -289,7 +290,7 @@ function Composer(){
       <Btn icon={GitBranch} label="Git branch and changes" onClick={()=>open('workspace')}>
         <code>{branch}</code><FileDiff/>4 files
       </Btn>
-      <Btn label="Context usage" onClick={()=>open('workspace')}><Meter/> context</Btn>
+      {!active&&<Btn label="Context usage" onClick={()=>open('workspace')}><Meter/> context</Btn>}
     </div>}
   </div>
 }
@@ -331,7 +332,7 @@ function Inspector(){
           <div className="log">
             <div><CircleCheck/>Report ready<time>10:42</time></div>
             {[...tools].reverse().map((t,i)=>
-              <Btn key={i} onClick={()=>open('activity')} label={t.command}>
+              <Btn key={i} onClick={()=>open('activity',tools.length-1-i)} label={t.command}>
                 <SquareTerminal/><span>{['Read CI failure','Listed open PRs','Read release log','Checked tag'][i]}</span>
                 <time>{t.time.slice(0,5)}</time>
               </Btn>)}
@@ -350,7 +351,7 @@ function Inspector(){
   </aside>
 }
 function Drawer({panel,close}){
-  const {items,waiting,open,go,changeDraft,mode,setMode,active,direction,offline}=useStudy()
+  const {items,waiting,open,go,changeDraft,mode,setMode,active,direction,offline,evidence}=useStudy()
   const dialog=useRef()
   const [query,search]=useState('')
   const [preview,setPreview]=useState(false)
@@ -378,8 +379,8 @@ function Drawer({panel,close}){
         </>:panel==='activity'?<>
           <h3>{title}</h3>
           <p>10:41–10:42 UTC · Four commands · 59 seconds</p>
-          <ToolList expanded/>
-          <p>CI job 931 failed. Reading its log succeeded.</p>
+          <ToolList expanded={evidence}/>
+          {evidence===3&&<p>CI job 931 failed. Reading its log succeeded.</p>}
           <details className="diagnostics"><summary>Token diagnostics</summary>
             <pre>{'thread/tokenUsage/updated\n98,000 / 258,400 tokens'}</pre>
           </details>
@@ -391,14 +392,14 @@ function Drawer({panel,close}){
           <WorkList items={matches}/>
           {!matches.length&&!title.toLowerCase().includes(query.toLowerCase())&&<p>No matching sessions.</p>}
         </>:panel==='menu'?<div className="links">
-          {link('inbox',Inbox)}{link('workspace',FolderClosed)}{link('activity',Activity)}
+          {link('session',PanelLeft)}{link('inbox',Inbox)}{link('create',SquarePen)}{link('workspace',FolderClosed)}{!active&&link('activity',Activity)}
           {link('files',Files)}{link('console',SquareTerminal)}{link('settings',Settings2)}
           {link('search',Search)}{link('skills',BookOpen)}{link('insights',ChartColumn)}
         </div>:panel==='workspace'||panel==='files'?<>
-          <h3>Local server</h3><pre>{workspace}</pre>
+          <h3>{offline?'Saved workspace · Offline':'Local server'}</h3><pre>{workspace}</pre>
           <Changes/>
           {!active&&<><h3>Context</h3><p>98,000 of 258,400 tokens used · 38%</p></>}
-          <div className="links">{link('activity',Activity)}{link('console',SquareTerminal)}</div>
+          <div className="links">{!active&&link('activity',Activity)}{link('console',SquareTerminal)}</div>
         </>:panel==='mode'?<>
           <h3>{names[active?.agent||'codex']}</h3>
           <p>Choose a mode for the example composer.</p>
@@ -418,7 +419,7 @@ function Drawer({panel,close}){
           <p>Use the review controls to switch appearance. Preferences are temporary.</p>
           <h3>Shortcuts</h3><p>⌘ / Ctrl + K to search · 1–5 for sessions with the same modifier · Escape to close.</p></>
           :<><h3>{active?.title||title}</h3><p>{names[active?.agent||'codex']} · Local server</p>
-          <div className="links">{link('workspace',FolderClosed)}{link('preferences',Settings2)}</div></>}
+          <div className="links">{link('workspace',FolderClosed)}{link('mode',ListChecks)}{link('preferences',Settings2)}</div></>}
       </div>}
     </div>
   </dialog>
@@ -438,6 +439,13 @@ function Study(){
   const {direction,state,appearance}=window.EXAMPLE
   const dark=appearance==='dark'||(appearance==='default'&&direction!=='paper')
   const offline=state==='offline'
+  const [evidence,setEvidence]=useState(3)
+  const [wide,setWide]=useState(window.innerWidth>=1160)
+  useEffect(()=>{
+    const resize=()=>setWide(window.innerWidth>=1160)
+    window.addEventListener('resize',resize)
+    return ()=>window.removeEventListener('resize',resize)
+  },[])
   const [panel,setPanel]=useState(({activity:'activity',inbox:'inbox',tree:'session',workspace:'workspace'})[state])
   const [selected,setSelected]=useState(({approval:291,question:287,failed:289,running:286})[state]||0)
   const [tab,setTab]=useState(state==='work'?'work':'chat')
@@ -460,7 +468,8 @@ function Study(){
     if(!offline)setRead(prev=>[...new Set([...prev,id])])
     requestAnimationFrame(()=>document.querySelector('h1')?.focus({preventScroll:true}))
   }
-  const open=key=>{
+  const open=(key,index=3)=>{
+    if(key==='activity')setEvidence(index)
     if(key==='collapse'){setHidden(!hidden);return}
     if(!panel)lastOpener.current=document.activeElement
     setPanel(key)
@@ -479,7 +488,7 @@ function Study(){
   const resolve=value=>setDecisions(prev=>({...prev,[selected]:value}))
   useEffect(()=>{
     const keydown=e=>{
-      if(panel||e.isComposing||e.repeat)return
+      if(panel||e.isComposing||e.repeat||e.shiftKey||e.altKey||state==='empty'||state==='no-provider')return
       if(e.key==='Escape'&&inspector)setInspector(false)
       if(!(e.ctrlKey||e.metaKey))return
       setModifier(true)
@@ -496,7 +505,7 @@ function Study(){
       window.removeEventListener('blur',reset)
     }
   })
-  const value={active,go,open,direction,hidden,inspector,toggleInspector,collapsed,setCollapsed,modifier,
+  const value={active,go,open,direction,hidden,evidence,inspector:inspector&&wide,toggleInspector,collapsed,setCollapsed,modifier,
     tab,setTab,items,waiting,decisions,resolve,drafts,changeDraft,messages,post,offline,mode,setMode}
   return <Project.Provider value={value}>
     <div className={['study',direction,dark?'dark':'light',inspector?'with-inspector':'',hidden?'hidden-tree':''].join(' ')}>
@@ -506,7 +515,7 @@ function Study(){
           {!hidden&&<Tree/>}
           <main>
             <Header/>
-            <div className="body"><Chat/>{inspector&&<Inspector/>}</div>
+            <div className="body"><Chat/>{inspector&&wide&&<Inspector/>}</div>
           </main>
         </div>
         {direction==='midnight'&&<footer>

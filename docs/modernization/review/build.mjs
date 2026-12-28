@@ -20,3 +20,11 @@ const shell='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="vi
 const config='<script>const [direction="forest",state="busy",appearance="default"]=location.hash.slice(1).split("/");window.EXAMPLE={direction:direction||"forest",state,appearance};</script>'
 const script='<script>'+js.text.replace(/<\/script/gi,'<\\/script')+'</script></html>'
 await writeFile(dest+'study.html',shell+config+script)
+
+const embed=value=>JSON.stringify(value).replaceAll('<','\\u003c')
+const review=(await readFile(dir+'review.html','utf8'))
+  .replace('DM_SOURCE',await asset('fonts/dm-sans.woff2','font/woff2'))
+  .replaceAll('MARK_SOURCE',await asset('mark.svg','image/svg+xml'))
+  .replace('STUDY_SHELL',()=>embed(shell))
+  .replace('STUDY_SCRIPT',()=>embed(script))
+await writeFile(dest+'review.html',review)

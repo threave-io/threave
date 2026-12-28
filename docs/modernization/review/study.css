@@ -194,14 +194,27 @@ textarea::placeholder,input::placeholder{color:var(--muted)}
 .paper .tabs button{background:none;border-radius:0;height:39px;padding:0 2px;color:var(--muted);border-bottom:2px solid transparent}
 .paper .tabs .current{color:var(--accent);border-color:var(--accent)}
 .paper .tabs svg{display:none}
-.paper .read{padding-top:23px}
+.paper .read{padding:19px 0 12px}
+@media (min-width:931px) and (max-height:780px){
+  .paper .mast{height:53px}
+  .paper header{padding-top:14px;gap:5px}
+  .paper .read{padding-top:12px}
+}
 .paper .request{margin:0;border-radius:0;border-left:3px solid var(--gold);padding:0 0 0 15px;background:none}
 .paper .request p{font-size:15px}
 .paper .byline{display:flex;font-size:13px;margin-bottom:2px}
-.paper .author{margin:24px 0 10px}
+.paper .author{margin:21px 0 9px}
 .paper .author .mark img{width:23px;height:23px}
 .paper .role{background:none;color:var(--muted);font-size:12px;padding:0}
 .paper .summary{margin:0 0 14px;font-size:16px;line-height:1.5}
+.summary span{font-weight:600}
+.forest .summary strong{font-size:19px;display:block;letter-spacing:-.025em;margin-bottom:3px}
+.forest .tree>.new{border:1px solid var(--edge);color:var(--ink);background:var(--hover);font-weight:540;font-size:14px}
+.forest .tree>.new svg{color:var(--accent)}
+.forest .tree>.new:hover{background:var(--selected);color:var(--ink)}
+.forest .branch:has(.exception){height:49px}
+.exception{display:block;margin-top:2px;font-size:11.5px;color:var(--gold)}
+.exception.failed{color:var(--bad)}
 .paper .summary strong{font-size:21px;font-weight:630;letter-spacing:-.035em;display:block;margin-bottom:2px}
 .paper .report{border-radius:0;border:0;border-block:1px solid var(--edge)}
 .paper th,.paper td{height:39px;padding:4px 10px 4px 0}
@@ -209,7 +222,7 @@ textarea::placeholder,input::placeholder{color:var(--muted)}
 .paper .stage{gap:6px}
 .paper td:last-child,.paper th:last-child{text-align:right;width:82px;padding-right:0}
 .paper .conclusion{margin-top:13px;font-size:15px}
-.paper .activity-line{margin-top:12px;padding:3px 0}
+.paper .activity-line{margin-bottom:9px;padding:0}
 .paper .composer{border-radius:12px;box-shadow:0 3px 12px -7px var(--shadow);padding:11px 13px}
 .paper .composer textarea{min-height:30px}
 .paper .composer-actions{margin-top:3px}
@@ -374,14 +387,17 @@ details[open] summary svg:first-child{transform:rotate(90deg)}
   .study th,.study td{padding-inline:9px}
   .study td:last-child{width:80px}
   .study td button,.study td:nth-child(3) button{font-size:13px}
-  .study .location .crumb,.midnight .tabs button:last-child{display:none}
+  .midnight .tabs button:last-child{display:none}
 }
 @container (max-width:690px){
   .read,.compose-area{--gap:18px}
   .study th,.study td{padding-inline:8px}
   .study td:first-child button{display:grid;gap:0;height:auto;padding:2px 0}
   .study td:first-child button code{font-size:11px}
-  .study td:last-child{width:72px}
+  .study td:last-child{width:100px}
+  .study th:last-child{font-size:11px}
+  .study td:nth-child(3) button{font-size:12px}
+  .study .stage{font-size:12px}
 }
 @media(max-width:930px){
   .shell>.tree,.study .mast,.study footer,.study .header-actions,.study .tabs,.desktop,.location .crumb,.return span,.midnight .location .crumb{display:none}
@@ -389,6 +405,7 @@ details[open] summary svg:first-child{transform:rotate(90deg)}
   .study .location{gap:4px;align-items:center;flex-direction:row;height:53px}
   .study .location h1{font-size:17px;letter-spacing:-.03em;margin-right:auto;max-width:none}
   .study .mobile,.mobile-context{display:flex}
+  .study .location:has(.return) .mobile:first-child{display:none}
   .study .location .mobile,.study .location .return{min-width:37px;height:39px;color:var(--secondary);position:relative;padding:0 5px;gap:0}
   .mobile svg{width:19px;height:19px}
   .location .inbox b{font-size:10px;position:absolute;right:0;top:0;color:var(--side);background:var(--gold);padding:1px 4px;line-height:1.25;border-radius:7px}
@@ -400,6 +417,12 @@ details[open] summary svg:first-child{transform:rotate(90deg)}
   .study .compose-area{padding-bottom:max(12px,env(safe-area-inset-bottom))}
   .under{display:none}
   .session .branch{min-height:43px;font-size:14px}
+  .session .branches:before{bottom:22px}
+  .session .sheet-title button,.sheet-title button{width:42px;height:42px}
+  .sheet-title{padding:7px 12px 7px 19px}
+  .study .child .return{display:none}
+  .study .child h2{margin-top:4px}
+  .study .response .actions button{height:42px}
   .session .parent{height:43px}
 }
 @container (max-width:560px){
@@ -407,7 +430,7 @@ details[open] summary svg:first-child{transform:rotate(90deg)}
   .study .request{font-size:14px}
   .study .author{margin:19px 0 10px;font-size:14px;gap:7px}
   .study .summary{margin:10px 0 14px;font-size:15px}
-  .paper .summary strong{font-size:17px}
+  .paper .summary strong,.forest .summary strong{font-size:16.5px}
   .study .conclusion{font-size:14px;margin:13px 0 0}
   .study .activity-line{font-size:12px;gap:6px}
   .activity-count,.elapsed{display:none}
@@ -418,7 +441,9 @@ details[open] summary svg:first-child{transform:rotate(90deg)}
   .study .report td{display:block;border:none;height:auto;padding:0;width:auto}
   .study .report td:first-child button{display:flex;align-items:center;gap:6px;padding:0;white-space:normal;font-weight:560}
   .study .report td:first-child button code{white-space:nowrap}
-  .study .report td:nth-child(3) button{font-size:12px;padding:0}
+  .study .report td:nth-child(3) button{font-size:12px;padding:0;min-height:24px}
+  .study .report td:first-child button{min-height:24px}
+  .report tbody tr{padding-block:4px;gap:1px 4px}
   .study .report td:nth-child(even){justify-self:end;font-size:12px}
   .stage{gap:4px;font-size:12px}
   .stage svg{height:13px;width:13px}
@@ -439,7 +464,13 @@ details[open] summary svg:first-child{transform:rotate(90deg)}
   .study header{padding:0 6px}
   .study .location h1{font-size:15px}
   .study .location{gap:2px}
-  .study .report tbody tr{padding-inline:7px}
+  .study .report tbody tr{padding:2px 7px}
+  .study .author{margin-top:14px}
+  .study .read{padding-top:14px}
+  .study .summary{font-size:14px;line-height:1.4}
+  .study .read{padding-bottom:6px}
+  .study .conclusion{margin-top:10px}
+  .study .summary strong{font-size:15px}
   .study .report td button,.study .stage{font-size:12px}
   .study .report td:first-child button code{font-size:10px}
   .study .request{padding:10px 12px}
@@ -449,3 +480,11 @@ details[open] summary svg:first-child{transform:rotate(90deg)}
   .study .composer-actions .send{width:35px}
   .paper .request{padding:0 0 0 12px}
 }
+.child div.return{display:flex;align-items:center;gap:8px}
+.child div.return button{color:var(--muted)}
+.child .return svg{height:14px}
+.sheet-body .list .request-label{color:var(--gold)}
+.list .request-label{display:none}
+.sheet-body .list .request-label{display:block}
+.under button:first-child{min-width:0;flex-shrink:1}
+@media(max-width:930px){.study .child div.return{display:none}}
