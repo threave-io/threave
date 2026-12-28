@@ -159,6 +159,15 @@ func (s *Store) CreateSession(ctx context.Context, params CreateSessionParams) (
 	return session, nil
 }
 
+// Seek the end of each event type's range separately. A combined IN lookup
+// ordered by sequence can walk older rows or sort across both ranges.
+const sessionLastOutcomeSeqSQL = `MAX(
+	COALESCE((SELECT seq FROM events INDEXED BY idx_events_type_session_seq
+		WHERE type = 'agent.run.completed' AND session_id = sessions.id ORDER BY seq DESC LIMIT 1), 0),
+	COALESCE((SELECT seq FROM events INDEXED BY idx_events_type_session_seq
+		WHERE type = 'agent.run.failed' AND session_id = sessions.id ORDER BY seq DESC LIMIT 1), 0)
+)`
+
 func (s *Store) GetSession(ctx context.Context, id string) (Session, error) {
 	row := s.db.QueryRowContext(
 		ctx,
@@ -170,13 +179,14 @@ func (s *Store) GetSession(ctx context.Context, id string) (Session, error) {
                 sessions.read_seq, COALESCE((SELECT seq FROM notification_attention WHERE notification_attention.session_id = sessions.id), 0) AS notification_attention_seq,
 		        created_at, updated_at, last_activity_at, completed_at, archived_at, pinned_at,
 		        parent_session_id, spawned_by_run_id, lineage_depth,
-		        (SELECT COUNT(*) FROM sessions children WHERE children.parent_session_id = sessions.id AND children.archived_at IS NULL) AS child_count
+		        (SELECT COUNT(*) FROM sessions children WHERE children.parent_session_id = sessions.id AND children.archived_at IS NULL) AS child_count,
+		        `+sessionLastOutcomeSeqSQL+`
 		 FROM sessions
 		 WHERE id = ?`,
 		id,
 	)
 
-	session, err := scanSession(row)
+	session, err := scanSessionWithOutcome(row)
 	if err != nil {
 		return Session{}, err
 	}
@@ -198,7 +208,8 @@ func (s *Store) ListSessions(ctx context.Context, params ListSessionsParams) ([]
                 sessions.read_seq, COALESCE((SELECT seq FROM notification_attention WHERE notification_attention.session_id = sessions.id), 0) AS notification_attention_seq,
 		        created_at, updated_at, last_activity_at, completed_at, archived_at, pinned_at,
 		        parent_session_id, spawned_by_run_id, lineage_depth,
-		        (SELECT COUNT(*) FROM sessions children WHERE children.parent_session_id = sessions.id AND children.archived_at IS NULL) AS child_count
+		        (SELECT COUNT(*) FROM sessions children WHERE children.parent_session_id = sessions.id AND children.archived_at IS NULL) AS child_count,
+		        ` + sessionLastOutcomeSeqSQL + `
 		 FROM sessions`
 	args := []any{}
 	filters := make([]string, 0, 2)
@@ -225,7 +236,7 @@ func (s *Store) ListSessions(ctx context.Context, params ListSessionsParams) ([]
 
 	sessions := make([]Session, 0)
 	for rows.Next() {
-		session, err := scanSession(rows)
+		session, err := scanSessionWithOutcome(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -1918,6 +1929,14 @@ type rowScanner interface {
 }
 
 func scanSession(row rowScanner) (Session, error) {
+	return scanSessionSummary(row, false)
+}
+
+func scanSessionWithOutcome(row rowScanner) (Session, error) {
+	return scanSessionSummary(row, true)
+}
+
+func scanSessionSummary(row rowScanner, includesOutcome bool) (Session, error) {
 	var session Session
 	var status string
 	var providerSessionID sql.NullString
@@ -1941,7 +1960,7 @@ func scanSession(row rowScanner) (Session, error) {
 	var lineageDepth int
 	var childCount int
 
-	if err := row.Scan(
+	columns := []any{
 		&session.ID,
 		&session.Title,
 		&session.AgentType,
@@ -1966,7 +1985,11 @@ func scanSession(row rowScanner) (Session, error) {
 		&spawnedByRunID,
 		&lineageDepth,
 		&childCount,
-	); err != nil {
+	}
+	if includesOutcome {
+		columns = append(columns, &session.LastOutcomeSeq)
+	}
+	if err := row.Scan(columns...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Session{}, ErrNotFound
 		}

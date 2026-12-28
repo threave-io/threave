@@ -125,6 +125,7 @@ export type Session = {
   event_count: number
   last_activity_at?: string | null
   last_event_seq?: number
+  last_outcome_seq?: number
   tool_count: number
   token_count?: number
   read_seq?: number

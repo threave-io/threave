@@ -1,6 +1,6 @@
 import type { AgentEvent, Session, SessionStatus } from '@/lib/api'
 import { groupEvents, isErrorEvent, isGoalEvent, isRecord, isTerminalEvent, isTransientEvent, type EventGroup } from '@/lib/events'
-import { latestSessionSeq, sessionAttention, type SessionAttention } from '@/lib/session-attention'
+import { hasUnreadSessionOutcome, latestSessionSeq, sessionAttention, type SessionAttention } from '@/lib/session-attention'
 
 export type SessionProjection = {
   sessionID: string
@@ -16,18 +16,16 @@ export type SessionProjection = {
 // Lists need only the summary and the app's effective read positions. A partial
 // transcript can neither clear a pending request nor establish a work outcome.
 export function sessionProjection(session: Session, lastSeenSeqBySession: Record<string, number>): SessionProjection {
-  const seq = latestSessionSeq(session)
-  const read = Math.max(session.read_seq ?? 0, lastSeenSeqBySession[session.id] ?? 0)
   return {
     sessionID: session.id,
     execution: session.status,
-    lastSeq: seq,
+    lastSeq: latestSessionSeq(session),
     lastActivityAt: session.last_activity_at ?? null,
     pendingPermissionCount: session.pending_permission_count ?? null,
     pendingInput: session.pending_input ?? null,
-    unread: session.status !== 'running' && seq > Math.max(read, session.mute_seq ?? 0),
+    unread: hasUnreadSessionOutcome(session, lastSeenSeqBySession),
     // A failed run can be unread without generating a new kind of alert.
-    attention: session.archived_at ? null : sessionAttention(session, { [session.id]: read }),
+    attention: session.archived_at ? null : sessionAttention(session, lastSeenSeqBySession),
   }
 }
 
