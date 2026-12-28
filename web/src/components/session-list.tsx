@@ -6,7 +6,8 @@ import { agentLabels, type Session } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { StatusBadge } from '@/components/status-badge'
-import { sessionAttention } from '@/lib/session-attention'
+import { sessionProjection } from '@/lib/session-projection'
+import { splitSessionTitle } from '@/lib/session-title'
 import { cn } from '@/lib/utils'
 import './session-list.css'
 
@@ -178,8 +179,8 @@ export function SessionList({
         ) : sessions.length === 0 ? (
           <div className="p-4 text-sm text-muted-foreground">No sessions yet.</div>
         ) : (
-          <div className="session-list-rows px-2.5 pb-2.5">
-            {treeRows.map(({ session, depth, hasChildren, branches, summary }) => (
+          <div className="session-list-rows px-2 pb-2">
+            {treeRows.map(({ session, depth, hasChildren, childCount, branches, summary }) => (
               <SessionRow
                 key={session.id}
                 session={session}
@@ -188,7 +189,7 @@ export function SessionList({
                 summary={summary}
                 selected={selectedSessionID === session.id}
                 hasError={errorSessionIDs.has(session.id)}
-                attention={sessionAttention(session, lastSeenSeqBySession)}
+                attention={sessionProjection(session, lastSeenSeqBySession).attention}
                 mutePending={mutingSessionIDs.has(session.id)}
                 onMuteChange={onMuteChange ? () => onMuteChange(session.id, !session.muted) : undefined}
                 pinPending={pinningSessionIDs.has(session.id)}
@@ -201,6 +202,7 @@ export function SessionList({
                 onArchive={onArchive ? () => onArchive(session.id) : undefined}
                 depth={depth}
                 hasChildren={hasChildren}
+                childCount={childCount}
                 expanded={!collapsedSessionIDs.has(session.id)}
                 onToggle={() => toggleSessionGroup(session.id)}
               />
@@ -232,6 +234,7 @@ function SessionRow({
   branches,
   summary,
   hasChildren,
+  childCount,
   expanded,
   onToggle,
 }: {
@@ -239,7 +242,7 @@ function SessionRow({
   shortcut?: string
   selected: boolean
   hasError: boolean
-  attention: ReturnType<typeof sessionAttention>
+  attention: ReturnType<typeof sessionProjection>['attention']
   mutePending: boolean
   onMuteChange?: () => void
   pinPending: boolean
@@ -254,10 +257,15 @@ function SessionRow({
   branches: boolean[]
   summary?: ReturnType<typeof summarizeHiddenSessions>
   hasChildren: boolean
+  childCount: number
   expanded: boolean
   onToggle: () => void
 }) {
   const title = session.title || 'Untitled session'
+  const { ticket, label } = splitSessionTitle(title)
+  const exception = attention === 'pending-permission' ? 'Needs approval'
+    : attention === 'pending-input' ? 'Needs input'
+      : session.status === 'failed' ? 'Run failed' : hasError ? 'Session error' : ''
   const pinned = Boolean(session.pinned_at)
   const archived = Boolean(session.archived_at)
 
@@ -269,6 +277,7 @@ function SessionRow({
       data-pinned={pinned ? 'true' : undefined}
       className="session-row"
       data-archived={archived || undefined}
+      data-exception={exception ? (exception.startsWith('Needs') ? 'waiting' : 'error') : undefined}
       style={{ '--depth': depth } as CSSProperties}
     >
       {branches.map((continues, level) => {
@@ -303,6 +312,8 @@ function SessionRow({
         onClick={onSelect}
         aria-current={selected ? 'true' : undefined}
         aria-label={archived ? `${title} archived` : title}
+        aria-description={[exception, agentLabels[session.agent_type], session.muted && 'Muted', childCount && (childCount + ' children')].filter(Boolean).join(' · ')}
+        aria-keyshortcuts={shortcut ? 'Meta+' + shortcut + ' Control+' + shortcut : undefined}
         className="session-select"
         title={`${title} · ${agentLabels[session.agent_type]}`}
       >
@@ -311,7 +322,12 @@ function SessionRow({
           {summary && <span aria-hidden="true" className="session-child-status" data-state={summary.state} />}
         </span>
         <span className="session-identity">
-          <span className="truncate">{title}</span>
+          {ticket && <span className="session-ticket">{ticket}</span>}
+          <span className="session-name">
+            <span className="truncate">{label}</span>
+            {exception && <span className="session-exception">{exception}</span>}
+          </span>
+          {childCount > 0 && <span className="session-child-count">{childCount}</span>}
           {session.muted && (
             <span title="Session muted" aria-label="Session muted" role="img" className="shrink-0">
               <BellOff className="size-3.5 text-muted-foreground" aria-hidden="true" />
@@ -413,6 +429,7 @@ type SessionTreeRow = {
   branches: boolean[]
   summary?: ReturnType<typeof summarizeHiddenSessions>
   hasChildren: boolean
+  childCount: number
 }
 
 function buildSessionTreeRows(
@@ -442,7 +459,7 @@ function buildSessionTreeRows(
     const summary = collapsed.has(session.id) && descendants.length
       ? summarizeHiddenSessions(descendants, children, errors, lastSeen)
       : undefined
-    rows.push({ session, branches, depth: branches.length, hasChildren: descendants.length > 0, summary })
+    rows.push({ session, branches, depth: branches.length, hasChildren: descendants.length > 0, childCount: descendants.length, summary })
     if (!collapsed.has(session.id)) {
       descendants.forEach((child, index) => visit(child, [...branches, index < descendants.length - 1]))
     }
@@ -464,7 +481,7 @@ function summarizeHiddenSessions(
     pending.push(...(children.get(child.id) ?? []))
     if (child.muted || child.archived_at) continue
 
-    const attention = sessionAttention(child, lastSeen)
+    const attention = sessionProjection(child, lastSeen).attention
     if (errors.has(child.id) || child.status === 'failed') counts.error++
     else if (attention === 'pending-input' || attention === 'pending-permission') counts.waiting++
     else if (attention === 'unseen-idle') counts.unseen++

@@ -103,13 +103,10 @@ test('session rows are keyboard selectable', async () => {
   expect(onSelect).toHaveBeenCalledWith('sess_running')
 })
 
-test('session rows show status as a dot indicator', () => {
+test('session rows show a named activity indicator', () => {
   render(<SessionListHarness />)
 
-  expect(screen.getByRole('img', { name: 'Session status: running' })).toHaveClass(
-    'animate-pulse',
-    'bg-[hsl(var(--success))]',
-  )
+  expect(screen.getByRole('img', { name: 'Session status: running' })).toHaveAttribute('data-state', 'running')
   expect(screen.queryByText('running')).not.toBeInTheDocument()
 })
 
@@ -134,13 +131,10 @@ test.each([
 test('selected session row still shows the session status indicator', () => {
   render(<SessionListHarness selectedSessionID="sess_running" />)
 
-  expect(screen.getByRole('img', { name: 'Session status: running' })).toHaveClass(
-    'animate-pulse',
-    'bg-[hsl(var(--success))]',
-  )
+  expect(screen.getByRole('img', { name: 'Session status: running' })).toHaveAttribute('data-state', 'running')
 })
 
-test('session row keeps a red dot for a transient chat error when it is not selected', () => {
+test('session row keeps an error indicator for a transient chat error when it is not selected', () => {
   render(
     <SessionListHarness
       selectedSessionID="sess_failed"
@@ -149,20 +143,18 @@ test('session row keeps a red dot for a transient chat error when it is not sele
   )
 
   const status = screen.getByRole('img', { name: 'Session has an error' })
-  expect(status).toHaveClass('bg-destructive')
+  expect(status).toHaveAttribute('data-state', 'error')
   expect(status).not.toHaveClass('animate-pulse', 'bg-[hsl(var(--success))]')
 })
 
-test('session rows show pending input with a pulsing yellow indicator', () => {
+test('session rows show pending input with a named exception', () => {
   render(<SessionListHarness sessions={[{ ...sessions[0], pending_input: true }]} />)
 
-  expect(screen.getByRole('img', { name: 'Session pending user input' })).toHaveClass(
-    'animate-pulse',
-    'bg-[hsl(var(--warning))]',
-  )
+  expect(screen.getByRole('img', { name: 'Session pending user input' })).toHaveAttribute('data-state', 'pending-input')
+  expect(screen.getByText('Needs input')).toBeInTheDocument()
 })
 
-test('idle session rows show unseen results with a solid yellow indicator', () => {
+test('idle session rows show unseen results with a separate unread indicator', () => {
   render(
     <SessionListHarness
       sessions={[{ ...sessions[0], status: 'idle', event_count: 8, last_event_seq: 8 }]}
@@ -170,7 +162,7 @@ test('idle session rows show unseen results with a solid yellow indicator', () =
     />,
   )
 
-  expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveClass('bg-[hsl(var(--warning))]')
+  expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveAttribute('data-state', 'unseen-idle')
   expect(screen.getByRole('img', { name: 'Session has unseen results' })).not.toHaveClass('animate-pulse')
 })
 
@@ -515,4 +507,18 @@ test('hidden descendants prioritize errors, requests, unseen results and running
   expect(indicator()).toHaveAttribute('data-state', 'error')
   rerender(<SessionListHarness sessions={[root, child]} />)
   expect(indicator()).toBeNull()
+})
+
+test('compact issue names preserve the entire accessible source and show only exceptional second lines', () => {
+  const title = 'ABC-183 · Account settings — Replace button'
+  const item = { ...sessions[0], title, pending_permission_count: 1 }
+  const view = render(<SessionListHarness sessions={[item, sessions[1]]} />)
+  const row = screen.getByRole('button', { name: title })
+  expect(within(row).getByText('ABC-183')).toBeInTheDocument()
+  expect(within(row).getByText('Account settings')).toBeInTheDocument()
+  expect(within(row).getByText('Needs approval')).toBeInTheDocument()
+  expect(screen.getByText('Run failed')).toBeInTheDocument()
+  view.rerender(<SessionListHarness sessions={[{ ...item, muted: true }, { ...sessions[1], status: 'idle' }]} />)
+  expect(screen.queryByText('Needs approval')).toBeNull()
+  expect(view.container.querySelectorAll('.session-exception')).toHaveLength(0)
 })
