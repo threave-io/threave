@@ -108,7 +108,7 @@ import { submitFirstPrompt } from '@/lib/first-prompt'
 import { SpotlightSearch } from '@/components/spotlight-search'
 import { WorkspaceFilesView } from '@/components/workspace-files'
 import { inboxProjection } from '@/lib/inbox'
-import { latestSessionSeq } from '@/lib/session-attention'
+import { latestSessionOutcomeSeq, latestSessionSeq } from '@/lib/session-attention'
 import {
   clearNotificationAttention,
   readNotificationAttentionSeqs,
@@ -139,7 +139,7 @@ import {
   type ServerConnectivityDetail,
 } from '@/lib/server-connectivity'
 import { cn } from '@/lib/utils'
-import { applySessionEvent } from '@/lib/session-events'
+import { applySessionEvent, isSessionOutcomeEvent } from '@/lib/session-events'
 import { preserveSessionActivity, sortSessions } from '@/lib/session-order'
 import { readFileDraft } from '@/lib/file-drafts'
 import { useAnchoredPopover } from '@/hooks/use-anchored-popover'
@@ -971,7 +971,10 @@ function App() {
         // Transcript history can arrive ahead of the list. Advance only the
         // older summary on replay, without repeating notifications or sounds.
         const summary = sessionsRef.current.find(session => session.id === event.session_id)
-        if (summary && event.seq > latestSessionSeq(summary)) applySessionActivityEvent(event)
+        if (summary && (event.seq > latestSessionSeq(summary) ||
+          (isSessionOutcomeEvent(event.type) && event.seq > latestSessionOutcomeSeq(summary)))) {
+          applySessionActivityEvent(event)
+        }
       }
     },
     [applyIngestedSessionEvent, applySessionActivityEvent, scheduleDashboardRefresh],
@@ -1198,7 +1201,7 @@ function App() {
       // Only acknowledge displayed results. A newer run may finish during a write.
       for (const session of outcomes) {
         const { id } = session
-        const seq = latestSessionSeq(session)
+        const seq = latestSessionOutcomeSeq(session)
         await readThrough(id, seq)
         markSessionSeen(id, seq)
         clearNotificationAttentionForSession(id, seq)

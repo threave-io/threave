@@ -67,6 +67,22 @@ await withAtlas(async ({baseURL,children,leadID}) => {
     await phone.goto(baseURL + '/sessions/' + leadID)
     await phone.getByRole('button',{name:'Open sessions'}).click()
     await trigger(phone,false).waitFor()
+    // A pin is durable metadata, not another result. Inspect both lineage paths.
+    const resultID = children['ATL-284']
+    const beforePin = await api('/'+resultID)
+    const row = desktop.locator('[data-session-id="'+resultID+'"]')
+    await row.hover()
+    await row.getByRole('button',{name:'Pin session'}).click()
+    await row.getByRole('button',{name:'Unpin session'}).waitFor()
+    for (const suffix of ['/children','/children?recursive=true']) {
+      const child = (await api('/'+leadID+suffix)).sessions.find(child=>child.id===resultID)
+      assert.ok(child.last_event_seq > beforePin.last_event_seq)
+      assert.ok(child.last_outcome_seq>0)
+      assert.equal(child.last_outcome_seq,beforePin.last_outcome_seq)
+    }
+    await phone.reload()
+    await phone.getByRole('button',{name:'Open sessions'}).click()
+    await trigger(phone,false).waitFor()
     await desktop.reload()
     await trigger(desktop,false).click()
     await desktop.getByRole('menuitem',{name:/ATL-291/}).press('Enter')

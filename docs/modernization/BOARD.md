@@ -41,6 +41,6 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | E12 | Integrated quality | E04–E11 | queued | – | – |
 | [E13a](tasks/E13a.md) | Study preparation | E01 | integrated | Sol / ux/e13a-study | 601aedfe |
 | E13 | Public demonstration and adoption | E12 for final captures | queued | – | – |
-| [E03i](tasks/E03i.md) | Outcome identity | Wave 5 | claimed | Sol / ux/e03i-outcome | 601aedfe + claim |
-| [E12c](tasks/E12c.md) | Archive recovery | Wave 5 | claimed | Sol / ux/e12c-recovery | 601aedfe + claim |
-| [E13b](tasks/E13b.md) | Synthetic tour | Wave 5 | claimed | Sol / ux/e13b-tour | 601aedfe + claim |
+| [E03i](tasks/E03i.md) | Outcome identity | Wave 5 | verified | Sol + lead | e5b8002f |
+| [E12c](tasks/E12c.md) | Archive recovery | Wave 5 | verified | Sol + lead | 1dd1857e |
+| [E13b](tasks/E13b.md) | Synthetic tour | Wave 5 | review | Sol / ux/e13b-tour | 0cfc3702 |

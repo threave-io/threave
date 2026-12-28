@@ -134,10 +134,22 @@ async function baseline(width,height,variant='baseline') {
       result.collapsed=await expand.isVisible()
       if (result.collapsed) await expand.click()
       if (width===390) await shot('tree')
+      if (compare) await page.evaluate(() => {
+        document.addEventListener('click', () => {
+          const start = performance.now()
+          const observer = new MutationObserver(() => {
+            if (!document.querySelector('[aria-label="Permission required"]')) return
+            window.approvalMs = Math.round(performance.now() - start)
+            observer.disconnect()
+          })
+          observer.observe(document.body, { childList:true, subtree:true })
+        }, {capture:true,once:true})
+      })
       const start=performance.now()
       await row(sid(291)).click()
       await page.getByText('Allow once',{exact:false}).first().waitFor()
       result.switchToPermissionMs=Math.round(performance.now()-start)
+      if (compare) result.clickToPanelMs=await page.evaluate(()=>window.approvalMs)
       await shot('permission')
       if (width===390) await btn('Open sessions').click()
       await row(leadID).click()

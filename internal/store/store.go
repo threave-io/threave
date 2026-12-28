@@ -186,7 +186,7 @@ func (s *Store) GetSession(ctx context.Context, id string) (Session, error) {
 		id,
 	)
 
-	session, err := scanSessionWithOutcome(row)
+	session, err := scanSession(row)
 	if err != nil {
 		return Session{}, err
 	}
@@ -236,7 +236,7 @@ func (s *Store) ListSessions(ctx context.Context, params ListSessionsParams) ([]
 
 	sessions := make([]Session, 0)
 	for rows.Next() {
-		session, err := scanSessionWithOutcome(rows)
+		session, err := scanSession(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -1929,14 +1929,6 @@ type rowScanner interface {
 }
 
 func scanSession(row rowScanner) (Session, error) {
-	return scanSessionSummary(row, false)
-}
-
-func scanSessionWithOutcome(row rowScanner) (Session, error) {
-	return scanSessionSummary(row, true)
-}
-
-func scanSessionSummary(row rowScanner, includesOutcome bool) (Session, error) {
 	var session Session
 	var status string
 	var providerSessionID sql.NullString
@@ -1960,7 +1952,7 @@ func scanSessionSummary(row rowScanner, includesOutcome bool) (Session, error) {
 	var lineageDepth int
 	var childCount int
 
-	columns := []any{
+	if err := row.Scan(
 		&session.ID,
 		&session.Title,
 		&session.AgentType,
@@ -1985,11 +1977,8 @@ func scanSessionSummary(row rowScanner, includesOutcome bool) (Session, error) {
 		&spawnedByRunID,
 		&lineageDepth,
 		&childCount,
-	}
-	if includesOutcome {
-		columns = append(columns, &session.LastOutcomeSeq)
-	}
-	if err := row.Scan(columns...); err != nil {
+		&session.LastOutcomeSeq,
+	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Session{}, ErrNotFound
 		}

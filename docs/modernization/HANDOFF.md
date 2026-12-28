@@ -97,3 +97,10 @@ E11a 628b7a94 wired 71ac58b3, browser creation and regression passed.
 E12b b5ee4e73 findings 1,4,5,6 to lead, 2 to recovery, 3 to outcome.
 E13a 601aedfe adopted study preparation only. Tour claim for script only.
 Full wave gate after fixes. No production operations. Preview still 15275.
+
+16:03 UTC · Joined six early review fixes. Lead d9981495, recovery
+1dd1857e and ff755bfc, outcome e5b8002f plus lineage wiring. Full Go,
+targeted web, Work, expert and reconnect passed. Next synthetic captures,
+repeat performance and full wave verification, embedded build, final
+review. Main and human stack untouched. Use preview.mjs with
+ATLAS_PREVIEW_PORT=15276 for the current backend, leave 15275 intact.

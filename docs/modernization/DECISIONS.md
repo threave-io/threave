@@ -75,3 +75,22 @@ same claim. A precise child ID and direct parent membership allow a
 bounded view of existing evidence without extra reads. Report only what
 the loaded parent message says and link back to it. Missing coverage
 is explicit. Never use these claims as authority to mutate state.
+
+## D03 · Integrated navigation, reads and adoption
+
+Root Home and the brand shortcut lead to current work. Insights keeps
+the existing dashboard, including old filter links on the root and
+/overview. User Skills can target a session explicitly and repository
+Skills targets its current session. Neither action submits a prompt.
+
+A shared read cursor is metadata. Bound dismissal to the displayed
+completed or failed run and never acknowledge Chat via another tab.
+Two indexed lookups in existing events provide the outcome identity.
+The latest durable sequence still guards archive receipts and replay.
+When an older server omits the outcome field, retain its existing
+durable-head behavior.
+
+Retain the current site headline and highlands artwork. The differences
+between the three copy options are hypotheses. The new opening shot
+shows linked work first. See tasks/E13a.md and study.md for the planned
+comparison and the distinction between preparation and observed results.
