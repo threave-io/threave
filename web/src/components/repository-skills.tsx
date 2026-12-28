@@ -1,11 +1,13 @@
 import { SettingsAction, SettingsActions, SettingsEmptyState, SettingsField as Field, SettingsInfo, SettingsPanel, SettingsToolbar } from './settings-ui'
 import { AlertTriangle, BookOpen, Check, ChevronRight, FileCode2, Link2, Menu, Pencil, Plus, RefreshCw, Search, Star, Trash2, X } from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
+  agentLabels,
   createRepositorySkill,
   createUserSkill,
   deleteRepositorySkill,
   deleteUserSkill,
+  fetchSessionSkills,
   getRepositorySkill,
   getUserSkill,
   listRepositorySkills,
@@ -19,6 +21,7 @@ import {
   type RepositorySkill,
   type RepositorySkillInput,
   type Session,
+  type SkillReference,
 } from '@/lib/api'
 import {
   filterSkillCatalog,
@@ -28,6 +31,7 @@ import {
   writeSkillFavorites,
   type SkillCatalogEntry,
 } from '@/lib/skill-catalog'
+import { resolveSkillTarget, rootedSkillPath, skillTargetKey, skillTargetSessions, type ManagedSkillScope } from '@/lib/skill-target'
 import { Badge, type BadgeProps } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -50,6 +54,9 @@ type RepositorySkillsProps = {
   userScope?: boolean
   onOpenSessions?: () => void
   embedded?: boolean
+  targets?: Session[]
+  onInsert?: (sessionID: string, skill: SkillReference) => void
+  recentUsage?: (skill: { scope: ManagedSkillScope; root: string; path: string }) => string | undefined
 }
 
 export function RepositorySkills(props: RepositorySkillsProps) {
@@ -63,7 +70,7 @@ export function RepositorySkills(props: RepositorySkillsProps) {
   return <ScopedSkills key={key} {...props} />
 }
 
-function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, embedded = false }: RepositorySkillsProps) {
+function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, embedded = false, targets, onInsert, recentUsage }: RepositorySkillsProps) {
   const [skills, setSkills] = useState<RepositorySkill[]>([])
   const [form, setForm] = useState<FormState | null>(null)
   const [loading, setLoading] = useState(true)
@@ -87,6 +94,30 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
   const workspace = userScope ? '' : session?.workspace_path ?? ''
   const root = userScope ? homePath : workspace
 
+  const scope = userScope ? 'user' : 'repo'
+  const destinationID = useId()
+  const [selection, setSelection] = useState('')
+  const [insertion, setInsertion] = useState<{ target: string; skill: string; state: 'checking' | 'success' | 'error'; message: string }>()
+  const activeCheck = useRef<object | null>(null)
+  const insertCallback = useRef(onInsert)
+  const choices = userScope ? skillTargetSessions(targets ?? []) : skillTargetSessions(session ? [session] : [])
+  const target = userScope ? choices.find((choice) => skillTargetKey(choice) === selection) : choices[0]
+  const targetKey = target ? skillTargetKey(target) : ''
+  if (userScope && selection && !target) {
+    setSelection('')
+  }
+  const hasInsert = Boolean(onInsert)
+  if (insertion && (!hasInsert || insertion.target !== targetKey)) setInsertion(undefined)
+
+  // A committed destination or catalog change retires pending validation before it can hand off a draft.
+  useLayoutEffect(() => {
+    return () => { activeCheck.current = null }
+  }, [targetKey, root, refresh, hasInsert])
+
+  useLayoutEffect(() => {
+    insertCallback.current = onInsert
+  }, [onInsert])
+
   const ready = !loading && !loadError
   const formOpen = Boolean(form)
 
@@ -103,6 +134,10 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
 
   const begin = (next: Operation) => {
     if (!ready || operation.current) return false
+    if (activeCheck.current) {
+      activeCheck.current = null
+      setInsertion(undefined)
+    }
     operation.current = next
     setBusy(next)
     return true
@@ -253,6 +288,43 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
     }
   }
 
+  const insert = async (skill: RepositorySkill) => {
+    const source = rootedSkillPath(root, skill)
+    if (!onInsert || !target || operation.current || activeCheck.current || !source) return
+    const check = {}
+    activeCheck.current = check
+    const show = (state: 'checking' | 'success' | 'error', message: string) => {
+      setInsertion({ target: targetKey, skill: skill.directory_name, state, message })
+    }
+    show('checking', 'Checking availability…')
+    try {
+      const catalog = await fetchSessionSkills(target.id, true)
+      if (activeCheck.current !== check) return
+      const match = resolveSkillTarget(catalog, scope, root, skill, target.agent_type)
+      if (match.bridge) {
+        const current = userScope
+          ? await getUserSkill(skill.directory_name)
+          : await getRepositorySkill(target.id, skill.directory_name)
+        if (activeCheck.current !== check) return
+        if (
+          rootedSkillPath(root, current) !== source ||
+          current.claude_bridge?.status !== 'linked' ||
+          current.claude_bridge.path !== skill.claude_bridge.path ||
+          current.revision !== skill.revision
+        ) {
+          throw new Error('The Claude bridge or managed skill changed. Reopen Skills and try again.')
+        }
+      }
+      if (operation.current || !insertCallback.current) return
+      insertCallback.current(target.id, match.reference)
+      if (activeCheck.current === check) show('success', 'Added to draft.')
+    } catch (reason) {
+      if (activeCheck.current === check) show('error', `Couldn’t insert skill. ${errorMessage(reason)}`)
+    } finally {
+      if (activeCheck.current === check) activeCheck.current = null
+    }
+  }
+
   const entries = useMemo(() => skillCatalogEntries(skills), [skills])
   const results = filterSkillCatalog(entries, query, favoritesOnly ? favorites.names : undefined)
   const filtering = favoritesOnly || Boolean(query.trim())
@@ -294,7 +366,7 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
                   <p>A Claude bridge links a skill into the Claude skills directory. Repair creates missing links and leaves existing entries alone.</p>
                 </SettingsInfo>
               </div>
-              {!embedded && <p className="mt-1 font-mono text-xs text-muted-foreground">{skillPath}</p>}
+              {!embedded && <p className="mt-1 wrap-anywhere font-mono text-xs text-muted-foreground">{skillPath}</p>}
             </div>
             <Button size="sm" ref={newSkill} disabled={!ready || Boolean(busy) || formOpen} onClick={(event) => {
               if (operation.current || form) return
@@ -329,6 +401,45 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
                 <Star className={favoritesOnly ? 'fill-current' : undefined} />Favorites
                 <span className="tabular-nums" aria-hidden="true">{favoriteCount}</span>
               </Button>
+            </div>
+          )}
+          {onInsert && ready && skills.length > 0 && (
+            <div className="grid min-w-0 gap-1.5 rounded-md border border-border bg-card p-3 text-(length:--control-text)">
+              {userScope && choices.length > 0 ? (
+                <>
+                  <label className="font-medium" htmlFor={destinationID}>Draft destination</label>
+                  <select
+                    className="min-w-0 w-full truncate rounded-md border border-input bg-background px-2 py-1.5"
+                    id={destinationID}
+                    value={selection}
+                    onChange={(event) => {
+                      activeCheck.current = null
+                      setSelection(event.target.value)
+                      setInsertion(undefined)
+                    }}
+                  >
+                    <option value="">Choose a session</option>
+                    {choices.map((choice) => (
+                      <option key={choice.id} value={skillTargetKey(choice)}>
+                        {choice.title || choice.id} · {agentLabels[choice.agent_type] ?? choice.agent_type}
+                        {choice.workspace_path && ` · ${choice.workspace_path}`} · {choice.id}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              ) : null}
+              {target ? (
+                <>
+                  {!userScope && <p className="wrap-anywhere"><span className="font-medium">Draft destination</span> · {target.title || target.id}</p>}
+                  <p className="wrap-anywhere text-muted-foreground">
+                    {agentLabels[target.agent_type] ?? target.agent_type}
+                    {target.workspace_path && ` · ${target.workspace_path}`}
+                    {' · '}{root.startsWith('/') ? 'Availability checked on insert' : 'Skill source root unavailable'}
+                  </p>
+                </>
+              ) : (
+                <p className="text-muted-foreground">{choices.length ? 'Choose a session to insert into its draft.' : 'No eligible session destination.'}</p>
+              )}
             </div>
           )}
           {favorites.temporary && <p role="status" className="text-xs text-warning">Storage unavailable. Favorite changes only apply in this view.</p>}
@@ -400,11 +511,16 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
               const favorite = favorites.names.has(name)
               const editingSkill = form?.currentName === name
               const mutationDisabled = Boolean(busy) || editingSkill
+              const rowStatus = insertion?.target === targetKey && insertion.skill === name ? insertion : undefined
+              const inserting = insertion?.target === targetKey && insertion.state === 'checking'
+              const canInsert = Boolean(target && rootedSkillPath(root, skill))
+              const usage = recentUsage?.({ scope, root, path: skill.path })
+              const lastUsed = usage && formatDate(usage)
               const removeLabel = skill.linked ? 'Unlink' : 'Delete'
               const conflictIgnored = skill.claude_bridge.status === 'conflict' && conflictNames.includes(name)
               return (
                 <li key={name} className="min-w-0 py-(--table-space)">
-                  <SkillPreview entry={entry}>
+                  <SkillPreview entry={entry} lastUsed={lastUsed}>
                     <Button
                       variant="ghost"
                       size="icon"
@@ -447,6 +563,18 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
                   )}
                   {skill.claude_bridge.message && !conflictIgnored ? <p className="mt-2 text-(length:--control-text) text-warning">Claude: {skill.claude_bridge.message}</p> : null}
                   <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
+                    {onInsert && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Insert ${name} into draft`}
+                        disabled={!canInsert || Boolean(busy)}
+                        aria-disabled={inserting || undefined}
+                        className="aria-disabled:opacity-50"
+                        onClick={() => void insert(skill)}
+                      ><Plus />Insert into draft</Button>
+                    )}
                     <BridgeBadge skill={skill} ignored={conflictIgnored} />
                     {!skill.editable && onOpenFile ? <Button size="sm" variant="outline" onClick={() => onOpenFile(skill.path)}><FileCode2 />Open SKILL.md</Button> : null}
                     {skill.claude_bridge.status === 'missing' ? (
@@ -476,6 +604,12 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
                       </>
                     ) : null}
                   </div>
+                  {onInsert && rowStatus && (
+                    <p role={rowStatus.state === 'error' ? 'alert' : 'status'}
+                      className={`mt-2 wrap-anywhere text-xs ${rowStatus.state === 'error' ? 'text-destructive' : 'text-muted-foreground'}`}>
+                      {rowStatus.message}
+                    </p>
+                  )}
                 </li>
               )
             })}
@@ -486,7 +620,7 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
   )
 }
 
-function SkillPreview({ entry, children }: { entry: SkillCatalogEntry; children: ReactNode }) {
+function SkillPreview({ entry, children, lastUsed }: { entry: SkillCatalogEntry; children: ReactNode; lastUsed?: string }) {
   const [expanded, setExpanded] = useState(false)
   const detailsID = useId()
   const { skill, label, invocation, purpose } = entry
@@ -499,7 +633,7 @@ function SkillPreview({ entry, children }: { entry: SkillCatalogEntry; children:
             <h2 className="min-w-0">
               <button
                 type="button"
-                className="flex min-h-(--control-small) max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-left font-semibold hover:text-link"
+                className="flex min-h-(--control-small) max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-left font-semibold wrap-anywhere hover:text-link"
                 aria-label={skill.name && skill.name !== skill.directory_name ? `${label} in ${skill.directory_name}` : undefined}
                 aria-expanded={expanded}
                 aria-controls={detailsID}
@@ -509,7 +643,7 @@ function SkillPreview({ entry, children }: { entry: SkillCatalogEntry; children:
                 {label}
               </button>
             </h2>
-            {invocation ? <code className="min-w-0 text-(length:--text-code) text-link">{invocation}</code> : (
+            {invocation ? <code className="min-w-0 wrap-anywhere text-(length:--text-code) text-link">{invocation}</code> : (
               <>
                 <code className="min-w-0 text-xs text-muted-foreground">{skill.directory_name}</code>
                 <Badge variant="warning">Needs repair</Badge>
@@ -525,10 +659,12 @@ function SkillPreview({ entry, children }: { entry: SkillCatalogEntry; children:
         {expanded && (
           <div className="mt-1 space-y-2 border-l-2 border-primary/40 pl-3">
             <p className="whitespace-pre-wrap leading-relaxed">{skill.description || 'No description available.'}</p>
+            {invocation && <p className="wrap-anywhere text-xs text-muted-foreground">Example <code>{invocation} Apply this skill to the current task.</code></p>}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              <code>{skill.path}</code>
+              <code className="min-w-0 wrap-anywhere">{skill.path}</code>
               <span>{skill.resource_count} supporting {skill.resource_count === 1 ? 'file' : 'files'}</span>
               {updated && <span>Updated {updated}</span>}
+              {lastUsed && <span>Last used {lastUsed}</span>}
               {skill.claude_bridge.status === 'linked' && <span className="inline-flex items-center gap-1"><Link2 className="size-3.5" aria-hidden="true" />Claude bridge linked</span>}
             </div>
           </div>

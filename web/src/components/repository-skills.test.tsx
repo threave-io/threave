@@ -3,15 +3,16 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { RepositorySkills } from '@/components/repository-skills'
 import {
-  createRepositorySkill, createUserSkill, deleteRepositorySkill, deleteUserSkill, getRepositorySkill, getUserSkill,
+  createRepositorySkill, createUserSkill, deleteRepositorySkill, deleteUserSkill, fetchSessionSkills, getRepositorySkill, getUserSkill,
   listRepositorySkills, listUserSkills, repairRepositorySkillClaudeBridge,
-  repairRepositorySkillClaudeBridges, repairUserSkillClaudeBridge, updateRepositorySkill, updateUserSkill, type RepositorySkill,
+  repairRepositorySkillClaudeBridges, repairUserSkillClaudeBridge, updateRepositorySkill, updateUserSkill, type RepositorySkill, type AgentSkillCatalog,
 } from '@/lib/api'
 
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   return {
     ...actual,
+    fetchSessionSkills: vi.fn(),
     listRepositorySkills: vi.fn(),
     getRepositorySkill: vi.fn(),
     createRepositorySkill: vi.fn(),
@@ -542,4 +543,117 @@ test('moves focus into Edit and restores the directory trigger or search on canc
   expect(trigger).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Close skill editor' }))
   expect(search).toHaveFocus()
+})
+
+const repoDiscovery: AgentSkillCatalog = {
+  skills: [{ name: linkedSkill.name, path: '/repo/' + linkedSkill.path, scope: 'repo', enabled: true, description: linkedSkill.description }],
+  errors: [],
+}
+
+const userDiscovery: AgentSkillCatalog = {
+  skills: [{ ...repoDiscovery.skills[0], path: '/Users/tester/' + linkedSkill.path, scope: 'user' }],
+  errors: [],
+}
+
+test('chooses a user-scope destination explicitly and inserts into its draft by keyboard', async () => {
+  vi.mocked(listUserSkills).mockResolvedValue({ home_path: '/Users/tester', skills: [linkedSkill, otherSkill] })
+  vi.mocked(fetchSessionSkills).mockResolvedValue(userDiscovery)
+  const other = { ...session, id: 'second', title: 'Second session', workspace_path: '/second' }
+  const archived = { ...session, id: 'archived', title: 'Archived session', archived_at: '2026-12-01' }
+  const onInsert = vi.fn()
+  const recentUsage = vi.fn().mockReturnValue('2026-12-01T00:00:00Z')
+  const user = userEvent.setup()
+  render(<RepositorySkills userScope session={session} targets={[session, other, archived]} onInsert={onInsert} recentUsage={recentUsage} />)
+  const button = await screen.findByRole('button', { name: 'Insert review-code into draft' })
+  const select = screen.getByRole('combobox', { name: 'Draft destination' })
+  expect(select).toHaveValue('')
+  expect(screen.queryByRole('option', { name: /Archived session/ })).toBeNull()
+  expect(button).toBeDisabled()
+  expect(fetchSessionSkills).not.toHaveBeenCalled()
+  await user.selectOptions(select, screen.getByRole('option', { name: /Second session/ }))
+  expect(screen.getByText(/Codex · \/second · Availability/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Review code' }))
+  expect(screen.getByText('$review-code Apply this skill to the current task.')).toBeVisible()
+  expect(screen.getByText(/Last used/)).toBeVisible()
+  expect(recentUsage).toHaveBeenCalledWith({ scope: 'user', root: '/Users/tester', path: linkedSkill.path })
+  button.focus()
+  await user.keyboard('{Enter}')
+  expect(await screen.findByText('Added to draft.')).toBeVisible()
+  expect(fetchSessionSkills).toHaveBeenCalledExactlyOnceWith(other.id, true)
+  expect(onInsert).toHaveBeenCalledExactlyOnceWith(other.id, { name: linkedSkill.name, path: userDiscovery.skills[0].path })
+  expect(updateUserSkill).not.toHaveBeenCalled()
+  expect(createUserSkill).not.toHaveBeenCalled()
+})
+
+test('uses only the current repository session and surfaces an unavailable provider', async () => {
+  vi.mocked(listRepositorySkills).mockResolvedValue([linkedSkill, { ...otherSkill, validation_errors: ['Malformed skill'] }])
+  vi.mocked(fetchSessionSkills).mockRejectedValue(new Error('agent skills unavailable'))
+  const user = userEvent.setup()
+  const onInsert = vi.fn()
+  render(<RepositorySkills session={session} targets={[{ ...session, id: 'other' }]} onInsert={onInsert} />)
+  expect(await screen.findByText(/· Skills session/)).toBeVisible()
+  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Insert check-layout into draft' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Insert review-code into draft' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('agent skills unavailable')
+  expect(fetchSessionSkills).toHaveBeenCalledExactlyOnceWith(session.id, true)
+  expect(onInsert).not.toHaveBeenCalled()
+})
+
+test.each(['selection', 'agent', 'archive', 'removal', 'workspace'] as const)(
+  'drops pending insertion after a destination %s change',
+  async (change) => {
+    vi.mocked(listUserSkills).mockResolvedValue({ home_path: '/Users/tester', skills: [linkedSkill] })
+    const pending = deferred<AgentSkillCatalog>()
+    vi.mocked(fetchSessionSkills).mockReturnValue(pending.promise)
+    const second = { ...session, id: 'second', title: 'Second session' }
+    const onInsert = vi.fn()
+    const user = userEvent.setup()
+    const view = render(<RepositorySkills userScope targets={[session, second]} onInsert={onInsert} />)
+    const select = await screen.findByRole('combobox')
+    await user.selectOptions(select, screen.getByRole('option', { name: /Skills session/ }))
+    await user.click(screen.getByRole('button', { name: 'Insert review-code into draft' }))
+    expect(await screen.findByText('Checking availability…')).toBeVisible()
+    if (change === 'selection') {
+      await user.selectOptions(select, screen.getByRole('option', { name: /Second session/ }))
+    } else {
+      const updated = change === 'agent' ? { ...session, agent_type: 'claude' as const }
+        : change === 'archive' ? { ...session, archived_at: '2026-12-01' }
+        : { ...session, workspace_path: '/different' }
+      view.rerender(<RepositorySkills userScope targets={change === 'removal' ? [second] : [updated, second]} onInsert={onInsert} />)
+      expect(select).toHaveValue('')
+    }
+    await act(async () => pending.resolve(userDiscovery))
+    expect(onInsert).not.toHaveBeenCalled()
+    expect(screen.queryByText('Checking availability…')).toBeNull()
+  },
+)
+
+test('rechecks a Claude bridge on insertion and rejects it if the link changed', async () => {
+  vi.mocked(listRepositorySkills).mockResolvedValue([linkedSkill])
+  const discovered = { ...repoDiscovery.skills[0], path: '/repo/.claude/skills/review-code/SKILL.md' }
+  vi.mocked(fetchSessionSkills).mockResolvedValue({ skills: [discovered], errors: [] })
+  vi.mocked(getRepositorySkill).mockResolvedValueOnce(conflictingSkill).mockResolvedValueOnce(linkedSkill)
+  const onInsert = vi.fn()
+  const user = userEvent.setup()
+  render(<RepositorySkills session={{ ...session, agent_type: 'claude' }} onInsert={onInsert} />)
+  const button = await screen.findByRole('button', { name: 'Insert review-code into draft' })
+  await user.click(button)
+  expect(await screen.findByRole('alert')).toBeVisible()
+  expect(onInsert).not.toHaveBeenCalled()
+  await user.click(button)
+  expect(await screen.findByText('Added to draft.')).toBeVisible()
+  expect(getRepositorySkill).toHaveBeenCalledTimes(2)
+  expect(onInsert).toHaveBeenCalledExactlyOnceWith(session.id, { name: discovered.name, path: discovered.path })
+  expect(repairRepositorySkillClaudeBridge).not.toHaveBeenCalled()
+})
+
+test('keeps user insertion unavailable when the current session is the only implicit destination', async () => {
+  vi.mocked(listUserSkills).mockResolvedValue({ home_path: '/Users/tester', skills: [linkedSkill] })
+  const onInsert = vi.fn()
+  render(<RepositorySkills userScope session={session} onInsert={onInsert} />)
+  expect(await screen.findByText('No eligible session destination.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Insert review-code into draft' })).toBeDisabled()
+  expect(fetchSessionSkills).not.toHaveBeenCalled()
+  expect(onInsert).not.toHaveBeenCalled()
 })
