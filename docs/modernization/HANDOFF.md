@@ -1,5 +1,37 @@
 # Current checkpoint
 
+2026-12-28 16:21 UTC · E00–E13 integrated locally on ux/modernize.
+Latest application commit b181b0b7. All subsequent commits at handoff
+are records. The main checkout and local origin/main remain at ff4dca7a.
+Keep the untracked original plan there. No releases, pushes, deployment,
+outreach or changes to the human-test service. No active worker leases.
+Use git worktree list --porcelain to find the train. All 26 clean merged
+worker checkouts retired after ancestry and status checks. Branch refs
+retained. Detached bench at ff4dca7a retained for comparison.
+
+Read BOARD, DECISIONS D01–D04, tasks/E12.md, tasks/E12-performance.md,
+tasks/E13.md and FOLLOWUPS.md before additional changes. Local delivery
+is complete under START scope discipline. Device QA, contracts that do
+not exist and external research have explicit follow-ups. Do not assume
+release approval. If asked to prepare a release, recheck target drift,
+run the device checklist and repeat the joined checks before promotion.
+For new development use EXECUTION and the user's Threave Sol 6.2 worker
+preference. Only use Astra if architecture or planning help is needed.
+
+The live integrated preview uses the isolated Atlas fixture. Locate its
+loopback URL and PID in ignored .tmp/modernization/integrated-preview.log
+and .pid. It was seeded at aa2aa853 and serves the current web/dist
+on reload. The later fixture uses a Markdown heading for the same
+decision. An earlier preview is separate. Leave both alone during review.
+To reproduce on a new host, build web, check bun run dev:human:status,
+then use node docs/modernization/review/preview.mjs on an unused supported
+ATLAS_PREVIEW_PORT. Open /sessions/atlas-release-audit, /work appended
+to that path, / and /insights. Use a new temporary fixture for mutations.
+No personal credentials or production data. The local tour is
+site/assets/showcase-tour.mp4. The study script has no observed results.
+
+## Historical checkpoints below, superseded by the current checkpoint
+
 2026-12-28 14:40 UTC · wave 2 verified. Lead now owns E04a. Locate local
 train ux/modernize with git worktree list --porcelain. User main and local
 origin/main ff4dca7a. Untracked pack preserved there. Local only. Never
