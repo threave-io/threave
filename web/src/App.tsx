@@ -1,8 +1,10 @@
+import { SessionWork } from '@/components/session-work'
+import type { PromptInsertion } from '@/components/prompt-composer'
 import { WorkspaceStatus } from '@/components/workspace-status'
 import { useWorkspaceGit, WorkspaceGitReporter } from '@/hooks/use-workspace-git'
 import { FileDirectory } from '@/lib/file-references'
 import { useReadSync, useSessionReads, withServerReads } from '@/hooks/use-session-reads'
-import { Folder, PanelRight, Menu, MessageSquare, MoreHorizontal, Plus, RefreshCw, Settings, Square, Terminal, WifiOff, X } from 'lucide-react'
+import { Columns3, Folder, PanelRight, Menu, MessageSquare, MoreHorizontal, Plus, RefreshCw, Settings, Square, Terminal, WifiOff, X } from 'lucide-react'
 import {
   lazy,
   Suspense,
@@ -34,6 +36,8 @@ import {
   answerUserInput,
   resolvePermission,
   archiveSession,
+  archiveReviewedChild,
+  directSessionChildren,
   cancelSession,
   clearSession,
   compactSession,
@@ -1942,7 +1946,31 @@ function App() {
   }
   const list = <SessionList {...sessionListProps} variant="integrated" />
   const mobileList = <SessionList {...sessionListProps} variant="embedded" />
-  const displayedAppView: AppView = serverReachable || appView === 'files' ? appView : 'session'
+  const [externalInsertion, setExternalInsertion] = useState<PromptInsertion | null>(null)
+  const workReturn = useRef<{ parent: string; child: string } | null>(null)
+  const childrenCount = selectedSessionID ? sessions.filter(item => item.parent_session_id === selectedSessionID && !item.archived_at).length : 0
+  const expectedChildren = selectedSession?.child_count ?? 0
+  const openWork = (id: string) => {
+    appViewRef.current = 'work'
+    setAppView('work')
+    selectSession(id)
+    setMobileListOpen(false)
+  }
+  // A deep link can select a parent outside the current root page.
+  useEffect(() => {
+    if (appView !== 'work' || !serverReachable || !selectedSessionID || childrenCount >= expectedChildren) return
+    const controller = new AbortController()
+    void directSessionChildren(selectedSessionID, controller.signal).then(children => {
+      if (controller.signal.aborted) return
+      const known = new Set(sessionsRef.current.map(session => session.id))
+      for (const child of children) if (!known.has(child.id)) applySession(child)
+    }).catch(error => {
+      if (!controller.signal.aborted) setError(messageFromError(error))
+    })
+    return () => controller.abort()
+  }, [appView, applySession, childrenCount, expectedChildren, selectedSessionID, serverReachable])
+
+  const displayedAppView: AppView = serverReachable || appView === 'files' || appView === 'work' ? appView : 'session'
   const confirmActionPending =
     pendingSessionAction !== null &&
     confirmSessionAction !== null &&
@@ -1955,6 +1983,7 @@ function App() {
   const renderViewToggle = (consoleActions?: ConsoleActions) => (
     <SessionViewNavigation
       view={displayedAppView}
+      childCount={Math.max(childrenCount, expectedChildren)}
       consoleActions={consoleActions}
       inspectorOpen={layout.inspectorVisible}
       onToggleInspector={trigger => {
@@ -1962,7 +1991,7 @@ function App() {
         layout.toggle('right')
       }}
       onSelect={(view) => {
-        if (serverReachable) selectAppView(view)
+        if (serverReachable || view === 'session' || view === 'work') selectAppView(view)
       }}
     />
   )
@@ -2197,6 +2226,29 @@ function App() {
                 onShowDebugEventsChange={handleShowDebugEventsChange}
               />
             </>
+          ) : displayedAppView === 'work' && selectedSession ? (
+            <div className="flex h-full min-h-0 flex-col">
+              <ChatSessionHeader session={selectedSession} headerActions={viewToggle}
+                leadingAction={layout.desktop ? undefined : openSessionsButton} errorMessage={chatErrorMessage}
+                onSelectParent={openWork} />
+              <SessionWork session={selectedSession} sessions={sessions} events={liveEvents}
+                read={effectiveLastSeenSeqBySession} offline={!serverReachable}
+                onOpenSource={handleSelectConversationSeq}
+                onOpenChild={id => {
+                  workReturn.current = { parent: selectedSession.id, child: id }
+                  completeSessionSelection(id)
+                }}
+                onDraft={prompt => {
+                  setExternalInsertion({ sessionID: selectedSession.id, prompt })
+                  selectAppView('session')
+                }}
+                onArchive={async (id, seq) => {
+                  applySession(await archiveReviewedChild(selectedSession.id, id, seq))
+                }}
+                onRefresh={async () => {
+                  if (!await loadSessions({ showLoading: false })) throw new Error('Could not refresh sessions.')
+                }} />
+            </div>
           ) : displayedAppView === 'console' ? (
             <HostConsole
               session={selectedSession}
@@ -2350,7 +2402,16 @@ function App() {
               headerActions={viewToggle}
               mobileLeadingAction={openSessionsButton}
               offline={!serverReachable}
-              onSelectParent={(sessionID) => requestSessionSelection(sessionID, 'push')}
+              externalInsertion={externalInsertion}
+              onExternalInserted={(insertion, error) => {
+                setExternalInsertion(current => current === insertion ? null : current)
+                if (error) setError(error)
+              }}
+              onSelectParent={id => {
+                if (workReturn.current?.parent === id && workReturn.current.child === selectedSessionID) openWork(id)
+                else completeSessionSelection(id)
+                workReturn.current = null
+              }}
             />
           )}
         </div>
@@ -2514,12 +2575,14 @@ function OfflineGlobalView({ onOpenSessions }: { onOpenSessions: () => void }) {
 }
 
 function SessionViewNavigation({
+  childCount,
   view,
   onSelect,
   consoleActions,
   inspectorOpen,
   onToggleInspector,
 }: {
+  childCount: number
   inspectorOpen: boolean
   onToggleInspector: (trigger: HTMLButtonElement) => void
   view: AppView
@@ -2535,6 +2598,9 @@ function SessionViewNavigation({
     { view: 'console', label: 'Show console', icon: <Terminal className="size-4" /> },
     { view: 'settings', label: 'Show session settings', icon: <Settings className="size-4" /> },
   ]
+  if (childCount || view === 'work') {
+    views.splice(1, 0, { view: 'work', label: 'Show work', icon: <Columns3 className="size-4" /> })
+  }
   const primaryView = isSessionSettingsView(view) ? 'settings' : view
 
   useEffect(() => {
@@ -2564,7 +2630,7 @@ function SessionViewNavigation({
           <button key={item.view} type="button" aria-label={item.label} title={item.label}
             aria-pressed={primaryView === item.view} onClick={() => select(item.view)}>
             {item.icon}
-            {item.view !== 'settings' && <span>{item.view === 'session' ? 'Chat' : item.view === 'files' ? 'Files' : 'Terminal'}</span>}
+            {item.view !== 'settings' && <span>{item.view === 'session' ? 'Chat' : item.view === 'work' ? `Work ${childCount}` : item.view === 'files' ? 'Files' : 'Terminal'}</span>}
           </button>
         ))}
       </nav>

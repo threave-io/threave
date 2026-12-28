@@ -251,8 +251,11 @@ function WorkView({ session, sessions, events, read, offline, onOpenChild, onOpe
               saveView(key, { ...viewRef.current, scroll: scroll.current?.scrollTop ?? 0 })
               onOpenChild(child.id)
             }}>{child.title || child.id}</button>
-            {claim?.label && claim.label !== child.id && <small className="session-work-id">{claim.label}</small>}
-            <small className="session-work-id">{child.id}</small>
+            {claim?.label && claim.label !== child.id && !child.title?.includes(claim.label) && <small className="session-work-id">{claim.label}</small>}
+            <details className="session-work-identity">
+              <summary>Session ID</summary>
+              <small className="session-work-id">{child.id}</small>
+            </details>
           </div>
         </div>
         <div>

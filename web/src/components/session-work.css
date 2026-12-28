@@ -233,3 +233,19 @@
     min-height: var(--control-small);
   }
 }
+
+.session-work-identity summary {
+  width: fit-content;
+  cursor: pointer;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--text-meta);
+}
+.session-work-child .session-work-link {
+  color: hsl(var(--foreground));
+  font-weight: 600;
+  text-decoration: none;
+}
+.session-work-child .session-work-link:is(:hover, :focus-visible) {
+  color: hsl(var(--link));
+  text-decoration: underline;
+}

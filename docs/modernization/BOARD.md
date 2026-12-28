@@ -26,14 +26,15 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | [E04b](tasks/E04b.md) | Shell and navigation | E04a | verified | Sol / ux/e04b-nav | 62bca52a · 203 checks and browser |
 | [E05](tasks/E05.md) | Conversation, activity and composer | E04a | verified | Sol / ux/e05-chat | 9c83032d · 381 checks |
 | [E06](tasks/E06.md) | Intent-first session creation | E04a | verified | Sol / ux/e06-create | 590c6e5a |
-| [E07](tasks/E07.md) | Session Work view | E04b E05 E03 | claimed | Sol / ux/e07-work | 3cb2abca |
-| [E08b](tasks/E08b.md) | Insights | E04b | claimed | Sol / ux/e08b-insights | f9a47932 |
-| [E08a](tasks/E08a.md) | Home | E09 E07 contracts | claimed | Sol / ux/e08a-home | acbacb2c |
+| [E07](tasks/E07.md) | Session Work view | E04b E05 E03 | integrated | Sol + lead | b5109851 · 20 and 100 Atlas |
+| [E08b](tasks/E08b.md) | Insights | E04b | review | Sol / ux/e08b-insights | 8028e561 |
+| [E08a](tasks/E08a.md) | Home | E09 E07 contracts | review | Sol / ux/e08a-home | 370132f2 |
 | E08 | Home and Insights | E04b E09 E07 | queued | – | – |
 | [E09](tasks/E09.md) | Inbox | E04b E03 | verified | Sol + lead | acbacb2c · scoped reads and reconnect |
 | [E10a](tasks/E10a.md) | Scoped skills catalog | E02 and existing skills API | verified | Sol catalog polish / ux/e10a-catalog | 9d74fdc0 · 111 checks and browser |
 | [E10b](tasks/E10b.md) | Skills draft target | E10a | review | Sol / ux/e10b-target | c5d22b7a |
 | E10 | Skills | E02 E03 | queued | – | – |
+| [E11a](tasks/E11a.md) | First use | E06 E10 contracts | claimed | Sol / ux/e11a-guide | b5109851 + claim |
 | E11 | First use and resume | E06 E10 | queued | – | – |
 | [E12a](tasks/E12a.md) | Goal lint baseline | E00 | verified | quality_goal / ux/e12a-goal | 965666da · 98 tests, lint, build |
 | E12 | Integrated quality | E04–E11 | queued | – | – |

@@ -87,6 +87,8 @@ type Props = {
   focusedEventRequest?: number
   onVisibleSequenceRangeChange?: (range: TranscriptSequenceRange | null) => void
   offline?: boolean
+  externalInsertion?: PromptInsertion | null
+  onExternalInserted?: (insertion: PromptInsertion, error?: string) => void
   onSelectParent?: (sessionID: string) => void
 }
 
@@ -127,6 +129,8 @@ function SessionDetailContent({
   focusedEventRequest = 0,
   onVisibleSequenceRangeChange,
   offline = false,
+  externalInsertion,
+  onExternalInserted,
   onSelectParent,
 }: Props) {
   const bottomInsetRef = useRef<HTMLDivElement>(null)
@@ -593,8 +597,8 @@ function SessionDetailContent({
             onError={onErrorMessageChange}
             onFocus={onComposerFocus}
             focusRequest={composerFocusRequest}
-            promptInsertion={promptInsertion}
-            onPromptInserted={handlePromptInserted}
+            promptInsertion={promptInsertion ?? externalInsertion}
+            onPromptInserted={promptInsertion ? handlePromptInserted : onExternalInserted}
             offline={offline}
             submissionBlocked={!pendingLoaded || pendingSubmissions.length > 0}
             goalControl={session.archived_at ? undefined : {

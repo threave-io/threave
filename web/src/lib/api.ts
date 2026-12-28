@@ -1135,6 +1135,22 @@ export async function updateSessionRuntimeAgentOptions(
   )
 }
 
+export async function directSessionChildren(parentID: string, signal: AbortSignal) {
+  const result = await requestJSON<{ parent_session_id: string; sessions: Session[] }>(
+    `/api/sessions/${encodeURIComponent(parentID)}/children`, { signal })
+  if (result.parent_session_id !== parentID || !Array.isArray(result.sessions)) {
+    throw new Error('Could not verify child session scope.')
+  }
+  return result.sessions.filter(child => child.parent_session_id === parentID && !child.archived_at)
+}
+
+export function archiveReviewedChild(parentID: string, childID: string, seq: number) {
+  return requestJSON<Session>(`/api/sessions/${encodeURIComponent(parentID)}/archive-child`, {
+    method: 'POST',
+    body: JSON.stringify({ child_session_id: childID, expected_last_event_seq: seq }),
+  })
+}
+
 export async function archiveSession(sessionID: string) {
   return requestJSON<Session>(`/api/sessions/${encodeURIComponent(sessionID)}/archive`, {
     method: 'POST',

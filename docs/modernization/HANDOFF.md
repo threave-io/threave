@@ -80,3 +80,8 @@ and Home/Insights, Skills target then first use. E12–13 remain.
 E08a Home claimed at 54b0b468 in home, (internal run).
 Next review E07 then join Work before Home and Insights. Continue E10b,
 E11, E12 and E13. Keep the existing isolated browser preview available.
+
+15:48 UTC · E09 lead 5c48b2f3. E07 merged b5109851, dual scope smoke
+passed, application regression running. E08a 370132f2 and E08b 8028e561
+ready to review and join serially. E11a isolated guide preparation
+claimed, wire after E10b. Work and reconnect checks under review/.
