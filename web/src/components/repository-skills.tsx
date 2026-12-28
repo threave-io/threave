@@ -542,9 +542,15 @@ function SkillEditor({ userScope, form, setForm, saving, saveBlocked, onSave, on
   const nameInput = useRef<HTMLInputElement>(null)
   useEffect(() => {
     // Let the row menu finish restoring focus before moving into the editor.
-    const frame = window.requestAnimationFrame(() => nameInput.current?.focus())
+    const frame = window.requestAnimationFrame(() => {
+      // Do not interrupt someone who has already started typing in another field.
+      const active = document.activeElement
+      if (active === document.body || (!form.currentName && active instanceof HTMLButtonElement) || active?.matches('button[aria-haspopup="menu"], [role="menuitem"], [role="menu"]')) {
+        nameInput.current?.focus()
+      }
+    })
     return () => window.cancelAnimationFrame(frame)
-  }, [])
+  }, [form.currentName])
   const valid = /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(form.name.trim()) && form.name.trim().length <= 64 && form.description.trim().length > 0 && form.description.trim().length <= 1024
   const change = (key: 'name' | 'description' | 'instructions', value: string) => setForm((current) => current ? { ...current, [key]: value } : current)
   return (

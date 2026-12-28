@@ -47,3 +47,12 @@ run handles and check runs show before reassignment. Active catalog polish,
 read-only Work architecture, wave 3 navigation and chat. E06 starts after
 a writer frees up. Join E04b, E05 and E06 in order. Lead handles shared
 App and API seams, checks and browser. Keep user preview running.
+
+15:26 UTC · E10a verified after 9d74fdc0 and focus correction. E03e
+finished, see D02. E04b and E05 from ea2b7b7c, E06 from 9e0f5816,
+Sol children active at last check. Inspect runs show using ignored
+sol-nav, sol-chat and sol-create JSON IDs. All confirmed isolated trees.
+Agent API, hook and recovery error tests landed. Next integrate shared
+commands, agent catalog and first prompt, review branches serially per
+EXECUTION. Prepare E03g and E03h contracts and browser samples. No
+production, push, publication, release or human interruption.

@@ -55,3 +55,15 @@ count and measured context. On desktop add the effective palette, density
 and server. Use “changes” when Git collapses a directory or older servers
 only provide counts. Use “files” when each path is known to be a file.
 Unavailable or stale usage never becomes an invented percentage.
+
+### D02 · Work evidence and lifecycle · lead
+
+Prefer session-scoped reports with exact durable source references and
+explicit child IDs. Distinguish a reported stage from an observed agent
+outcome. Never classify a ticket based on title or run completion. Start
+with the E03 projections. Prepare E03g for a validated source and E03h for
+guarded archive before wiring those controls. Show selected scope, known
+side effects and any failure. Do not loop the recursive archive endpoint
+on a client selection. Session pause and resume have no existing contract.
+Goal pause affects only a goal, and resuming one can start real work.
+Track the missing generic controls separately as required by E07.3.
