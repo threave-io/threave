@@ -1,0 +1,110 @@
+import type { AgentEvent, Session } from '@/lib/api'
+import { pendingPermissionRequests, pendingUserInputRequest, statusFromEvent } from '@/lib/events'
+import { sessionAttention } from '@/lib/session-attention'
+import { applySessionEvent } from '@/lib/session-events'
+
+const snapshot: Session = {
+  id: 'sess_child', parent_session_id: 'sess_lead', title: 'Mobile navigation', agent_type: 'codex',
+  workspace_path: '/workspace', status: 'running', created_at: '2026-06-12T16:00:00Z',
+  updated_at: '2026-06-12T16:00:08Z', completed_at: null, archived_at: null,
+  event_count: 4, last_event_seq: 8, tool_count: 1, token_count: 500, read_seq: 8,
+  pending_input: false, pending_permission_count: 0,
+}
+
+function event(seq: number, type: string, payload: Record<string, unknown>, status = 'completed'): AgentEvent {
+  return {
+    id: `evt_${seq}`, session_id: snapshot.id, seq, type, status,
+    role: ['agent.input.answered', 'agent.input.submitted', 'agent.input.failed', 'agent.permission.resolved'].includes(type)
+      ? 'user' : 'assistant',
+    created_at: new Date(Date.parse(snapshot.created_at) + seq * 1000).toISOString(),
+    payload,
+  }
+}
+
+function apply(session: Session, ...events: AgentEvent[]) {
+  return events.reduce((current, next) => applySessionEvent(current, next, statusFromEvent(next)), session)
+}
+
+const question = event(10, 'agent.input.requested', {
+  request_id: 'copy', delivery: 'async',
+  questions: [{ id: 'label', question: 'Which label?', is_other: true, options: [] }],
+}, 'started')
+
+function permission(seq: number, id: string) {
+  return event(seq, 'agent.permission.requested', {
+    request_id: id, provider: 'codex', kind: 'command', title: 'Approve command', command: 'bun test',
+    options: [{ id: 'allow', decision: 'allow', label: 'Allow once', scope: 'once' }],
+  }, 'started')
+}
+
+test('replaying an overlapping event tail preserves the running child and outstanding requests', () => {
+  const requests = [question, permission(12, 'a'), permission(14, 'b')]
+  const resolved = event(17, 'agent.permission.resolved', { request_id: 'a', option_id: 'allow' })
+  const live = apply(snapshot, ...requests, resolved)
+  expect(live).toMatchObject({
+    status: 'running', parent_session_id: 'sess_lead', read_seq: 8, last_event_seq: 17,
+    event_count: 8, pending_input: true, pending_permission_count: 1,
+  })
+
+  const resumed = apply({ ...snapshot, pending_input: true, pending_permission_count: 2, event_count: 7, last_event_seq: 14 },
+    ...requests, resolved, resolved)
+  expect(resumed).toEqual(live)
+  expect(pendingPermissionRequests([...requests, resolved]).map(request => request.request_id)).toEqual(['b'])
+
+  const waiting = apply(resumed, event(18, 'agent.permission.cancelled', { request_id: 'b' }))
+  expect(waiting).toMatchObject({ pending_permission_count: 0, pending_input: true, status: 'running' })
+  expect(sessionAttention(waiting, { sess_child: 18 })).toBe('pending-input')
+  const answered = apply(waiting, event(20, 'agent.input.answered', { request_id: 'copy', delivery: 'async', text: 'Browse' }))
+  expect(answered).toMatchObject({ pending_input: false, status: 'running', read_seq: 8 })
+  expect(sessionAttention(answered, {})).toBeNull()
+})
+
+test.each([
+  ['agent.run.completed', 'idle', 'completed'],
+  ['agent.run.failed', 'failed', 'failed'],
+  ['agent.run.cancelled', 'idle', 'cancelled'],
+])('%s clears both requests and replay cannot reopen them', (type, status, eventStatus) => {
+  const requests = [question, permission(12, 'snapshots')]
+  const terminal = event(16, type, { provider: 'codex' }, eventStatus)
+  const ended = apply(snapshot, ...requests, terminal)
+  expect(ended).toMatchObject({
+    status, last_event_seq: 16, event_count: 7, read_seq: 8, last_activity_at: terminal.created_at,
+    pending_input: false, pending_permission_count: 0,
+  })
+  expect(apply(ended, ...requests, terminal)).toEqual(ended)
+})
+
+test('mute and read position affect alerts independently of active controls', () => {
+  const muted = apply(snapshot, question, event(11, 'session.mute.updated', { muted: true }), permission(12, 'test'))
+  expect(muted).toMatchObject({ muted: true, mute_seq: 11, read_seq: 8, pending_permission_count: 1, pending_input: true })
+  expect(sessionAttention(muted, {})).toBeNull()
+  const unmuted = apply(muted, event(14, 'session.mute.updated', { muted: false }))
+  expect(sessionAttention(unmuted, { sess_child: 14 })).toBe('pending-permission')
+  expect(unmuted).toMatchObject({ mute_seq: 14, read_seq: 8, pending_permission_count: 1, pending_input: true })
+})
+
+test('an unconfirmed answer remains visible in history after it stops requesting a new reply', () => {
+  const submitted = event(11, 'agent.input.submitted', { request_id: 'copy', delivery: 'async' }, 'started')
+  const failed = event(13, 'agent.input.failed', { request_id: 'copy', delivery: 'async', error: 'Unconfirmed' }, 'failed')
+  const sending = apply(snapshot, question, submitted)
+  expect(sending.pending_input).toBe(true)
+  expect(apply(sending, failed)).toMatchObject({ pending_input: false, status: 'running' })
+  expect(pendingUserInputRequest([question, submitted, failed])).toMatchObject({
+    requestID: 'copy', deliveryError: 'Unconfirmed', submitting: false,
+  })
+})
+
+test('tool, file and token events update durable counts once across gaps and transient output', () => {
+  const start = event(9, 'tool.call.started', { item_id: 'test', command: 'bun test' }, 'started')
+  const delta = event(13, 'tool.call.delta', { item_id: 'test', text: 'Testing' }, 'delta')
+  const done = event(16, 'tool.call.completed', { item_id: 'test', exit_code: 0 })
+  const edit = event(19, 'file.change.started', { item_id: 'edit', paths: ['menu.ts'] }, 'started')
+  const usage = event(22, 'provider.codex.event', { provider_event_type: 'thread/tokenUsage/updated', session_total_tokens: 850 })
+  const live = apply(snapshot, start, delta)
+  expect(live).toMatchObject({ last_event_seq: 9, event_count: 5, tool_count: 2, token_count: 500 })
+  const result = apply(live, start, done, edit, usage, edit, usage)
+  expect(result).toMatchObject({
+    last_event_seq: 22, event_count: 8, tool_count: 3, token_count: 850,
+    status: 'running', read_seq: 8, updated_at: snapshot.updated_at,
+  })
+})
