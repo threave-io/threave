@@ -586,6 +586,7 @@ export type WorkspaceGitSummary = {
 }
 
 export type WorkspaceBrowseResponse = {
+  session_workspace_path?: string
   root_id?: string
   root_path: string
   path: string

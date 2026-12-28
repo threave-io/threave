@@ -60,11 +60,12 @@ type workspaceRootResponse struct {
 }
 
 type workspaceBrowseResponse struct {
-	RootID     string                       `json:"root_id,omitempty"`
-	RootPath   string                       `json:"root_path"`
-	Path       string                       `json:"path"`
-	Entries    []workspaceEntryResponse     `json:"entries"`
-	GitSummary *workspaceGitSummaryResponse `json:"git_summary,omitempty"`
+	SessionWorkspacePath string                       `json:"session_workspace_path,omitempty"`
+	RootID               string                       `json:"root_id,omitempty"`
+	RootPath             string                       `json:"root_path"`
+	Path                 string                       `json:"path"`
+	Entries              []workspaceEntryResponse     `json:"entries"`
+	GitSummary           *workspaceGitSummaryResponse `json:"git_summary,omitempty"`
 }
 
 type workspaceGitSummaryResponse struct {
@@ -249,10 +250,11 @@ func (api API) sessionFilesHandler(w http.ResponseWriter, r *http.Request) {
 	applyGitStatusesFromMap(gitStatuses, entries)
 
 	writeJSON(w, http.StatusOK, workspaceBrowseResponse{
-		RootPath:   session.WorkspacePath,
-		Path:       relativePath,
-		Entries:    entries,
-		GitSummary: gitSummaryForWorkspace(workspacePath, gitStatuses),
+		RootPath:             workspacePath,
+		SessionWorkspacePath: session.WorkspacePath,
+		Path:                 relativePath,
+		Entries:              entries,
+		GitSummary:           gitSummaryForWorkspace(workspacePath, gitStatuses),
 	})
 }
 
@@ -590,7 +592,6 @@ func (api API) sessionWorkspace(w http.ResponseWriter, r *http.Request) (store.S
 		writeError(w, http.StatusConflict, "workspace is not configured")
 		return store.Session{}, "", false
 	}
-	session.WorkspacePath = workspacePath
 	return session, workspacePath, true
 }
 

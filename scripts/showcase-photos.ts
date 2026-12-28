@@ -7,7 +7,7 @@ const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 const output = join(repoRoot, '.tmp', 'showcase', 'screenshots')
 const frontendURL = 'http://127.0.0.1:15273'
 const backendURL = 'http://127.0.0.1:18180'
-const desktopViewport = { width: 1440, height: 900 }
+const desktopViewport = { width: 1440, height: 960 }
 const harbor = 'Harbor UI'
 const navigation = 'Responsive navigation'
 const harborPrompt = 'Polish the dashboard for launch.'
@@ -21,7 +21,10 @@ if (await reachable(frontendURL) || await reachable(backendURL)) {
   throw new Error('Showcase ports are already in use; stop that server before running showcase:photos')
 }
 
-const server = Bun.spawn(['bun', 'run', 'showcase'], {
+// Atlas uses the production asset build while Harbor runs on isolated Vite.
+const build = Bun.spawn(['bun','run','build'], {cwd:join(repoRoot,'web'),stdout:'inherit',stderr:'inherit'})
+if (await build.exited !== 0) throw new Error('Could not build the synthetic review app')
+const server = Bun.spawn(['bun', 'run', 'scripts/showcase.ts', '--capture'], {
   cwd: repoRoot,
   stdout: 'inherit',
   stderr: 'inherit',
@@ -29,7 +32,7 @@ const server = Bun.spawn(['bun', 'run', 'showcase'], {
 try {
   let ready = false
   for (let attempt = 0; attempt < 60; attempt++) {
-    if (await reachable(`${frontendURL}/api/health`, true) && await reachable(`${backendURL}/api/health`, true)) {
+    if (await reachable(`${backendURL}/api/health`, true) && await reachable(`${frontendURL}/api/health`, true)) {
       ready = true
       break
     }
@@ -51,11 +54,15 @@ async function captureShowcase() {
     const frames = await mkdtemp(join(output, '.tour-'))
     try {
       await capturePages(browser, frames)
+      const decision = Bun.spawn(['node', 'docs/modernization/review/tour-decision.mjs', frames], {
+        cwd: repoRoot, stdout: 'inherit', stderr: 'inherit',
+      })
+      if (await decision.exited !== 0) throw new Error('Could not capture Atlas review')
       await encodeTour(frames)
     } finally {
       await rm(frames, { recursive: true, force: true })
     }
-    console.log(`Saved eight synthetic showcase screenshots and a silent Harbor tour to ${output}`)
+    console.log(`Saved synthetic showcase screenshots and a silent tour to ${output}`)
   } finally {
     await browser.close()
   }
@@ -99,9 +106,16 @@ async function capturePages(browser: Browser, frames: string) {
   await chat(desktop).getByLabel('Tool output', { exact: true }).filter({
     hasText: 'Build completed in 1.3s',
   }).waitFor()
+  await desktop.getByLabel('Session status',{exact:true}).getByText('feature/dashboard', {exact:true}).waitFor()
   await shot(desktop, join(output, 'harbor-ui.png'))
   await tourFrame(desktop, join(frames, 'review.png'), 'Return to the lead and review the integration')
 
+  await desktop.goto(desktop.url().split('?')[0] + '/settings/schedules')
+  await desktop.getByRole('button',{ name:'New schedule', exact:true }).click()
+  await desktop.locator('#schedule-name').fill('Daily test report')
+  await desktop.locator('#schedule-prompt').fill('Run the Harbor UI tests and summarize any failures. Include the failing command and the relevant output.')
+  await desktop.locator('#schedule-prompt').blur()
+  await shot(desktop, join(output, 'schedule.png'))
   await selectSession(desktop, 'Lantern API', 'A stale cursor returns a 400')
   await shot(desktop, join(output, 'lantern-api.png'))
   await desktop.context().close()
@@ -117,7 +131,16 @@ async function capturePages(browser: Browser, frames: string) {
   await selectSession(mobile, harbor, finalReply)
   await mobile.getByRole('dialog', { name: 'Sessions', exact: true }).waitFor({ state: 'hidden' })
   await shot(mobile, join(output, 'harbor-ui-mobile.png'))
+  const phone = await mobile.screenshot({animations:'disabled', caret:'hide'})
   await mobile.context().close()
+  const end = await browser.newPage({viewport:desktopViewport})
+  await end.setContent(`<body style="background:#fcfbf6;color:#163934;display:flex;justify-content:center;align-items:center;gap:110px;margin:0;font:24px system-ui">
+    <div style="width:470px"><p style="color:#06765d">Synthetic demo · Harbor UI</p>
+    <h1 style="font-size:56px;letter-spacing:-2px;line-height:1.1">Pick up on<br>your phone.</h1>
+    <p style="line-height:1.5">Reopen the same session to review the result and ask a follow-up.</p></div>
+    <img style="height:810px;border:1px solid #bfd0c9;border-radius:22px;box-shadow:0 18px 50px #173a331a" src="data:image/png;base64,${phone.toString('base64')}">`)
+  await shot(end, join(frames,'mobile.png'))
+  await end.close()
 }
 
 async function showcasePage(browser: Browser, options: BrowserContextOptions) {
@@ -174,6 +197,7 @@ async function showTestEvidence(page: Page, reply: string, command: string, expe
 
 async function shot(page: Page, path: string, style?: string) {
   await page.mouse.move(0, 0)
+  await page.evaluate(()=>document.fonts.ready)
   await page.screenshot({ path, style, animations: 'disabled', caret: 'hide' })
 }
 
@@ -202,7 +226,9 @@ async function encodeTour(frames: string) {
     { file: 'split.png', seconds: 6 },
     { file: 'child.png', seconds: 4 },
     { file: 'evidence.png', seconds: 6 },
-    { file: 'review.png', seconds: 8 },
+    { file: 'review.png', seconds: 6 },
+    { file: 'decision.png', seconds: 6 },
+    { file: 'mobile.png', seconds: 5 },
   ]
   const inputs = scenes.flatMap(({ file, seconds }) => [
     '-loop', '1', '-framerate', '24', '-t', String(seconds), '-i', join(frames, file),

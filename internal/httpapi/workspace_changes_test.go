@@ -181,3 +181,19 @@ func sessionChangeFiles(t *testing.T, workspace string) func(string) workspaceBr
 		return response
 	}
 }
+
+func TestSessionFilesRetainWorkspaceIdentityAcrossSymlinks(t *testing.T) {
+	repo := newChangesRepo(t)
+	alias := filepath.Join(t.TempDir(), "project")
+	if err := os.Symlink(repo, alias); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	canonical, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := sessionChangeFiles(t, alias)("")
+	if files.RootPath != canonical || files.SessionWorkspacePath != alias {
+		t.Fatalf("workspace identity lost: root %q, session %q", files.RootPath, files.SessionWorkspacePath)
+	}
+}

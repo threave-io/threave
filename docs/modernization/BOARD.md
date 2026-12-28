@@ -38,9 +38,10 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | E11 | First use and resume | E06 E10 | integrated | lead | 71ac58b3 |
 | [E12a](tasks/E12a.md) | Goal lint baseline | E00 | verified | quality_goal / ux/e12a-goal | 965666da · 98 tests, lint, build |
 | [E12b](tasks/E12b.md) | Wave four review | E04–09 | integrated | Sol / ux/e12b-review | b5ee4e73 · 6 findings |
-| E12 | Integrated quality | E04–E11 | queued | – | – |
+| E12 | Integrated quality | E04–E11 | claimed | lead | joined gate in progress |
 | [E13a](tasks/E13a.md) | Study preparation | E01 | integrated | Sol / ux/e13a-study | 601aedfe |
-| E13 | Public demonstration and adoption | E12 for final captures | queued | – | – |
+| E13 | Public demonstration and adoption | E12 for final captures | claimed | lead | local only |
 | [E03i](tasks/E03i.md) | Outcome identity | Wave 5 | verified | Sol + lead | e5b8002f |
 | [E12c](tasks/E12c.md) | Archive recovery | Wave 5 | verified | Sol + lead | 1dd1857e |
-| [E13b](tasks/E13b.md) | Synthetic tour | Wave 5 | review | Sol / ux/e13b-tour | 0cfc3702 |
+| [E13b](tasks/E13b.md) | Synthetic tour | Wave 5 | integrated | Sol + lead | 32eee19d · 33 seconds |
+| [E12d](tasks/E12d.md) | Final acceptance review | Wave 5 | claimed | Sol / ux/e12d-final | 32eee19d + fixes |

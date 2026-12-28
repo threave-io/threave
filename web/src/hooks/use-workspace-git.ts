@@ -15,7 +15,10 @@ export function useWorkspaceGit(session: Session | null, refreshKey: number, onl
   } | null>(null)
   const report = useCallback<Report>(response => {
     if (!id || !path) return
-    const summary = response?.root_path === path ? response.git_summary ?? null : null
+    // A stored path can be a symlink. Compare the session identity, while
+    // file operations keep using the server-resolved workspace root.
+    const summary = response && (response.session_workspace_path ?? response.root_path) === path
+      ? response.git_summary ?? null : null
     setSnapshot(previous => previous?.id === id && previous.path === path && previous.summary === summary
       ? previous : { id, path, summary })
   }, [id, path])
