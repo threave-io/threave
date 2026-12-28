@@ -57,7 +57,7 @@ export const audit = [
   [287, 'In review', 'PR #479 · Copy pending', 'Hold'],
   [289, 'Failed', 'CI #931 · 1 failure', 'Hold'],
 ].map(([id, stage, source, advice]) => ({ ...child(id), stage, source, advice }))
-export const markdown = [summary, '', '| Ticket | Status | Evidence | Advice |', '|---|---|---|---|',
+export const markdown = [summary.replace(/^(.+?\.) /, '## $1\n\n'), '', '| Ticket | Status | Evidence | Advice |', '|---|---|---|---|',
   ...audit.map(a => '| ' + [a.key + ' ' + a.label, a.stage, a.source, a.advice].join(' | ') + ' |'),
   '', note + ' **' + caveat + '**'].join('\n')
 export const tools = [
