@@ -1,6 +1,6 @@
 import { SettingsAction, SettingsActions, SettingsEmptyState, SettingsField as Field, SettingsInfo, SettingsPanel, SettingsToolbar } from './settings-ui'
-import { AlertTriangle, BookOpen, Check, FileCode2, Link2, Menu, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { AlertTriangle, BookOpen, Check, ChevronRight, FileCode2, Link2, Menu, Pencil, Plus, RefreshCw, Search, Star, Trash2, X } from 'lucide-react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   createRepositorySkill,
   createUserSkill,
@@ -20,6 +20,14 @@ import {
   type RepositorySkillInput,
   type Session,
 } from '@/lib/api'
+import {
+  filterSkillCatalog,
+  readSkillFavorites,
+  skillCatalogEntries,
+  skillFavoritesKey,
+  writeSkillFavorites,
+  type SkillCatalogEntry,
+} from '@/lib/skill-catalog'
 import { Badge, type BadgeProps } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -64,6 +72,10 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
   const [notice, setNotice] = useState('')
   const [ignoredConflicts, setIgnoredConflicts] = useState<string[]>([])
   const [homePath, setHomePath] = useState('')
+  const [query, setQuery] = useState('')
+  const [favoritesOnly, setFavoritesOnly] = useState(false)
+  const [favorites, setFavorites] = useState({ key: '', names: new Set<string>(), temporary: false })
+  const search = useRef<HTMLInputElement>(null)
   const sessionID = userScope ? '' : session?.id ?? ''
   const workspace = userScope ? '' : session?.workspace_path ?? ''
   const root = userScope ? homePath : workspace
@@ -84,6 +96,9 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
         if (!current) return
         setHomePath(catalog.home_path)
         setIgnoredConflicts(readIgnoredBridgeConflicts(catalog.home_path))
+        const key = skillFavoritesKey(userScope ? 'user' : 'repo', catalog.home_path, sessionID)
+        const names = readSkillFavorites(key)
+        setFavorites((current) => current.key === key ? current : { key, names, temporary: false })
         setSkills(catalog.skills)
       } catch (reason) {
         if (current) {
@@ -97,6 +112,20 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
     void load()
     return () => { current = false }
   }, [refresh, sessionID, userScope, workspace])
+
+  const updateFavorite = (name: string, favorite: boolean, previousName = name) => {
+    const names = new Set(favorites.names)
+    names.delete(previousName)
+    if (favorite) names.add(name)
+    const temporary = !writeSkillFavorites(favorites.key, names)
+    setFavorites({ key: favorites.key, names, temporary })
+  }
+
+  const clearFilters = () => {
+    setQuery('')
+    setFavoritesOnly(false)
+    search.current?.focus()
+  }
 
   const setConflictIgnored = (name: string, ignored: boolean) => {
     const next = ignored
@@ -146,11 +175,14 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
         : userScope
           ? await createUserSkill(input)
           : await createRepositorySkill(sessionID, input)
+      if (form.currentName && form.currentName !== saved.directory_name && favorites.names.has(form.currentName)) {
+        updateFavorite(saved.directory_name, true, form.currentName)
+      }
       setForm(null)
       setNotice(
         saved.claude_bridge.status === 'linked'
           ? `Saved ${saved.name}.`
-          : `Saved ${saved.name}; its Claude bridge needs attention.`,
+          : `Saved ${saved.name}. Its Claude bridge needs attention.`,
       )
       reload()
     } catch (saveError) {
@@ -175,44 +207,86 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
     }
   }
 
+  const entries = useMemo(() => skillCatalogEntries(skills), [skills])
+  const results = filterSkillCatalog(entries, query, favoritesOnly ? favorites.names : undefined)
+  const filtering = favoritesOnly || Boolean(query.trim())
+  const favoriteCount = skills.filter((skill) => favorites.names.has(skill.directory_name)).length
   const missingBridges = skills.filter((skill) => skill.claude_bridge.status === 'missing').length
+  const bridgeErrors = skills.filter((skill) => skill.claude_bridge.status === 'error').length
   const bridgeConflicts = skills.filter((skill) =>
-    skill.claude_bridge.status === 'error' ||
-    (skill.claude_bridge.status === 'conflict' && !ignoredConflicts.includes(skill.directory_name)),
+    skill.claude_bridge.status === 'conflict' && !ignoredConflicts.includes(skill.directory_name),
   ).length
   const title = userScope ? 'User skills' : 'Repository skills'
-  const skillPath = userScope
-    ? `${homePath || '~'}/.agents/skills`
-    : `${session?.workspace_path ?? ''}/.agents/skills`
+  const skillPath = `${root || (userScope ? '~' : '')}/.agents/skills`
+  const ready = !loading && !loadError
+  const count = ready && (
+    <span role="status" className="text-xs tabular-nums text-muted-foreground">
+      {filtering && `${results.length} of `}{skills.length} {skills.length === 1 ? 'skill' : 'skills'}
+    </span>
+  )
 
   return (
     <div className={userScope ? 'h-full overflow-y-auto bg-background' : `${embedded ? '' : 'repository-skills-body px-3 pb-3 '}flex h-full min-h-0 flex-col overflow-y-auto`}>
       <SettingsPanel className={userScope ? 'dashboard-overview-content mx-auto max-w-5xl px-4 sm:px-6 lg:px-8' : embedded ? undefined : 'px-0 pt-0'}>
-        <section className={embedded ? 'shrink-0' : 'shrink-0 rounded-lg border border-border/80 bg-background/72 p-4 shadow-sm'} aria-label={embedded ? "Repository skills" : undefined} aria-labelledby={embedded ? undefined : "repository-skills-heading"}>
+        <section className="grid min-w-0 grid-cols-1 gap-3" aria-label={embedded ? title : undefined} aria-labelledby={embedded ? undefined : 'repository-skills-heading'}>
           <SettingsToolbar>
-            {embedded ? (
-              <div className="flex items-center gap-1">
-                <span className="text-xs text-muted-foreground">{skills.length} {skills.length === 1 ? 'skill' : 'skills'}</span>
-                <SettingsInfo label="Repository skills"><p className="font-mono text-xs">{skillPath}</p><p>Claude bridges link repository skills into the Claude skills directory. Repair restores missing links.</p></SettingsInfo>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                {userScope && onOpenSessions ? <Button type="button" size="icon" variant="ghost" aria-label="Open sessions" onClick={onOpenSessions} className="-ml-2 lg:hidden"><Menu /></Button> : null}
+                {!embedded && (
+                  <>
+                    <BookOpen className="size-5 text-primary" aria-hidden="true" />
+                    <h1 id="repository-skills-heading" className="text-(length:--text-session) font-semibold">{title}</h1>
+                  </>
+                )}
+                {count}
+                <SettingsInfo label={title}>
+                  {embedded && <p className="font-mono text-xs">{skillPath}</p>}
+                  <p>Check Skills in the session composer to see which skills the agent can use.</p>
+                  <p>A Claude bridge links a skill into the Claude skills directory. Repair creates missing links and leaves existing entries alone.</p>
+                </SettingsInfo>
               </div>
-            ) : (
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  {userScope && onOpenSessions ? <Button type="button" size="icon" variant="ghost" aria-label="Open sessions" onClick={onOpenSessions} className="-ml-2 shrink-0 lg:hidden"><Menu /></Button> : null}
-                  <BookOpen className="size-5 text-primary" aria-hidden="true" />
-                  <h1 id="repository-skills-heading" className="text-base font-semibold">{title}</h1>
-                  <Badge variant="secondary">{skills.length}</Badge>
-                </div>
-                <p className="mt-1 truncate text-xs text-muted-foreground" title={skillPath}>
-                  {skillPath}
-                </p>
+              {!embedded && <p className="mt-1 font-mono text-xs text-muted-foreground">{skillPath}</p>}
+            </div>
+            <Button size="sm" disabled={!ready || Boolean(busy) || Boolean(form)} onClick={() => setForm(emptyForm())}>
+              <Plus />New skill
+            </Button>
+          </SettingsToolbar>
+          {ready && skills.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-0 flex-[1_1_12rem]">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input
+                  type="search"
+                  ref={search}
+                  aria-label="Search skills"
+                  placeholder="Search skills"
+                  className="pl-9"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape' && query && !event.nativeEvent.isComposing) {
+                      event.stopPropagation()
+                      setQuery('')
+                    }
+                  }}
+                />
               </div>
-            )}
-            <div className="flex flex-wrap gap-2">
-              {(!embedded || missingBridges > 0) && <Button
+              <Button variant="outline" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly(!favoritesOnly)}
+                className="aria-pressed:border-primary aria-pressed:bg-selected aria-pressed:text-link">
+                <Star className={favoritesOnly ? 'fill-current' : undefined} />Favorites
+                <span className="tabular-nums" aria-hidden="true">{favoriteCount}</span>
+              </Button>
+            </div>
+          )}
+          {favorites.temporary && <p role="status" className="text-xs text-warning">Storage unavailable. Favorite changes only apply in this view.</p>}
+          {ready && !filtering && missingBridges > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-(length:--control-text) text-muted-foreground">
+              <span>{missingBridges} missing Claude {missingBridges === 1 ? 'bridge' : 'bridges'}</span>
+              <Button
                 size="sm"
                 variant="outline"
-                disabled={Boolean(busy) || missingBridges === 0}
+                disabled={Boolean(busy)}
                 onClick={() => void perform('repair-all', async () => {
                   const result = userScope
                     ? await repairUserSkillClaudeBridges()
@@ -221,25 +295,26 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
                 })}
               >
                 <RefreshCw />Repair Claude bridges
-              </Button>}
-              <Button size="sm" disabled={loading || Boolean(loadError) || Boolean(busy) || Boolean(form)} onClick={() => setForm(emptyForm())}>
-                <Plus />New skill
               </Button>
             </div>
-          </SettingsToolbar>
-          {bridgeConflicts > 0 ? (
-            <div className="mt-4 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
-              {bridgeConflicts} Claude {bridgeConflicts === 1 ? 'path has a conflict' : 'paths have conflicts'}. Existing entries were left untouched.
+          )}
+          {ready && !filtering && (bridgeConflicts > 0 || bridgeErrors > 0) && (
+            <div className="flex items-start gap-2 text-(length:--control-text) text-warning">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <div>
+                {bridgeConflicts > 0 && <p>{bridgeConflicts} Claude {bridgeConflicts === 1 ? 'path has a conflict' : 'paths have conflicts'}. Existing entries were left untouched.</p>}
+                {bridgeErrors > 0 && <p>Couldn’t check {bridgeErrors} Claude {bridgeErrors === 1 ? 'bridge' : 'bridges'}.</p>}
+              </div>
             </div>
-          ) : null}
-          {error ? <div role="alert" className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
+          )}
+          {error ? <div role="alert" className="text-destructive">{error}</div> : null}
           {loadError ? (
-            <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 text-destructive">
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-destructive">
               <p>Couldn’t load {title.toLowerCase()}. {loadError}</p>
               <Button size="sm" variant="outline" onClick={reload}><RefreshCw />Retry</Button>
             </div>
           ) : null}
-          {notice ? <div role="status" className="mt-4 rounded-md border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300">{notice}</div> : null}
+          {notice ? <div role="status" className="text-success">{notice}</div> : null}
         </section>
 
         {form ? <SkillEditor userScope={userScope} form={form} setForm={setForm} saving={busy === 'save'} onSave={() => void save()} onCancel={() => setForm(null)} /> : null}
@@ -249,86 +324,155 @@ function ScopedSkills({ session, onOpenFile, userScope = false, onOpenSessions, 
         ) : null}
         {loading ? <div role="status" className="p-6 text-center text-sm text-muted-foreground">Loading {title.toLowerCase()}…</div> : null}
 
-        {skills.map((skill) => {
-          const conflictIgnored = skill.claude_bridge.status === 'conflict' && ignoredConflicts.includes(skill.directory_name)
-          return <section key={skill.directory_name} className="border-t border-border/70 pt-4">
-            <div className="flex items-start gap-3">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-semibold">{skill.name || skill.directory_name}</h2>
-                  {skill.validation_errors.length > 0 && <Badge variant="warning">Needs repair</Badge>}
-                  <SettingsInfo label={skill.name || skill.directory_name}>
-                <div className="grid gap-2 text-xs text-muted-foreground">
-                  <span className="font-mono">{skill.path}</span>
-                  <span>{skill.resource_count} supporting {skill.resource_count === 1 ? 'file' : 'files'}</span>
-                  {skill.modified_at ? <span>Updated {formatDate(skill.modified_at)}</span> : null}
-                </div>
-                  </SettingsInfo>
-                  <BridgeBadge skill={skill} ignored={conflictIgnored} />
-                  {skill.linked ? <Badge variant="outline">Linked bundle</Badge> : null}
-                </div>
-                {skill.description ? <p className="mt-1 text-sm text-muted-foreground">{skill.description}</p> : null}
-                {skill.validation_errors.length > 0 ? (
-                  <div className="mt-3 flex gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                    <ul className="list-inside list-disc">{skill.validation_errors.map((message) => <li key={message}>{message}</li>)}</ul>
-                  </div>
-                ) : null}
-                {skill.claude_bridge.message && !conflictIgnored ? <p className="mt-2 text-xs text-muted-foreground">Claude: {skill.claude_bridge.message}</p> : null}
-              </div>
-              <div className="flex max-w-[45%] flex-wrap justify-end gap-2">
-                {!skill.editable && onOpenFile ? <Button size="sm" variant="outline" onClick={() => onOpenFile(skill.path)}><FileCode2 />Open SKILL.md</Button> : null}
-                {skill.claude_bridge.status === 'missing' ? (
-                  <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void perform(
-                    `bridge-${skill.directory_name}`,
-                    () => userScope ? repairUserSkillClaudeBridge(skill.directory_name) : repairRepositorySkillClaudeBridge(sessionID, skill.directory_name),
-                    `Linked ${skill.name} for Claude.`,
-                  )}><Link2 />Link Claude</Button>
-                ) : null}
-                {skill.claude_bridge.status === 'conflict' ? (
-                  <>
-                    <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => setConflictIgnored(skill.directory_name, !conflictIgnored)}>
-                      {conflictIgnored ? <RefreshCw /> : <Check />}{conflictIgnored ? 'Reconsider' : 'Keep existing'}
-                    </Button>
+        {ready && skills.length > 0 && results.length === 0 && (
+          <div className="border-t border-border py-6 text-center">
+            <p className="mb-2 text-muted-foreground">
+              {favoritesOnly && favoriteCount === 0 ? 'No favorites yet. Star a skill to find it here.' : 'No skills match these filters.'}
+            </p>
+            <Button size="sm" variant="outline" onClick={clearFilters}>Clear filters</Button>
+          </div>
+        )}
+        {ready && results.length > 0 && (
+          <ul className="min-w-0 divide-y divide-border border-y border-border">
+            {results.map((entry) => {
+              const { skill } = entry
+              const name = skill.directory_name
+              const favorite = favorites.names.has(name)
+              const conflictIgnored = skill.claude_bridge.status === 'conflict' && ignoredConflicts.includes(name)
+              return (
+                <li key={name} className="min-w-0 py-(--table-space)">
+                  <SkillPreview entry={entry}>
                     <Button
-                      size="sm"
-                      variant="outline"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Favorite ${name}`}
+                      aria-pressed={favorite}
+                      title={favorite ? 'Remove from favorites' : 'Add to favorites'}
+                      className="text-muted-foreground aria-pressed:text-warning"
                       disabled={Boolean(busy)}
                       onClick={() => {
-                        if (!window.confirm(`Replace the existing Claude entry for “${skill.directory_name}” with a bridge? Threave will move it to a timestamped backup first.`)) return
-                        void perform(`replace-${skill.directory_name}`, async () => {
-                          const result = userScope
-                            ? await repairUserSkillClaudeBridge(skill.directory_name, true)
-                            : await repairRepositorySkillClaudeBridge(sessionID, skill.directory_name, true)
-                          setConflictIgnored(skill.directory_name, false)
-                          setNotice(result.backup_path ? `Linked ${skill.name} for Claude. The previous entry is backed up at ${result.backup_path}.` : `Linked ${skill.name} for Claude.`)
-                        })
+                        updateFavorite(name, !favorite)
+                        if (favoritesOnly) search.current?.focus()
                       }}
-                    ><Link2 />Replace with bridge</Button>
-                  </>
-                ) : null}
-                <SettingsActions name={skill.name || skill.directory_name}>
-                <SettingsAction disabled={!skill.editable || Boolean(busy) || Boolean(form)} onSelect={() => void edit(skill)}><Pencil />Edit</SettingsAction>
-                <SettingsAction
-                  disabled={Boolean(busy)}
-                  onSelect={() => {
-                    const resources = skill.resource_count ? ` and ${skill.resource_count} supporting ${skill.resource_count === 1 ? 'file' : 'files'}` : ''
-                    if (window.confirm(`Delete “${skill.directory_name}”${resources}? This removes the entire bundle.`)) {
-                      void perform(
-                        `delete-${skill.directory_name}`,
-                        () => userScope ? deleteUserSkill(skill.directory_name) : deleteRepositorySkill(sessionID, skill.directory_name),
-                        `Deleted ${skill.directory_name}.`,
-                      )
-                    }
-                  }}
-                ><Trash2 />Delete</SettingsAction>
-                </SettingsActions>
-              </div>
-            </div>
-          </section>
-        })}
+                    >
+                      <Star className={favorite ? 'fill-current' : undefined} />
+                    </Button>
+                    <SettingsActions name={name}>
+                      <SettingsAction disabled={!skill.editable || Boolean(busy) || Boolean(form)} onSelect={() => void edit(skill)}><Pencil />Edit</SettingsAction>
+                      <SettingsAction
+                        disabled={Boolean(busy)}
+                        onSelect={() => {
+                          const resources = skill.resource_count ? ` and ${skill.resource_count} supporting ${skill.resource_count === 1 ? 'file' : 'files'}` : ''
+                          if (window.confirm(`Delete “${name}”${resources}? This removes the entire bundle.`)) {
+                            void perform(`delete-${name}`, async () => {
+                              if (userScope) await deleteUserSkill(name)
+                              else await deleteRepositorySkill(sessionID, name)
+                              if (favorite) updateFavorite(name, false)
+                            }, `Deleted ${name}.`)
+                          }
+                        }}
+                      ><Trash2 />Delete</SettingsAction>
+                    </SettingsActions>
+                  </SkillPreview>
+                  {skill.validation_errors.length > 0 && (
+                    <div className="mt-2 flex items-start gap-2 text-(length:--control-text) text-warning">
+                      <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                      <ul>{skill.validation_errors.map((message) => <li key={message}>{message}</li>)}</ul>
+                    </div>
+                  )}
+                  {skill.claude_bridge.message && !conflictIgnored ? <p className="mt-2 text-(length:--control-text) text-warning">Claude: {skill.claude_bridge.message}</p> : null}
+                  <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
+                    <BridgeBadge skill={skill} ignored={conflictIgnored} />
+                    {!skill.editable && onOpenFile ? <Button size="sm" variant="outline" onClick={() => onOpenFile(skill.path)}><FileCode2 />Open SKILL.md</Button> : null}
+                    {skill.claude_bridge.status === 'missing' ? (
+                      <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void perform(
+                        `bridge-${name}`,
+                        () => userScope ? repairUserSkillClaudeBridge(name) : repairRepositorySkillClaudeBridge(sessionID, name),
+                        `Linked ${name} for Claude.`,
+                      )}><Link2 />Link Claude</Button>
+                    ) : null}
+                    {skill.claude_bridge.status === 'conflict' ? (
+                      <>
+                        <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => setConflictIgnored(name, !conflictIgnored)}>
+                          {conflictIgnored ? <RefreshCw /> : <Check />}{conflictIgnored ? 'Reconsider' : 'Keep existing'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={Boolean(busy)}
+                          onClick={() => {
+                            if (!window.confirm(`Replace the existing Claude entry for “${name}” with a bridge? Threave will move it to a timestamped backup first.`)) return
+                            void perform(`replace-${name}`, async () => {
+                              const result = userScope
+                                ? await repairUserSkillClaudeBridge(name, true)
+                                : await repairRepositorySkillClaudeBridge(sessionID, name, true)
+                              setConflictIgnored(name, false)
+                              setNotice(result.backup_path ? `Linked ${name} for Claude. The previous entry is backed up at ${result.backup_path}.` : `Linked ${name} for Claude.`)
+                            })
+                          }}
+                        ><Link2 />Replace with bridge</Button>
+                      </>
+                    ) : null}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
       </SettingsPanel>
     </div>
+  )
+}
+
+function SkillPreview({ entry, children }: { entry: SkillCatalogEntry; children: ReactNode }) {
+  const [expanded, setExpanded] = useState(false)
+  const detailsID = useId()
+  const { skill, label, invocation, purpose } = entry
+  const updated = expanded && skill.modified_at && formatDate(skill.modified_at)
+  return (
+    <>
+      <div className="flex min-w-0 items-start gap-1">
+        <div className="min-w-0 flex-1">
+          <div className="flex min-h-(--control-small) flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 className="min-w-0">
+              <button
+                type="button"
+                className="flex min-h-(--control-small) max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-left font-semibold hover:text-link"
+                aria-expanded={expanded}
+                aria-controls={detailsID}
+                onClick={() => setExpanded(!expanded)}
+              >
+                <ChevronRight aria-hidden="true" className={`size-4 shrink-0 text-muted-foreground ${expanded ? 'rotate-90' : ''}`} />
+                {label}
+                {skill.name !== skill.directory_name && <span className="sr-only"> in {skill.directory_name}</span>}
+              </button>
+            </h2>
+            {invocation ? <code className="min-w-0 text-(length:--text-code) text-link">{invocation}</code> : (
+              <>
+                <code className="min-w-0 text-xs text-muted-foreground">{skill.directory_name}</code>
+                <Badge variant="warning">Needs repair</Badge>
+              </>
+            )}
+            {skill.linked && <Badge variant="outline">Linked bundle</Badge>}
+          </div>
+        </div>
+        {children}
+      </div>
+      {!expanded && purpose && <p className="truncate pl-[1.375rem] text-(length:--control-text) text-muted-foreground">{purpose}</p>}
+      <div id={detailsID} hidden={!expanded}>
+        {expanded && (
+          <div className="mt-1 space-y-2 border-l-2 border-primary/40 pl-3">
+            <p className="whitespace-pre-wrap leading-relaxed">{skill.description || 'No description available.'}</p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <code>{skill.path}</code>
+              <span>{skill.resource_count} supporting {skill.resource_count === 1 ? 'file' : 'files'}</span>
+              {updated && <span>Updated {updated}</span>}
+              {skill.claude_bridge.status === 'linked' && <span className="inline-flex items-center gap-1"><Link2 className="size-3.5" aria-hidden="true" />Claude bridge linked</span>}
+            </div>
+          </div>
+        )}
+      </div>
+    </>
   )
 }
 
@@ -356,12 +500,15 @@ function BridgeBadge({ skill, ignored = false }: { skill: RepositorySkill; ignor
   const status = skill.claude_bridge.status
   if (status === 'linked') return null
   const variant: BadgeProps['variant'] = status === 'missing' ? 'outline' : 'warning'
-  return <Badge variant={variant}>Claude {status}</Badge>
+  return <Badge variant={variant}>Claude bridge {status}</Badge>
 }
 
 function emptyForm(): FormState { return { currentName: null, name: '', description: '', instructions: '# Instructions\n\n' } }
-function errorMessage(error: unknown) { return error instanceof Error ? error.message : 'Repository skill request failed' }
-function formatDate(value: string) { return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) }
+function errorMessage(error: unknown) { return error instanceof Error && error.message ? error.message : 'Skill request failed.' }
+function formatDate(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
 
 const ignoredBridgeConflictsStorageKey = 'gorchestra.repository-skills.ignored-claude-conflicts'
 
