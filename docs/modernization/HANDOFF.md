@@ -23,3 +23,8 @@ then real shell and Atlas screenshots. Review E10a separately when ready.
 14:50 UTC · After interruption lead checked the roster and unchanged catalog
 branch. Transferred E10a to catalog_resume. E03e findings preserved and
 E03f scoped Git changes claimed for inspector. E04a layout on train.
+
+14:58 UTC · Lead E04a initial shell and user-requested loopback preview live.
+See tasks/E04a. Keep it running. Continue compact tree, inspector, status
+and browser verification. E03f worker e882ea1d ready for lead join. E10a
+clean partial tip 5eb05409, ownership transferred to catalog_finish.

@@ -1,6 +1,6 @@
 import { FileDirectory } from '@/lib/file-references'
 import { useReadSync, useSessionReads, withServerReads } from '@/hooks/use-session-reads'
-import { Folder, Menu, MessageSquare, MoreHorizontal, Plus, RefreshCw, Settings, Square, Terminal, WifiOff, X } from 'lucide-react'
+import { Folder, PanelRight, Menu, MessageSquare, MoreHorizontal, Plus, RefreshCw, Settings, Square, Terminal, WifiOff, X } from 'lucide-react'
 import {
   lazy,
   Suspense,
@@ -10,8 +10,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type KeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react'
 import './App.css'
@@ -71,7 +69,10 @@ import { useFavicon } from '@/hooks/use-favicon'
 import { usePushNotifications } from '@/hooks/use-push-notifications'
 import { useReleaseUpdate } from '@/hooks/use-release-update'
 import { useClientPerformanceTelemetry } from '@/hooks/use-client-performance-telemetry'
-import { useDesktopLayout, useRailContentPreference } from '@/hooks/use-rail-content'
+import { useWorkspaceLayout } from '@/hooks/use-workspace-layout'
+import { PaneResizeHandle } from '@/components/pane-resize-handle'
+import { ApplicationHeader, WorkspaceTarget } from '@/components/application-header'
+import { useRailContentPreference } from '@/hooks/use-rail-content'
 import { useTheme } from '@/hooks/use-theme'
 import { useWorkspaceFileRefresh } from '@/hooks/use-workspace-file-refresh'
 import { Button } from '@/components/ui/button'
@@ -152,11 +153,6 @@ import {
 const RepositorySkills = lazy(() => import('@/components/repository-skills').then((module) => ({ default: module.RepositorySkills })))
 
 type SessionRouteHistoryMode = 'push' | 'replace' | 'none'
-type PaneSide = 'left' | 'right'
-type PaneWidths = {
-  left: number
-  right: number
-}
 type AppView = SessionRouteView
 type OpenWorkspaceFile = { workspace: string, file: WorkspaceFileContent }
 type WorkspaceFileNotice = 'changed' | 'draft-conflict' | 'deleted'
@@ -172,22 +168,12 @@ type InitialSessionState = {
 }
 
 const debugStorageKeyPrefix = 'gorchestra.session-debug.'
-const paneWidthsStorageKey = 'gorchestra.pane-widths.v1'
 const sessionSeenSeqStorageKey = 'gorchestra.session-seen-seq.v1'
 const lastSelectedSessionStorageKey = 'gorchestra.last-selected-session.v1'
 const showArchivedSessionsStorageKey = 'gorchestra.show-archived-sessions.v1'
 const dashboardActivityRefreshDelayMs = 750
 const maximumActivityReconnectDelayMs = 15_000
 const offlineReconnectDelayMs = 5_000
-const defaultPaneWidths: PaneWidths = { left: 348, right: 344 }
-const paneLimits = {
-  leftMin: 224,
-  leftMax: 560,
-  rightMin: 300,
-  rightMax: 640,
-  centerMin: 520,
-}
-
 function App() {
   const [clientDebug, setClientDebug] = useState(clientDebugEnabled)
   const debugTransportRef = useRef(createClientDebugTransport())
@@ -225,7 +211,9 @@ function App() {
   const [confirmArchiveSessionID, setConfirmArchiveSessionID] = useState<string | null>(null)
   const [confirmSessionAction, setConfirmSessionAction] = useState<PendingSessionAction | null>(null)
   const [pendingSessionAction, setPendingSessionAction] = useState<PendingSessionAction | null>(null)
-  const [paneWidths, setPaneWidths] = useState<PaneWidths>(() => loadPaneWidths())
+  const layout = useWorkspaceLayout(selectedSessionID)
+  const [newWorkspace, setNewWorkspace] = useState('')
+  const drawerOpener = useRef<HTMLButtonElement | null>(null)
   const [openFile, setOpenFile] = useState<OpenWorkspaceFile | null>(null)
   const [workspaceFileNotice, setWorkspaceFileNotice] = useState<WorkspaceFileNotice | null>(null)
   const [workspaceFileDirty, setWorkspaceFileDirty] = useState(false)
@@ -262,7 +250,6 @@ function App() {
   const showArchivedSessionsRef = useRef(showArchivedSessions)
   const sessionListLoadedRef = useRef(initialSessionState.seededCachedSession)
   const selectedEventsRef = useRef<AgentEvent[]>([])
-  const paneWidthsRef = useRef(paneWidths)
   const dashboardRefreshTimerRef = useRef<number | null>(null)
   const activityCursorRef = useRef(0)
   const activitySnapshotReadyRef = useRef(false)
@@ -280,8 +267,7 @@ function App() {
   const openWorkspaceFile = openFile?.workspace === workspace ? openFile.file : null
   const openWorkspaceFilePath = openWorkspaceFile?.path
   const railContent = useRailContentPreference()
-  const desktop = useDesktopLayout()
-  const filesVisible = appView === 'files' || (desktop && railContent.mode === 'files')
+  const filesVisible = appView === 'files' || (layout.inspectorVisible && railContent.mode === 'files')
   const { fileRefreshKey, scheduleWorkspaceFileRefresh } = useWorkspaceFileRefresh(
     workspaceSessionID, workspace, serverReachable && filesVisible, selectedSession?.status === 'running',
   )
@@ -653,11 +639,6 @@ function App() {
     showArchivedSessionsRef.current = showArchivedSessions
     saveShowArchivedSessionsPreference(showArchivedSessions)
   }, [showArchivedSessions])
-
-  useEffect(() => {
-    paneWidthsRef.current = paneWidths
-    savePaneWidths(paneWidths)
-  }, [paneWidths])
 
   useEffect(() => {
     function handlePopState() {
@@ -1852,62 +1833,6 @@ function App() {
     writeSpotlightResultRoute(session, 'session', null, { eventSeq: seq })
   }, [])
 
-  function beginPaneResize(side: PaneSide, event: ReactPointerEvent<HTMLButtonElement>) {
-    if (event.button !== 0) {
-      return
-    }
-    event.preventDefault()
-
-    const startX = event.clientX
-    const startWidths = paneWidthsRef.current
-    const previousCursor = document.documentElement.style.cursor
-    const previousUserSelect = document.body.style.userSelect
-    document.documentElement.style.cursor = 'col-resize'
-    document.body.style.userSelect = 'none'
-
-    function handlePointerMove(moveEvent: PointerEvent) {
-      const delta = moveEvent.clientX - startX
-      const nextWidths =
-        side === 'left'
-          ? { ...startWidths, left: startWidths.left + delta }
-          : { ...startWidths, right: startWidths.right - delta }
-      setPaneWidths(clampPaneWidths(nextWidths, side))
-    }
-
-    function handlePointerUp() {
-      document.documentElement.style.cursor = previousCursor
-      document.body.style.userSelect = previousUserSelect
-      window.removeEventListener('pointermove', handlePointerMove)
-      window.removeEventListener('pointerup', handlePointerUp)
-      window.removeEventListener('pointercancel', handlePointerUp)
-    }
-
-    window.addEventListener('pointermove', handlePointerMove)
-    window.addEventListener('pointerup', handlePointerUp)
-    window.addEventListener('pointercancel', handlePointerUp)
-  }
-
-  function handlePaneResizeKey(side: PaneSide, event: KeyboardEvent<HTMLButtonElement>) {
-    const step = event.shiftKey ? 48 : 16
-    let direction = 0
-    if (event.key === 'ArrowLeft') direction = side === 'left' ? -1 : 1
-    if (event.key === 'ArrowRight') direction = side === 'left' ? 1 : -1
-    if (direction === 0) {
-      return
-    }
-
-    event.preventDefault()
-    setPaneWidths((current) =>
-      clampPaneWidths(
-        {
-          ...current,
-          [side]: current[side] + direction * step,
-        },
-        side,
-      ),
-    )
-  }
-
   const handleShowArchivedSessionsChange = useCallback(
     (showArchived: boolean) => {
       showArchivedSessionsRef.current = showArchived
@@ -2005,7 +1930,13 @@ function App() {
     notificationAction: renderNotificationsPopover(),
     appMenuAction: renderAppMenu(),
   }
-  const list = <SessionList {...sessionListProps} />
+  const workspaceTarget = {
+    currentWorkspace: selectedSession?.workspace_path ?? '',
+    newWorkspace,
+    onWorkspace: setNewWorkspace,
+    createDisabled: !serverReachable,
+  }
+  const list = <SessionList {...sessionListProps} variant="integrated" />
   const mobileList = <SessionList {...sessionListProps} variant="embedded" />
   const displayedAppView: AppView = serverReachable || appView === 'files' ? appView : 'session'
   const confirmActionPending =
@@ -2021,6 +1952,11 @@ function App() {
     <SessionViewNavigation
       view={displayedAppView}
       consoleActions={consoleActions}
+      inspectorOpen={layout.inspectorVisible}
+      onToggleInspector={trigger => {
+        drawerOpener.current = trigger
+        layout.toggle('right')
+      }}
       onSelect={(view) => {
         if (serverReachable) selectAppView(view)
       }}
@@ -2053,24 +1989,71 @@ function App() {
   const unavailableSessionRoute = !loadingSessions && isSessionLocation() && !selectedSession &&
     serverReachable
 
+  const inspector = (
+    <RunHealthRail
+      session={selectedSession}
+      resolvingSessionID={resolvingSelectedSessionID}
+      events={events}
+      activityEvents={liveEvents}
+      streamState={streamState}
+      streamError={chatErrorMessage}
+      fileRefreshKey={fileRefreshKey}
+      contentMode={railContent.mode}
+      onContentModeChange={railContent.setMode}
+      contentActive={layout.inspectorVisible}
+      hasOlderEvents={hasOlderEvents}
+      hasNewerEvents={hasNewerEvents}
+      loadingOlderEvents={loadingOlderEvents}
+      loadingNewerEvents={loadingNewerEvents}
+      onLoadOlderEvents={loadOlderEvents}
+      onLoadNewerEvents={loadNewerEvents}
+      onJumpToLatest={handleJumpToLatest}
+      visibleSequenceRange={transcriptVisibleRange}
+      focusedEventSeq={focusedEventSeq}
+      onSelectConversationSeq={seq => { layout.closeDrawer(); handleSelectConversationSeq(seq) }}
+      onClear={() => {
+        requestSessionAction('clear')
+        return Promise.resolve()
+      }}
+      onCompact={() => {
+        requestSessionAction('compact')
+        return Promise.resolve()
+      }}
+      onToggleArchive={() => {
+        requestArchiveSession()
+        return Promise.resolve()
+      }}
+      onOpenFile={file => { layout.closeDrawer(); handleOpenWorkspaceFile(file) }}
+      clearPending={
+        selectedSession
+          ? pendingSessionAction?.sessionID === selectedSession.id && pendingSessionAction.action === 'clear'
+          : false
+      }
+      compactPending={
+        selectedSession
+          ? pendingSessionAction?.sessionID === selectedSession.id && pendingSessionAction.action === 'compact'
+          : false
+      }
+      archivePending={selectedSession ? archivingSessionID === selectedSession.id : false}
+      offline={!serverReachable}
+    />
+  )
+
   return (
     <ClientDebugContext.Provider value={clientDebug}>
     <FileDirectory.Provider value={fileDirectory}>
-    <main className="app-shell">
-      <div className="hidden min-h-0 shrink-0 lg:flex" style={paneWidthStyle(paneWidths.left)}>
-        {list}
-      </div>
-
-      {!isGlobalView ? (
-        <PaneResizeHandle
-          label="Resize sessions pane"
-          value={paneWidths.left}
-          min={paneLimits.leftMin}
-          max={paneLimits.leftMax}
-          onPointerDown={(event) => beginPaneResize('left', event)}
-          onKeyDown={(event) => handlePaneResizeKey('left', event)}
-        />
-      ) : null}
+    <main className="app-shell" style={{ '--tree-size': layout.left.value + 'px' } as CSSProperties}>
+      {layout.desktop && (
+        <ApplicationHeader {...sessionListProps} {...workspaceTarget}
+          sidebar={layout.sidebar} onToggleSidebar={() => layout.toggle('left')} />
+      )}
+      <div className="workspace-panes flex min-h-0 flex-1">
+      {layout.desktop && (
+        <div className={cn('min-h-0 shrink-0', layout.sidebar ? 'flex' : 'hidden')} style={{ width: layout.left.value }}>
+          {list}
+        </div>
+      )}
+      {layout.sidebar && <PaneResizeHandle {...layout.pane('left')} />}
 
       <section className="command-workspace flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <div className="relative min-h-0 flex-1 overflow-hidden">
@@ -2119,7 +2102,7 @@ function App() {
               </div>
               <div
                 data-testid="floating-settings-header"
-                className="pointer-events-none absolute inset-x-0 top-0 z-20 hidden p-3 lg:block"
+                className="session-toolbar pointer-events-none absolute inset-x-0 top-0 z-20 hidden p-3 lg:block"
               >
                 <FilesWorkspaceHeader
                   session={selectedSession}
@@ -2245,7 +2228,7 @@ function App() {
               </div>
               <div
                 data-testid="floating-files-header"
-                className="pointer-events-none absolute inset-x-0 top-0 z-20 hidden p-3 lg:block"
+                className="session-toolbar pointer-events-none absolute inset-x-0 top-0 z-20 hidden p-3 lg:block"
               >
                 <FilesWorkspaceHeader
                   session={selectedSession}
@@ -2349,69 +2332,25 @@ function App() {
         </div>
       </section>
 
-      {!isGlobalView ? (
-        <PaneResizeHandle
-          label="Resize details pane"
-          value={paneWidths.right}
-          min={paneLimits.rightMin}
-          max={paneLimits.rightMax}
-          onPointerDown={(event) => beginPaneResize('right', event)}
-          onKeyDown={(event) => handlePaneResizeKey('right', event)}
-        />
-      ) : null}
-
-      <div
-        className={cn('min-h-0 shrink-0', isGlobalView ? 'hidden' : 'hidden lg:flex')}
-        style={paneWidthStyle(paneWidths.right)}
-      >
-        <RunHealthRail
-          session={selectedSession}
-          resolvingSessionID={resolvingSelectedSessionID}
-          events={events}
-          activityEvents={liveEvents}
-          streamState={streamState}
-          streamError={chatErrorMessage}
-          fileRefreshKey={fileRefreshKey}
-          contentMode={railContent.mode}
-          onContentModeChange={railContent.setMode}
-          contentActive={!isGlobalView}
-          hasOlderEvents={hasOlderEvents}
-          hasNewerEvents={hasNewerEvents}
-          loadingOlderEvents={loadingOlderEvents}
-          loadingNewerEvents={loadingNewerEvents}
-          onLoadOlderEvents={loadOlderEvents}
-          onLoadNewerEvents={loadNewerEvents}
-          onJumpToLatest={handleJumpToLatest}
-          visibleSequenceRange={transcriptVisibleRange}
-          focusedEventSeq={focusedEventSeq}
-          onSelectConversationSeq={handleSelectConversationSeq}
-          onClear={() => {
-            requestSessionAction('clear')
-            return Promise.resolve()
-          }}
-          onCompact={() => {
-            requestSessionAction('compact')
-            return Promise.resolve()
-          }}
-          onToggleArchive={() => {
-            requestArchiveSession()
-            return Promise.resolve()
-          }}
-          onOpenFile={handleOpenWorkspaceFile}
-          clearPending={
-            selectedSession
-              ? pendingSessionAction?.sessionID === selectedSession.id && pendingSessionAction.action === 'clear'
-              : false
-          }
-          compactPending={
-            selectedSession
-              ? pendingSessionAction?.sessionID === selectedSession.id && pendingSessionAction.action === 'compact'
-              : false
-          }
-          archivePending={selectedSession ? archivingSessionID === selectedSession.id : false}
-          offline={!serverReachable}
-        />
+      {layout.docked && <PaneResizeHandle {...layout.pane('right')} />}
+      <div className={cn('inspector-dock min-h-0 shrink-0', layout.docked ? 'flex' : 'hidden')}
+        style={{ width: layout.right.value }}>
+        {!layout.drawer && (layout.docked || railContent.mode === 'blocks') && inspector}
       </div>
+      </div>
+
+      <Dialog open={layout.drawer} onOpenChange={open => { if (!open) layout.closeDrawer() }}>
+        <DialogContent aria-describedby={undefined} className="inspector-drawer"
+          onCloseAutoFocus={event => {
+            if (drawerOpener.current?.isConnected) {
+              event.preventDefault()
+              drawerOpener.current.focus()
+            }
+          }}>
+          <DialogTitle className="border-b px-4 py-3 text-base">Inspector</DialogTitle>
+          <div className="min-h-0 overflow-y-auto">{inspector}</div>
+        </DialogContent>
+      </Dialog>
 
       <SessionActionConfirmDialog
         request={confirmSessionAction}
@@ -2483,13 +2422,17 @@ function App() {
               </div>
             </div>
           </DialogHeader>
-          <div className="min-h-0 overflow-hidden">{mobileList}</div>
+          <div className="flex min-h-0 flex-col overflow-hidden">
+            <div className="mobile-workspace px-3 pt-1"><WorkspaceTarget {...workspaceTarget}/></div>
+            {mobileList}
+          </div>
         </DialogContent>
       </Dialog>
       <CreateSessionDialog
         open={createOpen}
         onOpenChange={handleCreateOpenChange}
         parentSession={createParentSession}
+        initialWorkspace={newWorkspace}
         onCreate={handleCreate}
       />
       <MoveSessionDialog
@@ -2527,7 +2470,11 @@ function SessionViewNavigation({
   view,
   onSelect,
   consoleActions,
+  inspectorOpen,
+  onToggleInspector,
 }: {
+  inspectorOpen: boolean
+  onToggleInspector: (trigger: HTMLButtonElement) => void
   view: AppView
   onSelect: (view: AppView) => void
   consoleActions?: ConsoleActions
@@ -2542,7 +2489,6 @@ function SessionViewNavigation({
     { view: 'settings', label: 'Show session settings', icon: <Settings className="size-4" /> },
   ]
   const primaryView = isSessionSettingsView(view) ? 'settings' : view
-  const activeIndex = Math.max(0, views.findIndex((item) => item.view === primaryView))
 
   useEffect(() => {
     if (!open) return
@@ -2565,29 +2511,20 @@ function SessionViewNavigation({
   }
 
   return (
-    <div className="flex shrink-0 items-center gap-1">
-      <div className="relative grid shrink-0 grid-cols-4 rounded-md bg-muted p-1 shadow-inner">
-        <span
-          aria-hidden="true"
-          className="absolute bottom-1 left-1 top-1 w-8 rounded-sm bg-background shadow-sm transition-transform duration-150 ease-out"
-          style={{ transform: `translateX(${activeIndex * 2}rem)` }}
-        />
-        {views.map((item) => (
-          <button
-            key={item.view}
-            type="button"
-            aria-label={item.label}
-            aria-pressed={primaryView === item.view}
-            className={cn(
-              'relative z-10 flex h-8 w-8 items-center justify-center rounded-sm border-0 bg-transparent p-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              primaryView === item.view ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
-            )}
-            onClick={() => select(item.view)}
-          >
+    <div className="session-view-controls">
+      <nav aria-label="Session views">
+        {views.map(item => (
+          <button key={item.view} type="button" aria-label={item.label} title={item.label}
+            aria-pressed={primaryView === item.view} onClick={() => select(item.view)}>
             {item.icon}
+            {item.view !== 'settings' && <span>{item.view === 'session' ? 'Chat' : item.view === 'files' ? 'Files' : 'Terminal'}</span>}
           </button>
         ))}
-      </div>
+      </nav>
+      <button type="button" className="inspector-toggle" aria-expanded={inspectorOpen}
+        aria-label={inspectorOpen ? 'Close inspector' : 'Open inspector'}
+        title={inspectorOpen ? 'Close inspector' : 'Open inspector'}
+        onClick={event => onToggleInspector(event.currentTarget)}><PanelRight/></button>
       {consoleActions ? <div ref={menuRef} className="relative shrink-0 lg:hidden">
         <Button
           ref={triggerRef}
@@ -2782,37 +2719,6 @@ function sessionActionDialogCopy(action: SessionContextAction, agentType?: strin
   }
 }
 
-function PaneResizeHandle({
-  label,
-  value,
-  min,
-  max,
-  onPointerDown,
-  onKeyDown,
-}: {
-  label: string
-  value: number
-  min: number
-  max: number
-  onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void
-  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void
-}) {
-  return (
-    <button
-      type="button"
-      role="separator"
-      aria-label={label}
-      aria-orientation="vertical"
-      aria-valuemin={min}
-      aria-valuemax={max}
-      aria-valuenow={Math.round(value)}
-      className="pane-resize-handle hidden shrink-0 lg:block"
-      onPointerDown={onPointerDown}
-      onKeyDown={onKeyDown}
-    />
-  )
-}
-
 async function includeSelectedSession(sessions: Session[], selectedSessionID: string | null) {
   if (!selectedSessionID || sessions.some((session) => session.id === selectedSessionID)) {
     return sessions
@@ -2848,93 +2754,6 @@ function removeSetValue(current: ReadonlySet<string>, value: string) {
   const next = new Set(current)
   next.delete(value)
   return next
-}
-
-function paneWidthStyle(width: number): CSSProperties {
-  return { width: `${Math.round(width)}px` }
-}
-
-function loadPaneWidths() {
-  if (typeof window === 'undefined') {
-    return defaultPaneWidths
-  }
-  try {
-    const raw = window.localStorage.getItem(paneWidthsStorageKey)
-    if (!raw) {
-      return defaultPaneWidths
-    }
-    const parsed = JSON.parse(raw) as Partial<PaneWidths>
-    return clampStoredPaneWidths({
-      left: Number(parsed.left) || defaultPaneWidths.left,
-      right: Number(parsed.right) || defaultPaneWidths.right,
-    })
-  } catch {
-    return defaultPaneWidths
-  }
-}
-
-function savePaneWidths(widths: PaneWidths) {
-  if (typeof window === 'undefined') {
-    return
-  }
-  try {
-    window.localStorage.setItem(paneWidthsStorageKey, JSON.stringify(widths))
-  } catch {
-    // Resizing remains functional when storage is unavailable.
-  }
-}
-
-function clampStoredPaneWidths(widths: PaneWidths): PaneWidths {
-  return {
-    left: clamp(widths.left, paneLimits.leftMin, paneLimits.leftMax),
-    right: clamp(widths.right, paneLimits.rightMin, paneLimits.rightMax),
-  }
-}
-
-function clampPaneWidths(widths: PaneWidths, changedSide?: PaneSide): PaneWidths {
-  let next = clampStoredPaneWidths(widths)
-  if (typeof window === 'undefined') {
-    return next
-  }
-
-  const maxCombinedWidth = Math.max(
-    paneLimits.leftMin + paneLimits.rightMin,
-    window.innerWidth - paneLimits.centerMin - 18,
-  )
-  let overflow = next.left + next.right - maxCombinedWidth
-  if (overflow <= 0) {
-    return next
-  }
-
-  if (changedSide === 'left') {
-    const leftReduction = Math.min(overflow, next.left - paneLimits.leftMin)
-    next = { ...next, left: next.left - leftReduction }
-    overflow -= leftReduction
-  } else {
-    const rightReduction = Math.min(overflow, next.right - paneLimits.rightMin)
-    next = { ...next, right: next.right - rightReduction }
-    overflow -= rightReduction
-  }
-
-  if (overflow > 0) {
-    if (changedSide === 'left') {
-      next = {
-        ...next,
-        right: Math.max(paneLimits.rightMin, next.right - overflow),
-      }
-    } else {
-      next = {
-        ...next,
-        left: Math.max(paneLimits.leftMin, next.left - overflow),
-      }
-    }
-  }
-
-  return next
-}
-
-function clamp(value: number, min: number, max: number) {
-  return Math.min(Math.max(value, min), max)
 }
 
 function workspaceRelativeFilePath(path: string, workspacePath: string) {

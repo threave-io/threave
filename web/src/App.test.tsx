@@ -48,7 +48,7 @@ const secondSession = session('sess_2', 'Write docs', '2026-06-12T16:01:00Z')
 beforeEach(() => {
   vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
-  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 })
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
   window.history.replaceState({}, '', '/sessions/sess_1')
   window.localStorage.clear()
   clearSessionEventCacheForTest()
@@ -1379,11 +1379,11 @@ test.each([
   expect(within(screen.getByTestId('floating-settings-header')).getByRole('button', { name: 'Show session settings' })).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('user skills appears beneath Overview and opens the global management route', async () => {
+test('user skills is available from global navigation and opens the management route', async () => {
   const user = userEvent.setup()
   render(<App />)
-  const navigation = await screen.findByRole('complementary', { name: 'Sessions' })
-  const overview = within(navigation).getByRole('button', { name: 'Overview' })
+  const navigation = await screen.findByRole('navigation', { name: 'Global' })
+  const overview = screen.getByRole('button', { name: 'Overview' })
   const userSkills = within(navigation).getByRole('button', { name: 'User skills' })
   expect(overview.compareDocumentPosition(userSkills) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   await user.click(userSkills)
@@ -2606,7 +2606,7 @@ test('desktop pane resize handles update persisted widths', async () => {
   fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize sessions pane', hidden: true }), {
     key: 'ArrowRight',
   })
-  fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize details pane', hidden: true }), {
+  fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize inspector', hidden: true }), {
     key: 'ArrowLeft',
   })
 
@@ -2615,8 +2615,8 @@ test('desktop pane resize handles update persisted widths', async () => {
       left?: number
       right?: number
     }
-    expect(stored.left).toBe(364)
-    expect(stored.right).toBe(360)
+    expect(stored.left).toBe(276)
+    expect(stored.right).toBe(298)
   })
 })
 

@@ -35,7 +35,7 @@ type Props = {
   createDisabled?: boolean
   notificationAction?: ReactNode
   appMenuAction?: ReactNode
-  variant?: 'full' | 'embedded'
+  variant?: 'full' | 'embedded' | 'integrated'
 }
 
 export function SessionList({
@@ -80,7 +80,7 @@ export function SessionList({
       aria-label="Sessions"
       className={cn(
         'session-sidebar flex h-full w-full min-h-0 min-w-0 flex-col',
-        variant === 'full' ? 'command-sidebar border-r border-border/70' : 'bg-transparent',
+        variant !== 'embedded' ? 'command-sidebar border-r border-border/70' : 'bg-transparent',
       )}
     >
       {showHeader ? (
@@ -109,7 +109,7 @@ export function SessionList({
         </div>
       ) : null}
 
-      <div className="border-b border-border/70 p-2.5">
+      {variant !== 'integrated' && <div className="border-b border-border/70 p-2.5">
         <button
           type="button"
           onClick={onOverview}
@@ -147,10 +147,10 @@ export function SessionList({
           <span className="flex-1">Search</span>
           <ShortcutReveal shortcut="K" />
         </button>
-      </div>
+      </div>}
 
-      <div className="flex h-10 shrink-0 items-center justify-between pl-5 pr-4 text-muted-foreground">
-        <h2 className="text-[11px] font-semibold uppercase tracking-widest">Sessions</h2>
+      <div className="flex h-10 shrink-0 items-center gap-1 px-3 text-muted-foreground">
+        <h2 className="mr-auto pl-1 text-[11px] font-semibold uppercase tracking-widest">Sessions</h2>
         {parents.length > 0 && (
           <button
             type="button"
@@ -161,6 +161,12 @@ export function SessionList({
             onClick={() => collapseSessionGroups(parents)}
           >
             <ChevronsDownUp className="size-4" />
+          </button>
+        )}
+        {variant === 'integrated' && (
+          <button type="button" aria-label="Create session" title="New session" disabled={createDisabled} onClick={onCreate}
+            className="grid size-7 place-items-center rounded hover:bg-muted hover:text-foreground disabled:opacity-40">
+            <Plus className="size-4" />
           </button>
         )}
       </div>

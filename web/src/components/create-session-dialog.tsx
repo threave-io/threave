@@ -15,6 +15,7 @@ type Props = {
   open: boolean
   onOpenChange: (open: boolean) => void
   parentSession?: Session | null
+  initialWorkspace?: string
   onCreate: (params: {
     agent_type: AgentType
     title?: string
@@ -24,7 +25,7 @@ type Props = {
   }) => Promise<Session>
 }
 
-export function CreateSessionDialog({ open, onOpenChange, parentSession = null, onCreate }: Props) {
+export function CreateSessionDialog({ open, onOpenChange, parentSession = null, initialWorkspace = '', onCreate }: Props) {
   const [agentType, setAgentType] = useState<AgentType>('codex')
   const [title, setTitle] = useState('')
   const [workspacePath, setWorkspacePath] = useState('')
@@ -45,10 +46,10 @@ export function CreateSessionDialog({ open, onOpenChange, parentSession = null, 
     setDirectModel(undefined)
     setAgentType(initialAgentType)
     setTitle('')
-    setWorkspacePath('')
+    setWorkspacePath(initialWorkspace)
     setPermissionPolicy(initialPermissionPolicy)
     setError('')
-  }, [initialAgentType, initialPermissionPolicy, open, parentSession?.id])
+  }, [initialAgentType, initialPermissionPolicy, initialWorkspace, open, parentSession?.id])
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -150,7 +151,7 @@ export function CreateSessionDialog({ open, onOpenChange, parentSession = null, 
               <Input id="session-workspace" value={parentSession.workspace_path} readOnly aria-readonly="true" />
             </div>
           ) : (
-            <WorkspacePicker dialog onPathChange={setWorkspacePath} disabled={submitting} />
+            <WorkspacePicker dialog initialPath={initialWorkspace} onPathChange={setWorkspacePath} disabled={submitting} />
           )}
           {error ? (
             <p role="alert" className="text-sm text-destructive">

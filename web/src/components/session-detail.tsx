@@ -1,4 +1,4 @@
-import { GitBranch, WifiOff } from 'lucide-react'
+import { ArrowLeft, WifiOff } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type {
   AgentEvent,
@@ -446,6 +446,7 @@ function SessionDetailContent({
   return (
     <section className="relative h-full w-full min-h-0 overflow-hidden bg-transparent">
       <div className="absolute inset-0 overflow-hidden">
+        <div className="session-transcript-area">
         <ChatTranscript
           key={session.id}
           events={events}
@@ -453,7 +454,6 @@ function SessionDetailContent({
           loading={!offline && streamState === 'loading'}
           error={errorMessage}
           emptyMessage={offline ? "This session's history hasn't been saved on this device yet." : undefined}
-          topInset="sessionHeader"
           bottomInsetHeight={bottomInsetHeight}
           pinToLatestOnMount
           autoScroll={!offline && session.status === 'running' && !blockingUserInput}
@@ -475,6 +475,7 @@ function SessionDetailContent({
           focusRequest={focusedEventRequest}
           onVisibleSequenceRangeChange={onVisibleSequenceRangeChange}
         />
+        </div>
         <div
           data-testid="mobile-floating-session-header"
           className="mobile-floating-header-shell pointer-events-none absolute inset-x-0 z-20 p-3 lg:hidden"
@@ -484,18 +485,16 @@ function SessionDetailContent({
             headerActions={headerActions}
             leadingAction={mobileLeadingAction}
             onSelectParent={onSelectParent}
-            showParentSession={false}
           />
         </div>
         <div
           data-testid="floating-session-header"
-          className="pointer-events-none absolute inset-x-0 top-0 z-20 hidden p-3 lg:block"
+          className="session-toolbar pointer-events-none absolute inset-x-0 top-0 z-20 hidden p-3 lg:block"
         >
           <ChatSessionHeader
             session={session}
             headerActions={headerActions}
             onSelectParent={onSelectParent}
-            showParentSession={false}
           />
         </div>
       </div>
@@ -679,19 +678,14 @@ export function ChatSessionHeader({
         )}
       >
         {leadingAction ? <div className="shrink-0">{leadingAction}</div> : null}
+        {showParentSession && session.parent_session_id && onSelectParent && (
+          <button type="button" className="return-parent" aria-label="Back to parent session" title="Back to parent session"
+            onClick={() => onSelectParent(session.parent_session_id!)}>
+            <ArrowLeft className="size-4"/><span>Parent</span>
+          </button>
+        )}
         <div className="min-w-0 flex-1">
           <SessionTitle title={session.title} />
-          {showParentSession && session.parent_session_id ? (
-            <button
-              type="button"
-              onClick={() => onSelectParent?.(session.parent_session_id!)}
-              disabled={!onSelectParent}
-              className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground disabled:pointer-events-none"
-            >
-              <GitBranch className="size-3" />
-              Parent session
-            </button>
-          ) : null}
         </div>
         {headerActions}
       </div>

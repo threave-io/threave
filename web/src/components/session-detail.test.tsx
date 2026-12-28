@@ -449,16 +449,17 @@ test('session detail uses matching floating headers on mobile and desktop', () =
   expect(screen.queryByText(/Last event:/)).not.toBeInTheDocument()
 })
 
-test('session headers omit the parent label and icon', () => {
+test('session headers offer a direct return to the selected child’s parent', () => {
+  const onSelectParent = vi.fn()
   renderDetail({
     session: { ...baseSession, parent_session_id: 'sess_parent', lineage_depth: 1 },
-    onSelectParent: () => undefined,
+    onSelectParent,
   })
 
   for (const headerTestID of ['mobile-floating-session-header', 'floating-session-header']) {
     const header = screen.getByTestId(headerTestID)
-    expect(within(header).queryByText('Parent session')).not.toBeInTheDocument()
-    expect(header.querySelector('.lucide-git-branch')).not.toBeInTheDocument()
+    fireEvent.click(within(header).getByRole('button', { name: 'Back to parent session' }))
+    expect(onSelectParent).toHaveBeenCalledWith('sess_parent')
   }
 })
 
