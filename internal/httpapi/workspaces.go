@@ -31,6 +31,7 @@ const (
 	maxFilePreviewBytes       = 256 * 1024
 	maxWorkspaceUploadBytes   = 100 * 1024 * 1024
 	maxWorkspaceUploadMemory  = 8 * 1024 * 1024
+	maxWorkspaceGitChanges    = 50
 	maxSearchResults          = 50
 	maxSearchLineSnippetRunes = 180
 )
@@ -67,10 +68,19 @@ type workspaceBrowseResponse struct {
 }
 
 type workspaceGitSummaryResponse struct {
-	Branch   string `json:"branch,omitempty"`
-	Added    int    `json:"added"`
-	Modified int    `json:"modified"`
-	Deleted  int    `json:"deleted"`
+	Branch            string                        `json:"branch,omitempty"`
+	Added             int                           `json:"added"`
+	Modified          int                           `json:"modified"`
+	Deleted           int                           `json:"deleted"`
+	Changes           *[]workspaceGitChangeResponse `json:"changes,omitempty"`
+	ChangesTruncated  bool                          `json:"changes_truncated,omitempty"`
+	StatusUnavailable bool                          `json:"status_unavailable,omitempty"`
+}
+
+type workspaceGitChangeResponse struct {
+	Path      string `json:"path"`
+	Status    string `json:"status"`
+	Directory bool   `json:"directory,omitempty"`
 }
 
 type workspaceEntryResponse struct {
@@ -1165,10 +1175,16 @@ func gitSummaryForWorkspace(rootPath string, statuses map[string]string) *worksp
 	summary := workspaceGitSummaryResponse{
 		Branch: gitBranchForWorkspace(rootPath),
 	}
-	if len(statuses) == 0 && summary.Branch == "" {
-		return nil
+	if statuses == nil {
+		if summary.Branch == "" {
+			return nil
+		}
+		summary.StatusUnavailable = true
+		return &summary
 	}
-	for _, status := range statuses {
+	paths := make([]string, 0, len(statuses))
+	for path, status := range statuses {
+		paths = append(paths, path)
 		switch status {
 		case "added", "untracked":
 			summary.Added++
@@ -1182,6 +1198,20 @@ func gitSummaryForWorkspace(rootPath string, statuses map[string]string) *worksp
 			}
 		}
 	}
+	sort.Strings(paths)
+	if len(paths) > maxWorkspaceGitChanges {
+		paths = paths[:maxWorkspaceGitChanges]
+		summary.ChangesTruncated = true
+	}
+	changes := make([]workspaceGitChangeResponse, len(paths))
+	for i, path := range paths {
+		changes[i] = workspaceGitChangeResponse{
+			Path:      strings.TrimSuffix(path, "/"),
+			Status:    statuses[path],
+			Directory: strings.HasSuffix(path, "/"),
+		}
+	}
+	summary.Changes = &changes
 	return &summary
 }
 
@@ -1205,28 +1235,49 @@ func applyGitStatusesToSearchResults(rootPath string, entries []workspaceSearchR
 }
 
 func gitStatusesForWorkspace(rootPath string) map[string]string {
-	cmd := exec.Command("git", "-C", rootPath, "--no-optional-locks", "status", "--porcelain=v1", "-z")
+	// Limit Git's scan to the session, including both sides of rename detection.
+	cmd := exec.Command("git", "-C", rootPath, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--", ".")
 	output, err := cmd.Output()
-	if err != nil || len(output) == 0 {
+	if err != nil {
 		return nil
 	}
-
 	statuses := map[string]string{}
-	parts := strings.Split(string(output), "\x00")
-	for index := 0; index < len(parts); index++ {
-		part := parts[index]
-		if len(part) < 4 {
-			continue
+	if len(output) == 0 {
+		return statuses // A successful, empty status is distinct from unavailable.
+	}
+
+	// Porcelain paths are always repo-relative, even with a pathspec. Keep
+	// whitespace in both the workspace prefix and the NUL-delimited names.
+	prefixOutput, err := exec.Command("git", "-C", rootPath, "rev-parse", "--show-prefix").Output()
+	if err != nil {
+		return nil
+	}
+	prefix := strings.TrimSuffix(string(prefixOutput), "\n")
+	for data := string(output); data != ""; {
+		part, rest, ok := strings.Cut(data, "\x00")
+		if !ok || len(part) < 4 || part[2] != ' ' {
+			return nil
 		}
-		code := strings.TrimSpace(part[:2])
-		pathValue := strings.TrimSpace(part[3:])
+		code := part[:2]
+		pathValue, ok := strings.CutPrefix(part[3:], prefix)
+		if !ok {
+			return nil
+		}
 		if pathValue == "" {
-			continue
+			pathValue = "./" // Git collapsed a wholly untracked workspace.
 		}
-		statuses[filepath.ToSlash(pathValue)] = gitStatusLabel(code)
-		if strings.ContainsAny(code, "RC") && index+1 < len(parts) {
-			index++
+		if !fs.ValidPath(strings.TrimSuffix(pathValue, "/")) {
+			return nil
 		}
+		statuses[pathValue] = gitStatusLabel(code)
+		if strings.ContainsAny(code, "RC") {
+			// -z puts the destination first, followed by a separate source name.
+			_, rest, ok = strings.Cut(rest, "\x00")
+			if !ok {
+				return nil
+			}
+		}
+		data = rest
 	}
 	return statuses
 }
