@@ -94,6 +94,7 @@ import {
 import { AppMenu } from '@/components/app-menu'
 import { CreateSessionDialog } from '@/components/create-session-dialog'
 import { MoveSessionDialog } from '@/components/move-session-dialog'
+import { FirstUse } from '@/components/first-use'
 import { WorkspaceHome } from '@/components/workspace-home'
 import { DashboardOverview } from '@/components/dashboard-overview'
 import { HostConsole, type ConsoleActions } from '@/components/host-console'
@@ -207,7 +208,12 @@ function App() {
   const [selectedSessionID, setSelectedSessionID] = useState<string | null>(initialSessionState.selectedSessionID)
   const [showArchivedSessions, setShowArchivedSessions] = useState(initialPreferences.showArchivedSessions)
   const [createOpen, setCreateOpen] = useState(false)
-  const createAgents = useAgentCatalog(createOpen)
+  const [initialTask, setInitialTask] = useState('')
+  const [guideOpen, setGuideOpen] = useState<boolean | null>(() => {
+    try { return localStorage.getItem('threave.guide.hidden') === 'true' ? false : null }
+    catch { return null }
+  })
+  const guideButton = useRef<HTMLButtonElement>(null)
   const [createParentSession, setCreateParentSession] = useState<Session | null>(null)
   const [moveSessionID, setMoveSessionID] = useState<string | null>(null)
   const [mobileListOpen, setMobileListOpen] = useState(false)
@@ -255,6 +261,14 @@ function App() {
   const [overviewSelected, setOverviewSelected] = useState(
     () => !initialSessionState.restoredOfflineSessionAtRoot && !isSessionLocation() && !isUserSkillsLocation(),
   )
+  const showGuide = serverReachable && overviewSelected && !insightsSelected && !loadingSessions &&
+    (guideOpen ?? sessions.length === 0)
+  const createAgents = useAgentCatalog(createOpen || showGuide)
+  function dismissGuide() {
+    setGuideOpen(false)
+    try { localStorage.setItem('threave.guide.hidden', 'true') } catch { /* In-memory dismissal still works. */ }
+    requestAnimationFrame(() => guideButton.current?.focus())
+  }
   const selectedSessionIDRef = useRef<string | null>(selectedSessionID)
   const overviewSelectedRef = useRef(overviewSelected)
   const appViewRef = useRef<AppView>(appView)
@@ -372,6 +386,7 @@ function App() {
   useEffect(() => {
     if (!serverReachable) {
       setCreateOpen(false)
+      setInitialTask('')
       setSpotlightOpen(false)
     }
   }, [serverReachable])
@@ -1420,7 +1435,10 @@ function App() {
 
   function handleCreateOpenChange(open: boolean) {
     setCreateOpen(open)
-    if (!open) setCreateParentSession(null)
+    if (!open) {
+      setInitialTask('')
+      setCreateParentSession(null)
+    }
   }
 
   async function handleMoveSession(parentSessionID: string | null) {
@@ -2144,7 +2162,18 @@ function App() {
               offline={!serverReachable} loading={loadingSessions}
               onOpenSession={completeSessionSelection} onOpenWork={openWork}
               onNewSession={sessionListProps.onCreate} onOpenInsights={selectInsights}
-              mobileNavigation={layout.desktop ? undefined : openSessionsButton} />
+              mobileNavigation={layout.desktop ? undefined : openSessionsButton}
+              guideAction={serverReachable && !showGuide && !loadingSessions ? (
+                <Button ref={guideButton} variant="ghost" onClick={() => setGuideOpen(true)}>Guide</Button>
+              ) : null}
+              guide={showGuide ? (
+                <FirstUse agents={createAgents} hasHistory={sessions.length > 0}
+                  onStart={prompt => {
+                    setInitialTask(prompt)
+                    sessionListProps.onCreate()
+                  }}
+                  onOpenSkills={sessionListProps.onUserSkills} onDismiss={dismissGuide} />
+              ) : null} />
           ) : isInsights ? (
             <DashboardOverview
               refreshKey={dashboardRefreshKey}
@@ -2558,6 +2587,7 @@ function App() {
         onOpenChange={handleCreateOpenChange}
         parentSession={createParentSession}
         initialWorkspace={newWorkspace}
+        initialTask={initialTask}
         agents={createAgents}
         onFirstPrompt={submitFirstPrompt}
         onResumeCreated={async id => {

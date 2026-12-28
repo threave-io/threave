@@ -9,6 +9,8 @@ import './workspace-home.css'
 
 type WorkspaceHomeProps = {
   mobileNavigation?: ReactNode
+  guide?: ReactNode
+  guideAction?: ReactNode
   sessions: Session[]
   read: Record<string, number>
   offline: boolean
@@ -45,7 +47,7 @@ function title(session: Session) {
   return session.title.trim() || 'Untitled session'
 }
 
-export function WorkspaceHome({ mobileNavigation,
+export function WorkspaceHome({ mobileNavigation, guide, guideAction,
   sessions, read, offline, loading, onOpenSession, onOpenWork, onNewSession, onOpenInsights,
 }: WorkspaceHomeProps) {
   const heading = useId()
@@ -133,6 +135,7 @@ export function WorkspaceHome({ mobileNavigation,
         <header className="workspace-home-header">
           <div className="flex items-center gap-2">{mobileNavigation}<h1 id={heading}>Home</h1></div>
           <div className="workspace-home-actions">
+            {guideAction}
             <Button type="button" variant="ghost" disabled={offline} onClick={onOpenInsights}>
               <Activity aria-hidden="true" /> Insights
             </Button>
@@ -150,6 +153,7 @@ export function WorkspaceHome({ mobileNavigation,
           <p role="status" className="workspace-home-status">Loading sessions…</p>
         ) : null}
 
+        {guide}
         {rows.length > 0 ? (
           <>
             <HomeSection label="Waiting for you" count={requests.length}
@@ -174,7 +178,7 @@ export function WorkspaceHome({ mobileNavigation,
               {recent.slice(0, previewLimit).map(item => row(item, 'Last activity', 'neutral', { work: false }))}
             </HomeSection>
           </>
-        ) : !offline && !loading ? (
+        ) : !offline && !loading && !guide ? (
           <div className="workspace-home-empty">
             <Inbox aria-hidden="true" />
             <h2>No sessions yet</h2>

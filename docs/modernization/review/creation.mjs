@@ -25,9 +25,27 @@ async function exercise({baseURL,leadID,workspace},available) {
   const dialog=page.getByRole('dialog',{name:'Create session',exact:true})
   try {
     await page.goto(baseURL+(leadID?'/sessions/'+leadID:'/'))
+    if (!leadID) {
+      await page.getByRole('heading',{name:'Start your first task'}).waitFor()
+      if (!available) await page.getByText('No coding agent or Direct model endpoint is available.').waitFor()
+      await button('Hide guide').click()
+      await page.reload()
+      await button('Guide').click()
+      await page.getByRole('heading',{name:'Start your first task'}).waitFor()
+      if (available) {
+        await button('Audit a layout').click()
+        const starter = dialog.getByLabel('What do you want to work on?')
+        assert.match(await starter.inputValue(),/Audit the layout/)
+        await page.keyboard.press('Escape')
+        await dialog.waitFor({state:'detached'})
+        assert.deepEqual(creates,[])
+        assert.deepEqual(sends,[])
+      }
+    }
     await button('New session').first().click()
     const task=dialog.getByLabel('What do you want to work on?')
     await task.waitFor()
+    assert.equal(await task.inputValue(),'')
     if (!available) {
       await dialog.getByText(/No supported agent is available/).waitFor()
       assert.ok(await dialog.getByRole('button',{name:'Create',exact:true}).isDisabled())
@@ -82,4 +100,5 @@ async function exercise({baseURL,leadID,workspace},available) {
   } finally { await browser.close() }
 }
 await withAtlas(info=>exercise(info,true))
+await withAtlas(info=>exercise(info,true),{count:0})
 await withAtlas(info=>exercise(info,false),{count:0,available:false})
