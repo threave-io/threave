@@ -18,7 +18,8 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | [E03d1](tasks/E03d1.md) | Bounded control history | E03a | verified | history_recovery / ux/e03d1-history | 2c6dd57a · HTTP, store and Atlas |
 | [E03d](tasks/E03d.md) | Request recovery and consumer | E03a, b for count use | verified | Lead / ux/modernize | 81f68c18 and e287d0c4 · 887 tests + two-client replay |
 | E03 | Shared state and activity contracts | E00 | verified | Lead / ux/modernize | E03a–d, Go suite, build, lint and browser |
-| [E03e](tasks/E03e.md) | Work evidence and inspector discovery | E00 | claimed | two read-only advisors | e287d0c4 |
+| [E03e](tasks/E03e.md) | Work evidence and inspector discovery | E00 | review | lead | e287d0c4 · evidence constraints |
+| [E03f](tasks/E03f.md) | Scoped Git changes | E03e | claimed | git_changes / ux/e03f-changes | HTTP additions |
 | [E04a](tasks/E04a.md) | Real integrated slice | E02 E03 | claimed | lead / ux/modernize | c271e7fd base |
 | E04b | Shell and navigation | E04a | queued | – | – |
 | E05 | Conversation, activity and composer | E04a | queued | – | – |
@@ -26,7 +27,7 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | E07 | Session Work view | E04b E05 E03 | queued | – | – |
 | E08 | Home and Insights | E04b E09 E07 | queued | – | – |
 | E09 | Inbox | E04b E03 | queued | – | – |
-| [E10a](tasks/E10a.md) | Scoped skills catalog | E02 and existing skills API | claimed | skills_catalog / ux/e10a-catalog | early lane |
+| [E10a](tasks/E10a.md) | Scoped skills catalog | E02 and existing skills API | claimed | catalog_resume / ux/e10a-catalog | early lane |
 | E10 | Skills | E02 E03 | queued | – | – |
 | E11 | First use and resume | E06 E10 | queued | – | – |
 | [E12a](tasks/E12a.md) | Goal lint baseline | E00 | verified | quality_goal / ux/e12a-goal | 965666da · 98 tests, lint, build |

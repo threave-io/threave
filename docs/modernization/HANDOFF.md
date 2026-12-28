@@ -19,3 +19,7 @@ build run node docs/modernization/review/reconnect.mjs from root on the
 isolated fixture. E03 final client e287d0c4 passed 887 tests, lint, build
 and two-client replay. E04a next starts with layout preference isolation,
 then real shell and Atlas screenshots. Review E10a separately when ready.
+
+14:50 UTC · After interruption lead checked the roster and unchanged catalog
+branch. Transferred E10a to catalog_resume. E03e findings preserved and
+E03f scoped Git changes claimed for inspector. E04a layout on train.
