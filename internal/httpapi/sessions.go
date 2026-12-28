@@ -148,6 +148,7 @@ type sessionResponse struct {
 	AgentOptions             any         `json:"agent_options"`
 	EventCount               int64       `json:"event_count"`
 	LastEventSeq             int64       `json:"last_event_seq"`
+	LastOutcomeSeq           *int64      `json:"last_outcome_seq,omitempty"`
 	ToolCount                int64       `json:"tool_count"`
 	TokenCount               int64       `json:"token_count"`
 	ReadSeq                  int64       `json:"read_seq"`
@@ -1178,6 +1179,7 @@ func sessionResponseFromStore(session store.Session, pendingInput bool, pendingP
 		AgentOptions:             agentOptions,
 		EventCount:               session.EventCount,
 		LastEventSeq:             session.LastEventSeq,
+		LastOutcomeSeq:           session.LastOutcomeSeq,
 		ToolCount:                session.ToolCount,
 		TokenCount:               session.TokenCount,
 		ReadSeq:                  session.ReadSeq,

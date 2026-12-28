@@ -68,6 +68,7 @@ type Session struct {
 	AgentOptions             json.RawMessage
 	EventCount               int64
 	LastEventSeq             int64
+	LastOutcomeSeq           *int64 // nil if unavailable, zero if no completed or failed run exists
 	ToolCount                int64
 	TokenCount               int64
 	PendingInputCount        int64

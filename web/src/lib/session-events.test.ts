@@ -1,6 +1,7 @@
 import type { AgentEvent, Session } from '@/lib/api'
 import { pendingPermissionRequests, pendingUserInputRequest, statusFromEvent } from '@/lib/events'
-import { sessionAttention } from '@/lib/session-attention'
+import { inboxProjection } from '@/lib/inbox'
+import { latestSessionOutcomeSeq, latestSessionSeq, sessionAttention } from '@/lib/session-attention'
 import { applySessionEvent } from '@/lib/session-events'
 
 const snapshot: Session = {
@@ -141,4 +142,52 @@ test('invalid counts and non-control payloads cannot replace pending state', () 
   }
   const unrelated = event(20, 'tool.call.completed', { session_pending_input_count: 0, session_pending_permission_count: 3 })
   expect(apply(snapshot, question, unrelated)).toMatchObject({ pending_input: true, pending_permission_count: 0 })
+})
+
+test('dismissed outcomes stay read across live pin updates, reconnect and duplicate replay', () => {
+  const initial = { ...snapshot, last_outcome_seq: 0 }
+  const completed = event(10, 'agent.run.completed', {})
+  const statusUpdate = event(11, 'session.status.updated', { status: 'idle' })
+  const pin = event(12, 'session.pin.updated', { pinned_at: snapshot.updated_at })
+  const unpin = event(13, 'session.pin.updated', { pinned_at: null })
+  const displayed = apply(initial, completed, statusUpdate)
+  expect(inboxProjection([displayed], {}).outcomes).toEqual([displayed])
+  const dismissedThrough = latestSessionOutcomeSeq(displayed)
+  expect(dismissedThrough).toBe(10)
+  expect(latestSessionSeq(displayed)).toBe(11)
+
+  const live = apply(displayed, pin, unpin, pin, completed)
+  const reconnected = { ...live, last_outcome_seq: completed.seq, read_seq: dismissedThrough }
+  expect(live).toMatchObject({ last_outcome_seq: 10, last_event_seq: 13, pinned_at: null })
+  expect(inboxProjection([live], { [live.id]: dismissedThrough }).count).toBe(0)
+  expect(inboxProjection([reconnected], {}).count).toBe(0)
+  expect(sessionAttention(reconnected, {})).toBeNull()
+
+  const restarted = event(14, 'agent.run.started', {}, 'started')
+  const cancelled = event(15, 'agent.run.cancelled', {}, 'cancelled')
+  const failed = event(17, 'agent.run.failed', {}, 'failed')
+  const nextRun = apply(reconnected, restarted, cancelled)
+  expect(inboxProjection([nextRun], {}).count).toBe(0)
+  const nextResult = apply(nextRun, failed, failed)
+  expect(nextResult).toMatchObject({ last_outcome_seq: 17, last_event_seq: 17, status: 'failed' })
+  expect(inboxProjection([nextResult], { [live.id]: dismissedThrough }).outcomes).toEqual([nextResult])
+})
+
+test('no known outcome and a missing legacy outcome use distinct unread rules', () => {
+  const pin = event(12, 'session.pin.updated', { pinned_at: snapshot.updated_at })
+  const idle = { ...snapshot, status: 'idle' as const }
+  expect(inboxProjection([apply({ ...idle, last_outcome_seq: 0 }, pin)], {}).count).toBe(0)
+  expect(inboxProjection([apply(idle, pin)], {}).count).toBe(1)
+  expect(apply(idle, event(14, 'agent.run.completed', {})).last_outcome_seq).toBe(14)
+})
+
+test('a late outcome fills a known cursor without replaying stale status or controls', () => {
+  const newer = { ...snapshot, last_outcome_seq: 5, pending_input: true }
+  const late = event(7, 'agent.run.failed', {}, 'failed')
+  const result = apply(newer, late, late, event(6, 'agent.run.completed', {}))
+  expect(result).toMatchObject({
+    last_outcome_seq: 7, last_event_seq: 8, event_count: 4, status: 'running', pending_input: true,
+  })
+  expect(inboxProjection([result], {})).toMatchObject({ requests: [{ question: true }], outcomes: [], count: 1 })
+  expect(apply(snapshot, late).last_outcome_seq).toBeUndefined()
 })
