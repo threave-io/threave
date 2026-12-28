@@ -21,8 +21,9 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | [E03e](tasks/E03e.md) | Work evidence and inspector discovery | E00 | verified | lead | D02 · lineage and safety review |
 | [E03f](tasks/E03f.md) | Scoped Git changes | E03e | verified | git_changes / ux/e03f-changes | a36faddd · 12 tests, Atlas and full Go |
 | [E03g](tasks/E03g.md) | Explicit parent reports | E03e | integrated | lead / ux/modernize | 11 checks, Go and Atlas 100 |
+| [E03h](tasks/E03h.md) | Scope-checked child archive | E03e | claimed | Sol / ux/e03h-archive | 1e62056a baseline |
 | [E04a](tasks/E04a.md) | Real integrated slice | E02 E03 | verified | lead / ux/modernize | 9baf5609 · 895 tests + browser |
-| [E04b](tasks/E04b.md) | Shell and navigation | E04a | claimed | Sol / ux/e04b-nav | 9baf5609 gate |
+| [E04b](tasks/E04b.md) | Shell and navigation | E04a | review | Sol / ux/e04b-nav | ac967f87 |
 | [E05](tasks/E05.md) | Conversation, activity and composer | E04a | claimed | Sol / ux/e05-chat | 9baf5609 gate |
 | [E06](tasks/E06.md) | Intent-first session creation | E04a | claimed | Sol / ux/e06-create | 9baf5609 gate |
 | E07 | Session Work view | E04b E05 E03 | queued | – | – |
