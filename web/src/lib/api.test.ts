@@ -6,8 +6,10 @@ import {
   clearSession,
   clearAPIRequestCachesForTest,
   compactSession,
+  APIError,
   createSession,
   CreatedSessionLoadError,
+  UncertainSessionCreationError,
   listAgents,
   eventStreamURL,
   fetchAgentOptions,
@@ -961,4 +963,28 @@ test('a failed detail lookup preserves the created session ID without another PO
   await expect(result).rejects.toBeInstanceOf(CreatedSessionLoadError)
   await expect(result).rejects.toMatchObject({ sessionID: 'created' })
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/sessions', '/api/sessions/created'])
+})
+
+test.each([
+  ['5xx', () => Promise.resolve(new Response('{"error":"Unavailable"}', { status: 503 }))],
+  ['transport failure', () => Promise.reject(new TypeError('Connection lost'))],
+  ['malformed JSON', () => Promise.resolve(new Response('{', { status: 201 }))],
+  ['null response', () => Promise.resolve(jsonResponse(null))],
+  ['missing ID', () => Promise.resolve(jsonResponse({}))],
+  ['blank ID', () => Promise.resolve(jsonResponse({ session_id: '   ' }))],
+  ['non-string ID', () => Promise.resolve(jsonResponse({ session_id: 42 }))],
+])('holds a creation POST with %s and no known session ID', async (_, respond) => {
+  const fetch = vi.fn(respond)
+  vi.stubGlobal('fetch', fetch)
+  await expect(createSession({ agent_type: 'codex' })).rejects.toBeInstanceOf(UncertainSessionCreationError)
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/sessions', expect.objectContaining({ method: 'POST' }))
+})
+
+test('creation validation errors preserve their status and message', async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response('{"error":"Invalid workspace"}', { status: 400 }))
+  vi.stubGlobal('fetch', fetch)
+  const result = createSession({ agent_type: 'codex' })
+  await expect(result).rejects.toBeInstanceOf(APIError)
+  await expect(result).rejects.toMatchObject({ status: 400, message: 'Invalid workspace' })
+  expect(fetch).toHaveBeenCalledTimes(1)
 })

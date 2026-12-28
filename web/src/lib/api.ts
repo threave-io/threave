@@ -1035,6 +1035,12 @@ export class CreatedSessionLoadError extends Error {
   }
 }
 
+export class UncertainSessionCreationError extends Error {
+  constructor(cause: unknown) {
+    super('The server may have created the session. Check Sessions before creating again. No prompt was sent.', { cause })
+  }
+}
+
 export async function createSession(params: {
   agent_type?: AgentType
   title?: string
@@ -1042,14 +1048,22 @@ export async function createSession(params: {
   agent_options?: SessionAgentOptions
   parent_session_id?: string
 }) {
-  const data = await requestJSON<CreateSessionResponse>('/api/sessions', {
-    method: 'POST',
-    body: JSON.stringify(params),
-  })
+  const body = JSON.stringify(params)
+  let data: CreateSessionResponse | null
   try {
-    return await getSession(data.session_id)
+    data = await requestJSON<CreateSessionResponse | null>('/api/sessions', { method: 'POST', body })
   } catch (cause) {
-    throw new CreatedSessionLoadError(data.session_id, cause)
+    if (cause instanceof APIError && cause.status >= 400 && cause.status < 500) throw cause
+    throw new UncertainSessionCreationError(cause)
+  }
+  const id = data?.session_id
+  if (typeof id !== 'string' || !id.trim()) {
+    throw new UncertainSessionCreationError(new Error('Creation response is missing a session ID.'))
+  }
+  try {
+    return await getSession(id)
+  } catch (cause) {
+    throw new CreatedSessionLoadError(id, cause)
   }
 }
 

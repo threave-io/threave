@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import type { AgentType, DelegationOptions, PermissionPolicy, Session, SessionAgentOptions } from '@/lib/api'
-import { agentLabels, CreatedSessionLoadError, isAgentType } from '@/lib/api'
+import { agentLabels, CreatedSessionLoadError, isAgentType, UncertainSessionCreationError } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -20,6 +20,8 @@ type Props = {
   agents?: Array<{ type: string; available: boolean; error?: string }> | null
   onFirstPrompt?: (id: string, text: string, submissionID: string, retry?: boolean) => Promise<void>
   onResumeCreated?: (id: string) => Promise<Session>
+  onReviewCreated?: () => void
+  offline?: boolean
   onCreate: (params: {
     agent_type: AgentType
     title?: string
@@ -30,6 +32,7 @@ type Props = {
 }
 
 type CreationProgress =
+  | { stage: 'uncertain' }
   | { stage: 'load'; id: string }
   | { stage: 'send'; id: string }
   | { stage: 'retry'; id: string; submissionID: string }
@@ -64,7 +67,7 @@ export function CreateSessionDialog({ open, ...props }: Props) {
 }
 
 function CreateSessionForm(props: Omit<Props, 'open'>) {
-  const { onOpenChange, agents, onCreate, onFirstPrompt, onResumeCreated } = props
+  const { onOpenChange, agents, onCreate, onFirstPrompt, onResumeCreated, onReviewCreated, offline = false } = props
   const [parentSession] = useState(props.parentSession ?? null)
   const [initialWorkspace] = useState(props.initialWorkspace ?? '')
   const defaultAgent = parentSession?.agent_type ?? 'codex'
@@ -83,6 +86,7 @@ function CreateSessionForm(props: Omit<Props, 'open'>) {
   const [directModel, setDirectModel] = useState<string>()
   const lastWorkspacePath = useRef('')
   const inFlight = useRef(false)
+  const offlineRef = useRef(offline)
   const opener = useRef<HTMLElement | null>(null)
   const content = useRef<HTMLDivElement>(null)
   const taskField = useRef<HTMLTextAreaElement>(null)
@@ -103,8 +107,14 @@ function CreateSessionForm(props: Omit<Props, 'open'>) {
   const action = progress?.stage === 'load' ? 'Load existing session' :
     progress?.stage === 'retry' ? 'Retry first prompt' :
       progress?.stage === 'send' ? 'Send first prompt' : canSend ? 'Create and start' : 'Create'
-  const canSubmit = progress?.stage === 'load' ? !!onResumeCreated : progress ? canSend : ready
+  const uncertain = progress?.stage === 'uncertain'
+  const canSubmit = !offline && !uncertain &&
+    (progress?.stage === 'load' ? !!onResumeCreated : progress ? canSend : ready)
   const locked = submitting || !!progress
+
+  useLayoutEffect(() => {
+    offlineRef.current = offline
+  }, [offline])
 
   useEffect(() => {
     // Some mobile browsers shrink only the visual viewport for the keyboard.
@@ -176,9 +186,17 @@ function CreateSessionForm(props: Omit<Props, 'open'>) {
           })
         } catch (cause) {
           if (cause instanceof CreatedSessionLoadError) setProgress({ stage: 'load', id: cause.sessionID })
+          if (cause instanceof UncertainSessionCreationError) {
+            setProgress({ stage: 'uncertain' })
+            onReviewCreated?.()
+          }
           throw cause
         }
         id = session.id
+        if (canSend && offlineRef.current) {
+          setProgress({ stage: 'send', id })
+          return
+        }
       }
       if (onFirstPrompt && taskText) {
         const submissionID = progress?.stage === 'retry' ? progress.submissionID : newSubmissionID()
@@ -238,7 +256,7 @@ function CreateSessionForm(props: Omit<Props, 'open'>) {
                 onKeyDown={(event) => {
                   if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return
                   event.preventDefault()
-                  if (!event.repeat) event.currentTarget.form?.requestSubmit()
+                  if (!event.repeat && canSubmit && !submitting) event.currentTarget.form?.requestSubmit()
                 }}
               />
               {!progress ? (
@@ -253,7 +271,12 @@ function CreateSessionForm(props: Omit<Props, 'open'>) {
             </div>
           ) : null}
 
-          {progress ? (
+          {offline ? (
+            <p role="status" className="break-words text-sm text-muted-foreground">
+              {uncertain ? 'Offline. Reconnect to review Sessions.' : 'Offline. Reconnect to submit.'}
+            </p>
+          ) : null}
+          {progress?.stage === 'uncertain' ? null : progress ? (
             <p role="status" className="break-words text-sm text-muted-foreground">
               Session <strong>{progress.id}</strong> was created. {progress.stage === 'load' ? 'Load this session to continue.'
                 : progress.stage === 'send' ? 'Send the first prompt when ready.'
@@ -358,9 +381,11 @@ function CreateSessionForm(props: Omit<Props, 'open'>) {
             <Button type="button" variant="outline" disabled={submitting} onClick={() => onOpenChange(false)}>
               {progress ? 'Close' : 'Cancel'}
             </Button>
-            <Button type="submit" disabled={submitting || !canSubmit}>
-              {submitting ? busyLabel : action}
-            </Button>
+            {!uncertain && (
+              <Button type="submit" disabled={submitting || !canSubmit}>
+                {submitting ? busyLabel : action}
+              </Button>
+            )}
           </div>
         </form>
       </DialogContent>
