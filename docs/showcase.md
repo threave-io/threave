@@ -11,7 +11,9 @@ starts the local showcase and shuts it down when finished. Do not capture the
 human-test Threave service or any personal sessions.
 ```
 
-`bun run showcase:photos` captures the overview, Harbor UI desktop and mobile, Lantern API, and a short parent/child product tour into ignored `.tmp/showcase/screenshots/`. It uses a fresh headless browser context and stops its temporary server in a `finally` block. The reviewed Harbor UI captures and MP4 under `site/assets/` are copies for the public site and README. If Playwright reports a missing browser, run `cd web && bunx playwright install chromium` once.
+`bun run showcase:photos` builds the frontend and captures Home, Insights, Harbor UI desktop and mobile, a schedule draft, Lantern API and a 33-second silent tour into ignored `.tmp/showcase/screenshots/`. It uses a fresh headless browser context and stops its temporary server in a `finally` block. The reviewed Harbor UI captures and MP4 under `site/assets/` are copies for the public site and README. If Playwright reports a missing browser, run `cd web && bunx playwright install chromium` once.
+
+The one-shot command uses Bun, Node, Git, Go, Chromium and FFmpeg with libx264. It creates a fresh local Git repository, workspace, database and home in a temporary directory for Harbor. The separate Atlas chapter uses the isolated test server in `docs/modernization/review/atlas-server.mjs`. It shows an archive recommendation and pending requests without taking action. The last scene reopens Harbor in a phone-sized browser. The captures use Paper at compact density. Put only reviewed presentation copies in the site. The raw frames and build products stay outside Git.
 
 For custom framing, start the temporary site with `bun run showcase`, open **http://127.0.0.1:15273** in a browser, capture what you need, then stop the command with Ctrl-C. The Go API uses `127.0.0.1:18180`. To rebuild the fictional data while the site is stopped:
 
@@ -19,11 +21,11 @@ For custom framing, start the temporary site with `bun run showcase`, open **htt
 bun run showcase:reset
 ```
 
-The seed code is in `cmd/showcase-seed/main.go`. The database and binary live under ignored `.tmp/showcase/`. The only browsable workspace is `/tmp/threave-showcase-workspace`; the server's home directory is `/tmp/threave-showcase-home`. Both are marked as synthetic, and reset refuses to remove an unmarked directory. The launcher passes no provider credentials and points provider binaries at an unavailable executable, so the seeded histories can be viewed but cannot launch real agents. Both servers bind only to localhost. The standard human-test stack, its database, and tailnet routes are untouched.
+For this persistent custom-framing mode, the seed code is in `cmd/showcase-seed/main.go`. The database and binary live under ignored `.tmp/showcase/`. The only browsable workspace is `/tmp/threave-showcase-workspace`; the server's home directory is `/tmp/threave-showcase-home`. Both are marked as synthetic, and reset refuses to remove an unmarked directory. The launcher passes no provider credentials and points provider binaries at an unavailable executable, so the seeded histories can be viewed but cannot launch real agents. Both servers bind only to localhost. The standard human-test stack, its database, and tailnet routes are untouched.
 
 Good starting points for screenshots:
 
-- **Overview:** a week of synthetic activity across three providers.
+- **Home** shows the active workspace and unread outcomes. **Insights** shows synthetic activity across three providers.
 - **Harbor UI:** a parent chat with two indented child sessions, tool output, and a final integration pass.
 - **Lantern API:** a two-turn backend task with source inspection, tests, and a follow-up question.
 - **Trail Map** or **Field Notes:** smaller project and local-work examples.
