@@ -2,11 +2,11 @@
 
 Lead updates this index. Split E04 into a and b on claim. Add rows for individual tickets and link task records. Early audits are permitted per EXECUTION.md.
 
-Target / base SHA / train / latest verified SHA — unassigned
+Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c81 · no implementation accepted yet
 
 | ID | Outcome | Depends on | State | Owner / branch | Merge / evidence |
 |---|---|---|---|---|---|
-| E00 | Baseline and characterization | – | ready | – | – |
+| [E00](tasks/E00.md) | Baseline and characterization | – | claimed | Lead / ux/modernize | Three read-only scouts, lead owns fixtures |
 | E01 | Visual direction and choice | E00 | queued | – | – |
 | E02 | Design system | E01 choice | queued | – | – |
 | E03 | Shared state and activity contracts | E00 | queued | – | – |
