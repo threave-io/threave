@@ -27,7 +27,7 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | E07 | Session Work view | E04b E05 E03 | queued | – | – |
 | E08 | Home and Insights | E04b E09 E07 | queued | – | – |
 | E09 | Inbox | E04b E03 | queued | – | – |
-| [E10a](tasks/E10a.md) | Scoped skills catalog | E02 and existing skills API | review | catalog_finish / ux/e10a-catalog | 0282f73e · 20 tests |
+| [E10a](tasks/E10a.md) | Scoped skills catalog | E02 and existing skills API | claimed | catalog_polish / ux/e10a-catalog | 0282f73e · review fixes |
 | E10 | Skills | E02 E03 | queued | – | – |
 | E11 | First use and resume | E06 E10 | queued | – | – |
 | [E12a](tasks/E12a.md) | Goal lint baseline | E00 | verified | quality_goal / ux/e12a-goal | 965666da · 98 tests, lint, build |
