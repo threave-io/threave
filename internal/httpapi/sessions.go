@@ -1074,6 +1074,8 @@ func (api API) archiveSessionHandler(w http.ResponseWriter, r *http.Request) {
 
 func (api API) restoreSessionHandler(w http.ResponseWriter, r *http.Request) {
 	sessionID := chi.URLParam(r, "sessionId")
+	// Keep restore and its event after any in-flight archive effects.
+	defer api.lockSessionStart(sessionID)()
 
 	restored, err := api.store.RestoreSession(r.Context(), store.RestoreSessionParams{ID: sessionID})
 	if err != nil {

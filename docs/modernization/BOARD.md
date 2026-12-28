@@ -21,14 +21,14 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | [E03e](tasks/E03e.md) | Work evidence and inspector discovery | E00 | verified | lead | D02 · lineage and safety review |
 | [E03f](tasks/E03f.md) | Scoped Git changes | E03e | verified | git_changes / ux/e03f-changes | a36faddd · 12 tests, Atlas and full Go |
 | [E03g](tasks/E03g.md) | Explicit parent reports | E03e | integrated | lead / ux/modernize | 11 checks, Go and Atlas 100 |
-| [E03h](tasks/E03h.md) | Scope-checked child archive | E03e | claimed | Sol / ux/e03h-archive | 1e62056a baseline |
+| [E03h](tasks/E03h.md) | Scope-checked child archive | E03e | integrated | Sol / ux/e03h-archive | 10ff591d |
 | [E04a](tasks/E04a.md) | Real integrated slice | E02 E03 | verified | lead / ux/modernize | 9baf5609 · 895 tests + browser |
-| [E04b](tasks/E04b.md) | Shell and navigation | E04a | integrated | Sol / ux/e04b-nav | 62bca52a · 203 checks and browser |
+| [E04b](tasks/E04b.md) | Shell and navigation | E04a | verified | Sol / ux/e04b-nav | 62bca52a · 203 checks and browser |
 | [E05](tasks/E05.md) | Conversation, activity and composer | E04a | claimed | Sol / ux/e05-chat | 9baf5609 gate |
 | [E06](tasks/E06.md) | Intent-first session creation | E04a | review | Sol / ux/e06-create | 28ca9960 |
 | E07 | Session Work view | E04b E05 E03 | queued | – | – |
 | E08 | Home and Insights | E04b E09 E07 | queued | – | – |
-| E09 | Inbox | E04b E03 | queued | – | – |
+| [E09](tasks/E09.md) | Inbox | E04b E03 | claimed | Sol / ux/e09-inbox | f9a47932 gate |
 | [E10a](tasks/E10a.md) | Scoped skills catalog | E02 and existing skills API | verified | Sol catalog polish / ux/e10a-catalog | 9d74fdc0 · 111 checks and browser |
 | [E10b](tasks/E10b.md) | Skills draft target | E10a | claimed | Sol / ux/e10b-target | 62bca52a base |
 | E10 | Skills | E02 E03 | queued | – | – |
