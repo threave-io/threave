@@ -1,5 +1,22 @@
 # Current checkpoint
 
+2026-12-28 · Owner authorized local main integration for dogfooding.
+Merge d7795bb5 has parents ff4dca7a and c37867f5. Its tree exactly matches
+the verified train. The eight original untracked planning files matched
+74380c81 and were backed up under ignored .tmp/modernization/pre-merge-*/
+before merging. The main checkout is now the dogfood target.
+
+On main, go test ./... with GOMAXPROCS=3, web production build, lint
+and all 1,029 tests in 76 files passed. Vite served the new modules.
+The human stack was healthy and logged a deferred backend restart
+while runs were active. Next check after idle is bun run dev:human:status
+and confirmation of the automatic reload in the backend log. Use the
+development URL in AGENTS.md. No manual restart, production refresh,
+push, release or publication. For rollback review the first parent of
+d7795bb5 and preserve all user data. See FOLLOWUPS.md for device QA.
+
+## Pre-merge checkpoint
+
 2026-12-28 16:21 UTC · E00–E13 integrated locally on ux/modernize.
 Latest application commit b181b0b7. All subsequent commits at handoff
 are records. The main checkout and local origin/main remain at ff4dca7a.
