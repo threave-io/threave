@@ -1,0 +1,76 @@
+.first-use {
+  display: grid;
+  gap: var(--table-space);
+  min-width: 0;
+  width: 100%;
+  max-width: var(--reading-width);
+  padding: var(--panel-inset);
+  border: 1px solid hsl(var(--border));
+  border-radius: 0.75rem;
+  background: hsl(var(--card));
+  color: hsl(var(--secondary-foreground));
+  font-size: var(--nav-text);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.first-use-header,
+.first-use-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.first-use-header {
+  justify-content: space-between;
+}
+
+.first-use-header h2 {
+  color: hsl(var(--foreground));
+  font-size: var(--text-session);
+  font-weight: 600;
+}
+
+.first-use-starters {
+  display: grid;
+  gap: var(--table-space);
+}
+
+.first-use-status {
+  color: hsl(var(--muted-foreground));
+}
+
+.first-use-details {
+  min-width: 0;
+  border-top: 1px solid hsl(var(--border));
+  padding-top: 0.25rem;
+}
+
+.first-use-details > summary {
+  align-content: center;
+  min-height: var(--control-size);
+  width: fit-content;
+  max-width: 100%;
+  cursor: pointer;
+  color: hsl(var(--link));
+  font-weight: 600;
+}
+
+.first-use-details > summary:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+
+.first-use-workflow,
+.first-use-setup-list {
+  display: grid;
+  gap: 0.375rem;
+  padding-inline-start: 1.25rem;
+  list-style: disc;
+}
+
+.first-use-details > :not(summary) + :not(summary) {
+  margin-block-start: var(--table-space);
+}
