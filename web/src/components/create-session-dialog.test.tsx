@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CreateSessionDialog } from '@/components/create-session-dialog'
-import { CreatedSessionLoadError } from '@/lib/api'
+import { APIError, CreatedSessionLoadError, UncertainSessionCreationError } from '@/lib/api'
 
 afterEach(() => {
   window.localStorage.clear()
@@ -555,11 +555,18 @@ test('loads the existing session after a partial create and waits for explicit f
     .mockRejectedValueOnce(new Error('Session details are still unavailable.'))
     .mockImplementation(asyncSession)
   const onFirstPrompt = vi.fn(async () => {})
-  render(<CreateSessionDialog open initialTask="Inspect navigation" onOpenChange={() => {}} {...{ onCreate, onResumeCreated, onFirstPrompt }} />)
+  const props = { open: true, initialTask: 'Inspect navigation', onCreate, onResumeCreated, onFirstPrompt, onOpenChange: () => {} }
+  const { rerender } = render(<CreateSessionDialog {...props} />)
 
   await screen.findByText('/repo')
   await user.click(screen.getByRole('button', { name: 'Create and start' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Session created, but its details could not be loaded.')
+  rerender(<CreateSessionDialog {...props} offline />)
+  expect(screen.getByRole('button', { name: 'Load existing session' })).toBeDisabled()
+  fireEvent.submit(screen.getByRole('textbox', { name: 'What do you want to work on?' }).closest('form')!)
+  expect(onResumeCreated).not.toHaveBeenCalled()
+  rerender(<CreateSessionDialog {...props} />)
+  expect(onResumeCreated).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: 'Load existing session' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Session details are still unavailable.')
   await user.click(screen.getByRole('button', { name: 'Load existing session' }))
@@ -569,6 +576,120 @@ test('loads the existing session after a partial create and waits for explicit f
   expect(onFirstPrompt).not.toHaveBeenCalled()
 
   await user.click(send)
+  expect(onFirstPrompt).toHaveBeenCalledExactlyOnceWith('sess_1', 'Inspect navigation', expect.any(String))
+})
+
+test.each(['Inspect navigation', ''])('holds uncertain creation for review with task "%s"', async (initialTask) => {
+  stubWorkspaceFetch()
+  const user = userEvent.setup()
+  const onCreate = vi.fn().mockRejectedValue(new UncertainSessionCreationError(new Error('Lost receipt')))
+  const onFirstPrompt = vi.fn(async () => {})
+  const onReviewCreated = vi.fn()
+  const onOpenChange = vi.fn()
+  const props = { open: true, initialTask, onCreate, onFirstPrompt, onReviewCreated, onOpenChange }
+  const { rerender } = render(<CreateSessionDialog {...props} />)
+
+  const task = screen.getByRole('textbox', { name: 'What do you want to work on?' })
+  const action = initialTask ? 'Create and start' : 'Create'
+  await screen.findByText('/repo')
+  await user.click(screen.getByRole('button', { name: action }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Check Sessions before creating again. No prompt was sent.')
+  expect(task).toHaveValue(initialTask)
+  expect(task).toHaveAttribute('readonly')
+  expect(task).toBeEnabled()
+  expect(screen.queryByRole('button', { name: action })).not.toBeInTheDocument()
+  rerender(<CreateSessionDialog {...props} offline />)
+  expect(screen.getByRole('status')).toHaveTextContent('Offline')
+  rerender(<CreateSessionDialog {...props} offline={false} />)
+
+  task.focus()
+  await user.keyboard('{Control>}{Enter}{/Control}{Meta>}{Enter}{/Meta}')
+  fireEvent.submit(task.closest('form')!)
+  expect(onCreate).toHaveBeenCalledTimes(1)
+  expect(onReviewCreated).toHaveBeenCalledTimes(1)
+  expect(onFirstPrompt).not.toHaveBeenCalled()
+  expect(onOpenChange).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Close' }))
+  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+})
+
+test('keeps a validation rejection editable and allows manual retry', async () => {
+  stubWorkspaceFetch()
+  const user = userEvent.setup()
+  const onCreate = vi.fn(asyncSession).mockRejectedValueOnce(new APIError(400, 'Invalid workspace'))
+  const onReviewCreated = vi.fn()
+  const onFirstPrompt = vi.fn(async () => {})
+  render(<CreateSessionDialog open initialTask="Inspect navigation" onOpenChange={() => {}} {...{ onCreate, onFirstPrompt, onReviewCreated }} />)
+
+  await screen.findByText('/repo')
+  await user.click(screen.getByRole('button', { name: 'Create and start' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Invalid workspace')
+  const task = screen.getByRole('textbox', { name: 'What do you want to work on?' })
+  await user.type(task, ' again')
+  await user.click(screen.getByRole('button', { name: 'Create and start' }))
+  expect(onCreate).toHaveBeenCalledTimes(2)
+  expect(onFirstPrompt).toHaveBeenCalledExactlyOnceWith('sess_1', 'Inspect navigation again', expect.any(String))
+  expect(onReviewCreated).not.toHaveBeenCalled()
+})
+
+test('keeps the creation draft and first-prompt retry visible while offline', async () => {
+  stubWorkspaceFetch()
+  const user = userEvent.setup()
+  const onCreate = vi.fn(asyncSession)
+  const onFirstPrompt = vi.fn(async () => {}).mockRejectedValueOnce(new Error('Lost prompt receipt'))
+  const props = { open: true, initialTask: 'Inspect navigation', onCreate, onFirstPrompt, onOpenChange: vi.fn() }
+  const { rerender } = render(<CreateSessionDialog {...props} offline />)
+  const task = screen.getByRole('textbox', { name: 'What do you want to work on?' })
+  const form = task.closest('form')!
+
+  await screen.findByText('/repo')
+  expect(screen.getByText(/^Offline/, { selector: '[role=status]' })).toBeVisible()
+  expect(task).toHaveValue(props.initialTask)
+  expect(screen.getByRole('button', { name: 'Create and start' })).toBeDisabled()
+  await user.keyboard('{Control>}{Enter}{/Control}')
+  fireEvent.submit(form)
+  expect(onCreate).not.toHaveBeenCalled()
+
+  rerender(<CreateSessionDialog {...props} />)
+  expect(onCreate).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Create and start' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Lost prompt receipt')
+
+  rerender(<CreateSessionDialog {...props} offline />)
+  expect(screen.getByText(/^Offline/, { selector: '[role=status]' })).toBeVisible()
+  expect(screen.getByText(/was created/)).toHaveTextContent('Session sess_1 was created.')
+  expect(task).toHaveValue(props.initialTask)
+  expect(screen.getByRole('button', { name: 'Retry first prompt' })).toBeDisabled()
+  fireEvent.submit(form)
+  expect(onFirstPrompt).toHaveBeenCalledTimes(1)
+
+  rerender(<CreateSessionDialog {...props} />)
+  expect(onFirstPrompt).toHaveBeenCalledTimes(1)
+  await user.click(screen.getByRole('button', { name: 'Retry first prompt' }))
+  expect(onCreate).toHaveBeenCalledTimes(1)
+  expect(onFirstPrompt.mock.calls[1]).toEqual([...onFirstPrompt.mock.calls[0], true])
+})
+
+test('pauses the first prompt when the creation response arrives while offline', async () => {
+  stubWorkspaceFetch()
+  const user = userEvent.setup()
+  let finish!: (session: Awaited<ReturnType<typeof asyncSession>>) => void
+  const onCreate = vi.fn(() => new Promise<Awaited<ReturnType<typeof asyncSession>>>((resolve) => { finish = resolve }))
+  const onFirstPrompt = vi.fn(async () => {})
+  const props = { open: true, initialTask: 'Inspect navigation', onCreate, onFirstPrompt, onOpenChange: vi.fn() }
+  const { rerender } = render(<CreateSessionDialog {...props} />)
+
+  await screen.findByText('/repo')
+  await user.click(screen.getByRole('button', { name: 'Create and start' }))
+  rerender(<CreateSessionDialog {...props} offline />)
+  await act(async () => finish(await asyncSession()))
+  expect(screen.getByRole('button', { name: 'Send first prompt' })).toBeDisabled()
+  expect(onFirstPrompt).not.toHaveBeenCalled()
+
+  rerender(<CreateSessionDialog {...props} />)
+  expect(onFirstPrompt).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Send first prompt' }))
+  expect(onCreate).toHaveBeenCalledTimes(1)
   expect(onFirstPrompt).toHaveBeenCalledExactlyOnceWith('sess_1', 'Inspect navigation', expect.any(String))
 })
 
