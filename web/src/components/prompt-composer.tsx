@@ -1495,7 +1495,7 @@ export function PromptComposer({
   }
 
   return (
-    <form onSubmit={(event) => void handleSubmit(event)} className="prompt-composer-shell e05-composer relative shrink-0 pb-3">
+    <form onSubmit={(event) => void handleSubmit(event)} className="prompt-composer-shell prompt-editor relative shrink-0 pb-3">
       {telegramSent && !content && <p role="status" className="mb-2 text-xs text-muted-foreground">Sent to Telegram</p>}
       {draftStorageError ? <p role="alert" className="mb-2 text-xs text-destructive">{draftStorageError}</p> : null}
       {queuedMessages.length > 0 ? (
@@ -1528,7 +1528,7 @@ export function PromptComposer({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          'command-composer e05-composer-panel relative z-10 rounded-xl border p-2.5 transition-colors',
+          'command-composer prompt-surface relative z-10 rounded-xl border p-2.5 transition-colors',
           planActive && 'codex-plan-composer',
           dragActive && 'border-primary/70 bg-primary/5 ring-2 ring-primary/20',
         )}

@@ -49,7 +49,7 @@ import type {
 } from '@/lib/events'
 import { useViewedCompletion, viewedCompletion } from '@/hooks/use-viewed-completion'
 import { buildChatTimeline, groupEvents, isRecord, isTerminalEvent, isTransientEvent } from '@/lib/events'
-import { toolSummary } from '@/lib/tool-summary'
+import { toolGroupSummary, toolSummary } from '@/lib/tool-summary'
 import './chat-transcript.css'
 import { clipboardCopyErrorMessage, copyText } from '@/lib/clipboard'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
@@ -1779,7 +1779,7 @@ function ToolGroup({ tools, evidence, expert, onOpenFilePath, focusSeq, focusReq
   })
   const exceptions = actions.filter(({ state }) => state !== 'Completed')
   const count = toolActionCount(tools, evidence.sources)
-  const summary = actions.map(({ tool }) => toolSummary(toolName(tool))).find((label, index) => label !== toolName(tools[index]))
+  const summary = exceptions.length ? '' : toolGroupSummary(tools.map(toolName))
   useEffect(() => {
     if (groupFocused || expert) setOpen(true)
   }, [expert, focusRequest, groupFocused])
@@ -1829,7 +1829,7 @@ function ToolCallRow({
   const hasDetails = Boolean(output || detailContent.length > 0 || tool.fullOutputURL || sources.length)
   const [outputOpen, setOutputOpen] = useState(focused)
   const name = toolName(tool)
-  const summary = toolSummary(name)
+  const summary = state === 'Completed' ? toolSummary(name) : name
   const statusDotClassName = state === 'Failed' ? 'bg-destructive' : state === 'Running' ? 'tool-activity-dot' : ''
   const since = sources[0]?.created_at
   const runningLabel = useWorkingLabel(state === 'Running' ? since ?? '' : '', 'Running')

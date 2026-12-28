@@ -965,7 +965,7 @@ test('a conversation map segment opens chat at its event sequence', async () => 
   await waitFor(() => expect(window.location.pathname).toBe('/sessions/inspect-repo'))
   expect(window.location.search).toBe('?event_seq=2')
   expect(screen.getByText('The build passes.').closest('[data-transcript-row]')).toHaveClass(
-    'mx-2',
+    'chat-reading-width',
     'ring-2',
     'ring-inset',
   )
@@ -1990,7 +1990,7 @@ test('successful prompt submit renders immediately and reconciles with the live 
   expect(screen.queryByText('Fresh prompt')).not.toBeInTheDocument()
   const source = await findEventSource('/api/sessions/activity/stream')
 
-  await user.type(screen.getByPlaceholderText('Ask the agent to work on this repository...'), 'Fresh prompt{Enter}')
+  await user.type(screen.getByRole('textbox', { name: 'Prompt' }), 'Fresh prompt{Enter}')
 
   await waitFor(() =>
     expect(fetch).toHaveBeenCalledWith(
@@ -2047,7 +2047,7 @@ test('successful prompt submit keeps the current transcript visible while awaiti
   await waitFor(() => expect(screen.getByText('Previous prompt')).toBeInTheDocument())
   const source = await findEventSource('/api/sessions/activity/stream')
 
-  await user.type(screen.getByPlaceholderText('Ask the agent to work on this repository...'), 'Fresh prompt{Enter}')
+  await user.type(screen.getByRole('textbox', { name: 'Prompt' }), 'Fresh prompt{Enter}')
 
   await waitFor(() => expect(fetch).toHaveBeenCalledWith(
     '/api/sessions/sess_1/messages',
@@ -2590,7 +2590,7 @@ test('submitting a new prompt resumes the tail without discarding loaded older t
   await waitFor(() => expect(screen.getByText('Prompt one')).toBeInTheDocument())
   const source = await findEventSource('/api/sessions/activity/stream')
 
-  await user.type(screen.getByPlaceholderText('Ask the agent to work on this repository...'), 'Fresh prompt{Enter}')
+  await user.type(screen.getByRole('textbox', { name: 'Prompt' }), 'Fresh prompt{Enter}')
 
   expect(fetch.mock.calls.filter(([url]) => String(url) === '/api/sessions/sess_1/events?tail=true&turns=50&max_bytes=2097152')).toHaveLength(1)
   expect(screen.getAllByText('Fresh prompt')).toHaveLength(1)

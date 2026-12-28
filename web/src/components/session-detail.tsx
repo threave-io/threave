@@ -36,7 +36,7 @@ import {
   type TranscriptSequenceRange,
 } from '@/lib/events'
 import { cn } from '@/lib/utils'
-import { getMessageSubmissionStatus, listEventTurnsBefore } from '@/lib/api'
+import { agentLabels, getMessageSubmissionStatus, listEventTurnsBefore } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { PanelState } from '@/components/ui/panel-state'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -448,6 +448,8 @@ function SessionDetailContent({
       <div className="absolute inset-0 overflow-hidden">
         <div className="session-transcript-area">
         <ChatTranscript
+          agentLabel={agentLabels[session.agent_type]}
+          roleLabel={session.parent_session_id ? 'Child' : (session.child_count ?? 0) > 0 ? 'Lead' : undefined}
           key={session.id}
           events={events}
           optimisticUserMessages={visibleOptimisticUserMessages}

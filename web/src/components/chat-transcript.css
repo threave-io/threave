@@ -172,3 +172,12 @@
     min-height: 2.75rem;
   }
 }
+
+/* Wrap between words before scrolling a wide technical table locally. */
+.chat-message .reading-table :is(th, td) {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+@media (max-width: 480px) {
+  .chat-message .reading-table :is(th, td) { padding-inline: .35rem; }
+}

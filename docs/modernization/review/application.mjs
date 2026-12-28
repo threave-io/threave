@@ -115,6 +115,10 @@ await withAtlas(async ({baseURL,leadID,children}) => {
     await button('Next').click()
     await button('Open in conversation').click()
     await page.waitForURL(url=>url.searchParams.get('event_seq')===String(event.seq))
+    const source=page.getByLabel('Raw tool event #'+event.seq,{exact:true})
+    await source.waitFor()
+    assert.deepEqual(JSON.parse(await source.innerText()), event)
+    await capture('tool-source')
     await page.goto(destination)
     await uiReady()
     const draft='Check the approval before continuing.'

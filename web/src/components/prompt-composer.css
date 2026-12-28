@@ -1,15 +1,15 @@
-.prompt-composer-shell.e05-composer {
+.prompt-composer-shell.prompt-editor {
   width: calc(100% - 2.75rem);
   max-width: var(--reading-width);
   margin-inline: auto;
 }
 
-.e05-composer .e05-composer-panel {
+.prompt-editor .prompt-surface {
   border-color: hsl(var(--input) / 0.55);
   box-shadow: 0 2px 8px hsl(var(--foreground) / 0.08);
 }
 
-:root[data-theme="dark"] .e05-composer .e05-composer-panel {
+:root[data-theme="dark"] .prompt-editor .prompt-surface {
   box-shadow: none;
 }
 
@@ -131,7 +131,7 @@
 }
 
 @media (max-width: 640px) {
-  .prompt-composer-shell.e05-composer {
+  .prompt-composer-shell.prompt-editor {
     width: calc(100% - 1.5rem);
   }
 

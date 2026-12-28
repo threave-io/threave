@@ -12,3 +12,17 @@ export function toolSummary(label: string) {
   if (read && !read[1].startsWith('-')) return 'Read ' + read[1].split('/').at(-1)
   return label
 }
+
+// Only describe a whole group when every command is recognized and complete.
+export function toolGroupSummary(commands: string[]) {
+  const topics = new Set<string>()
+  for (const command of commands) {
+    const summary = toolSummary(command)
+    if (summary === command) return ''
+    if (summary === 'Read failed job logs') topics.add('CI logs')
+    else if (summary === 'Listed pull requests') topics.add('pull requests')
+    else if (command.startsWith('cat ')) topics.add('files')
+    else topics.add('Git')
+  }
+  return topics.size ? 'Checked ' + new Intl.ListFormat('en').format(topics) : ''
+}
