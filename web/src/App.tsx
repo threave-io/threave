@@ -101,7 +101,8 @@ import { useAgentCatalog } from '@/hooks/use-agent-catalog'
 import { submitFirstPrompt } from '@/lib/first-prompt'
 import { SpotlightSearch } from '@/components/spotlight-search'
 import { WorkspaceFilesView } from '@/components/workspace-files'
-import { hasSessionAttention, latestSessionSeq, sessionAttention } from '@/lib/session-attention'
+import { inboxProjection } from '@/lib/inbox'
+import { latestSessionSeq } from '@/lib/session-attention'
 import {
   clearNotificationAttention,
   readNotificationAttentionSeqs,
@@ -305,31 +306,18 @@ function App() {
     () => mergeNotificationAttentionSeqs(serverNotificationAttentionSeqBySession, notificationAttentionSeqBySession),
     [notificationAttentionSeqBySession, serverNotificationAttentionSeqBySession],
   )
-  const { positions, markRead, readAll, sync } = useSessionReads()
+  const { positions, markRead, readThrough, sync } = useSessionReads()
   const effectiveLastSeenSeqBySession = useMemo(
     () => withServerReads(applyNotificationAttentionSeqs(lastSeenSeqBySession, effectiveNotificationAttentionSeqBySession), positions, sessions),
     [effectiveNotificationAttentionSeqBySession, lastSeenSeqBySession, positions, sessions],
   )
-  const hasFaviconAttention = useMemo(
-    () => hasSessionAttention(sessions, effectiveLastSeenSeqBySession),
-    [effectiveLastSeenSeqBySession, sessions],
+  const inbox = useMemo(
+    () => inboxProjection(sessions, effectiveLastSeenSeqBySession),
+    [sessions, effectiveLastSeenSeqBySession],
   )
-  const appBadgeCount = useMemo(
-    () =>
-      sessions.reduce(
-        (count, session) => count + (sessionAttention(session, effectiveLastSeenSeqBySession) === null ? 0 : 1),
-        0,
-      ),
-    [effectiveLastSeenSeqBySession, sessions],
-  )
-  const dismissibleNotifications = useMemo(
-    () =>
-      sessions.filter(
-        (session) => sessionAttention(session, effectiveLastSeenSeqBySession) === 'unseen-idle',
-      ),
-    [effectiveLastSeenSeqBySession, sessions],
-  )
-  useReadSync(serverReachable && dismissibleNotifications.length > 0, sync)
+  const appBadgeCount = inbox.count
+  const hasFaviconAttention = appBadgeCount > 0
+  useReadSync(serverReachable && inbox.outcomes.length > 0, sync)
   const theme = useTheme()
   const release = useReleaseUpdate()
   const pushNotifications = usePushNotifications()
@@ -404,23 +392,23 @@ function App() {
     }
   }, [])
 
-  const clearNotificationAttentionForSession = useCallback((sessionID: string | null) => {
+  const clearNotificationAttentionForSession = useCallback((sessionID: string | null, acknowledgedThrough?: number) => {
     if (!sessionID) {
       return
     }
     setNotificationAttentionSeqBySession((current) => {
-      if (!(sessionID in current)) {
+      if (!(sessionID in current) || current[sessionID] > (acknowledgedThrough ?? Infinity)) {
         return current
       }
       const next = { ...current }
       delete next[sessionID]
       return next
     })
-    void clearNotificationAttention(sessionID)
+    void clearNotificationAttention(sessionID, acknowledgedThrough)
     setSessions((current) => {
       let changed = false
       const next = current.map((session) => {
-        if (session.id !== sessionID || !session.notification_attention_seq) {
+        if (session.id !== sessionID || !session.notification_attention_seq || session.notification_attention_seq > (acknowledgedThrough ?? Infinity)) {
           return session
         }
         changed = true
@@ -437,7 +425,7 @@ function App() {
       return next
     })
     const session = sessionsRef.current.find(item => item.id === sessionID)
-    markRead(sessionID, latestSessionSeq(session ?? null))
+    if (acknowledgedThrough === undefined) markRead(sessionID, latestSessionSeq(session ?? null))
   }, [markRead])
 
   const applySession = useCallback((session: Session) => {
@@ -1062,7 +1050,7 @@ function App() {
       const live = liveCompletion.current
       if (heldSeq >= latestSeq && sharedSeq < heldSeq && (live?.sessionID !== id || live.seq !== heldSeq)) return
       markSessionSeen(id, latestSeq)
-      if (serverReachable && latestSeq > sharedSeq && selectedSession?.status === 'idle') markRead(id, latestSeq)
+      if (serverReachable && latestSeq > sharedSeq && (selectedSession?.status === 'idle' || selectedSession?.status === 'failed')) markRead(id, latestSeq)
     }
     check()
     window.addEventListener('focus', check)
@@ -1169,48 +1157,24 @@ function App() {
     [selectSession, showArchivedSessions],
   )
 
-  const handleDismissAllNotifications = useCallback(async () => {
+  const handleDismissAllNotifications = useCallback(async (outcomes: Session[]) => {
     if (dismissingNotifications) return
-
     setDismissingNotifications(true)
-    const currentSessions = sessionsRef.current
-    const notificationSessionIDs = Object.keys(effectiveNotificationAttentionSeqBySession)
-    const nextSeenSeqs = { ...lastSeenSeqBySession }
-    for (const session of currentSessions) {
-      const latestSeq = latestSessionSeq(session)
-      if (latestSeq > 0) nextSeenSeqs[session.id] = latestSeq
-    }
-    saveSessionSeenSeqs(nextSeenSeqs)
-    setLastSeenSeqBySession(nextSeenSeqs)
-    setNotificationAttentionSeqBySession({})
-
-    const clearedSessions = currentSessions.map((session) =>
-      session.notification_attention_seq
-        ? { ...session, notification_attention_seq: undefined }
-        : session,
-    )
-    sessionsRef.current = clearedSessions
-    setSessions(clearedSessions)
-    void writePersistentCachedSessions(clearedSessions)
-
     try {
-      await Promise.all([
-        readAll(),
-        ...notificationSessionIDs.map((sessionID) => clearNotificationAttention(sessionID)),
-      ])
+      // Only acknowledge displayed results. A newer run may finish during a write.
+      for (const session of outcomes) {
+        const { id } = session
+        const seq = latestSessionSeq(session)
+        await readThrough(id, seq)
+        markSessionSeen(id, seq)
+        clearNotificationAttentionForSession(id, seq)
+      }
     } catch (dismissError) {
       setError(messageFromError(dismissError))
-      void loadSessions({ showLoading: false })
     } finally {
       setDismissingNotifications(false)
     }
-  }, [
-    dismissingNotifications,
-    readAll,
-    effectiveNotificationAttentionSeqBySession,
-    lastSeenSeqBySession,
-    loadSessions,
-  ])
+  }, [clearNotificationAttentionForSession, dismissingNotifications, markSessionSeen, readThrough])
 
   useEffect(() => {
     if (!activityCursorReady || !serverReachable) {
@@ -1885,13 +1849,15 @@ function App() {
     <NotificationsPopover
       open={globalMenu === 'inbox'}
       onOpenChange={open => setGlobalMenu(open ? 'inbox' : null)}
-      notifications={dismissibleNotifications}
+      notifications={inbox.outcomes}
+      requests={inbox.requests}
+      offline={!serverReachable}
       supported={pushNotifications.supported}
       status={pushNotifications.status}
       error={pushNotifications.error}
       soundEnabled={pushNotifications.soundEnabled}
       dismissing={dismissingNotifications}
-      onSelectSession={(sessionID) => requestSessionSelection(sessionID, 'push')}
+      onSelectSession={completeSessionSelection}
       onDismissAll={handleDismissAllNotifications}
       onEnable={() => void pushNotifications.enable()}
       onDisable={() => void pushNotifications.disable()}

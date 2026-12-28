@@ -75,3 +75,8 @@ compact and all 958 tests. Local main and origin/main still ff4dca7a.
 E09 ready 32bae113. E07 and E08b running on isolated trees work and
 insights from 6d83ccfd. E10b ready c5d22b7a. Integrate Inbox then Work
 and Home/Insights, Skills target then first use. E12–13 remain.
+
+15:45 UTC · E09 merge acbacb2c wired and verified, see tasks/E09.
+E08a Home claimed at 54b0b468 in home, (internal run).
+Next review E07 then join Work before Home and Insights. Continue E10b,
+E11, E12 and E13. Keep the existing isolated browser preview available.

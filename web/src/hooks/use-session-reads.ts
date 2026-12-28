@@ -18,9 +18,10 @@ export function useSessionReads() {
   const markRead = useCallback((sessionID: string, seq: number) => {
     if (seq > 0) void sessionReads({ session_id: sessionID, seq }).then(merge).catch(() => undefined)
   }, [merge])
-  const readAll = useCallback(() => sessionReads({ all: true }).then(merge), [merge])
+  const readThrough = useCallback((sessionID: string, seq: number) =>
+    sessionReads({ session_id: sessionID, seq }).then(merge), [merge])
   const sync = useCallback(() => sessionReads().then(merge), [merge])
-  return { positions, markRead, readAll, sync }
+  return { positions, markRead, readThrough, sync }
 }
 
 // Only fetch cursors while there are unread results that another client could clear.

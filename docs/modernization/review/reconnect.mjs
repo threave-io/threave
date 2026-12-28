@@ -8,7 +8,7 @@ import { permission, question } from './atlas.mjs'
 
 const out = '.tmp/modernization/recovery/'
 await mkdir(out, {recursive:true})
-await withAtlas(async ({baseURL,children}) => {
+await withAtlas(async ({baseURL,children,leadID}) => {
   const browser = await chromium.launch()
   const errors = []
   const requests = []
@@ -50,6 +50,28 @@ await withAtlas(async ({baseURL,children}) => {
   try {
     const desktop = await client('desktop',1280,800)
     const phone = await client('phone',390,844)
+    const reads = []
+    desktop.on('request', req => {
+      if (req.method() === 'POST' && req.url().endsWith('/sessions/read')) reads.push(req.postDataJSON())
+    })
+    const trigger = (page, unread) => page.getByRole('button', {
+      name: 'Inbox, 2 sessions waiting for you' + (unread ? ', 2 unread outcomes' : ''), exact:true,
+    })
+    await desktop.goto(baseURL + '/sessions/' + leadID)
+    await trigger(desktop,true).click()
+    await desktop.getByRole('menuitem',{name:'Dismiss unread outcomes'}).click()
+    await trigger(desktop,false).waitFor()
+    assert.deepEqual(reads.filter(item => item.session_id !== leadID).map(item => item.session_id).sort(),
+      [children['ATL-284'],children['ATL-281']].sort())
+    assert.ok(reads.every(item => item.seq > 0 && !item.all))
+    await phone.goto(baseURL + '/sessions/' + leadID)
+    await phone.getByRole('button',{name:'Open sessions'}).click()
+    await trigger(phone,false).waitFor()
+    await desktop.reload()
+    await trigger(desktop,false).click()
+    await desktop.getByRole('menuitem',{name:/ATL-291/}).click()
+    await desktop.getByRole('group',{name:'Permission required',exact:true}).waitFor()
+    assert.deepEqual(requests,[])
     const cases = [
       ['ATL-291','Permission required', permission.command,'Deny','agent.permission.resolved','permission_events'],
       ['ATL-287','Agent question', question,'Browse products','agent.input.answered','input_events'],

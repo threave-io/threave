@@ -803,7 +803,7 @@ test('focusing the composer clears finished-turn notification attention', async 
   await waitFor(() => expect(setAppBadge).toHaveBeenCalledWith(0))
 })
 
-test('dismiss all notifications clears every unseen session without opening them', async () => {
+test('Inbox dismisses only displayed outcome sequences without opening sessions', async () => {
   const user = userEvent.setup()
   const setAppBadge = vi.fn(() => Promise.resolve())
   Object.defineProperty(navigator, 'setAppBadge', { configurable: true, value: setAppBadge })
@@ -819,17 +819,19 @@ test('dismiss all notifications clears every unseen session without opening them
   render(<App />)
 
   await waitFor(() => expect(screen.getAllByRole('img', { name: 'Session has unseen results' })).toHaveLength(2))
-  await user.click(screen.getByRole('button', { name: 'Inbox · Notifications, 2 unread' }))
-  await user.click(screen.getByRole('menuitem', { name: 'Dismiss all notifications' }))
+  await user.click(screen.getByRole('button', { name: 'Inbox, 2 unread outcomes' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Dismiss unread outcomes' }))
 
-  await waitFor(() =>
-    expect(fetch).toHaveBeenCalledWith(
-      '/api/sessions/read',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify({ all: true }), headers: expect.objectContaining({ Accept: 'application/json' }) }),
-    ),
-  )
+  await waitFor(() => {
+    for (const [session_id, seq] of [[firstSession.id, 5], [secondSession.id, 7]]) {
+      expect(fetch).toHaveBeenCalledWith('/api/sessions/read',
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ session_id, seq }) }))
+    }
+  })
+  expect(fetch).not.toHaveBeenCalledWith('/api/sessions/read',
+    expect.objectContaining({ body: JSON.stringify({ all: true }) }))
   expect(screen.queryByRole('img', { name: 'Session has unseen results' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('menuitem', { name: 'Dismiss all notifications' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: 'Dismiss unread outcomes' })).not.toBeInTheDocument()
   await waitFor(() => expect(setAppBadge).toHaveBeenCalledWith(0))
 })
 
@@ -2404,7 +2406,7 @@ test.each(['hidden', 'blurred'])('a %s session stays unread until returning to t
     if (reason === 'hidden') visibility.mockReturnValue('hidden')
     else vi.mocked(document.hasFocus).mockReturnValue(false)
     act(() => source.emit(event(1, 'agent.run.completed', {})))
-    expect(await screen.findByRole('button', { name: 'Inbox · Notifications, 1 unread' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Inbox, 1 unread outcome' })).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Session has unseen results' })).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalledWith('/api/sessions/read', expect.objectContaining({ method: 'POST' }))
     visibility.mockReturnValue('visible')
@@ -2416,6 +2418,26 @@ test.each(['hidden', 'blurred'])('a %s session stays unread until returning to t
   } finally {
     visibility.mockRestore()
   }
+})
+
+test('Inbox preserves a completion arriving while dismissal is pending', async () => {
+  const user = userEvent.setup()
+  const fetch = fetchMock({ sessions: [firstSession, { ...secondSession, last_event_seq: 2, notification_attention_seq: 2 }] })
+  const original = fetch.getMockImplementation()!
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  fetch.mockImplementation(async (url, init) => {
+    if (String(url) === '/api/sessions/read' && init?.body === JSON.stringify({ session_id: 'sess_2', seq: 2 })) await pending
+    return original(url, init)
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  const source = await findEventSource('/api/sessions/activity/stream')
+  await user.click(await screen.findByRole('button', { name: 'Inbox, 1 unread outcome' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Dismiss unread outcomes' }))
+  act(() => source.emit(event(3, 'agent.run.completed', {}, 'sess_2')))
+  await act(async () => { release(); await pending })
+  expect(screen.getByRole('button', { name: 'Inbox, 1 unread outcome' })).toBeInTheDocument()
 })
 
 test('a shared cursor clears stale attention but leaves the next result unread', async () => {

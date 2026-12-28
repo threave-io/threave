@@ -30,7 +30,7 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | [E08b](tasks/E08b.md) | Insights | E04b | claimed | Sol / ux/e08b-insights | f9a47932 |
 | [E08a](tasks/E08a.md) | Home | E09 E07 contracts | claimed | Sol / ux/e08a-home | acbacb2c |
 | E08 | Home and Insights | E04b E09 E07 | queued | – | – |
-| [E09](tasks/E09.md) | Inbox | E04b E03 | integrated | Sol + lead | acbacb2c wiring pending |
+| [E09](tasks/E09.md) | Inbox | E04b E03 | verified | Sol + lead | acbacb2c · scoped reads and reconnect |
 | [E10a](tasks/E10a.md) | Scoped skills catalog | E02 and existing skills API | verified | Sol catalog polish / ux/e10a-catalog | 9d74fdc0 · 111 checks and browser |
 | [E10b](tasks/E10b.md) | Skills draft target | E10a | review | Sol / ux/e10b-target | c5d22b7a |
 | E10 | Skills | E02 E03 | queued | – | – |
