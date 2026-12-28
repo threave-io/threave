@@ -1,4 +1,4 @@
-import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ComponentProps } from 'react'
 import type { AgentEvent } from '@/lib/api'
@@ -395,7 +395,7 @@ test('renders legacy raw Codex plan messages with a plan label', () => {
   expect(screen.getByText(/bun test/)).toHaveClass('bg-amber-100/80')
   expect(screen.queryByText('item/plan/delta')).not.toBeInTheDocument()
   expect(screen.getByText('Plan').closest('article')).toHaveAttribute('data-message-variant', 'plan')
-  expect(container.querySelector('.border-l-amber-400')).toBeInTheDocument()
+  expect(container.querySelector('.border-warning')).toBeInTheDocument()
 })
 
 test('does not render pagination controls in either direction', () => {
@@ -1382,7 +1382,7 @@ test('a pinned transcript keeps a hydrated tool-only assistant row with the same
   rerender(<ChatTranscript events={hydratedEvents} />)
 
   expect(log.scrollTop).toBe(1300)
-  expect(screen.getByText('Working...')).toBeInTheDocument()
+  expect(screen.getByText(/^Running/)).toBeInTheDocument()
   expect(screen.getByText('durable command')).toBeInTheDocument()
 })
 
@@ -1610,7 +1610,7 @@ test('expands a running tool call from the chevron, status dot, label, and row',
   const row = screen.getByRole('button', { name: /expand slackdump list channels/i })
   const [chevron, statusDot, label] = Array.from(row.children) as HTMLElement[]
 
-  expect(row).toHaveClass('h-5', 'touch-manipulation')
+  expect(row).toHaveClass('chat-tool-action', 'touch-manipulation')
   expect(row.parentElement?.parentElement).not.toHaveClass('space-y-1')
   expect(chevron).toHaveClass('pointer-events-none')
   expect(statusDot).toHaveClass('pointer-events-none')
@@ -1820,7 +1820,8 @@ test('renders MCP media and resource result blocks', async () => {
   expect(screen.getByRole('link', { name: /Reference/i })).toHaveAttribute('target', '_blank')
 })
 
-test('does not show an expand affordance for a tool with no details', () => {
+test('shows the original event for a tool with no output', async () => {
+  const user = userEvent.setup()
   render(
     <ChatTranscript
       events={[
@@ -1834,10 +1835,9 @@ test('does not show an expand affordance for a tool with no details', () => {
     />,
   )
 
-  const row = screen.getByRole('button', { name: 'wait' })
-  expect(row).toBeDisabled()
-  expect(row).not.toHaveAttribute('aria-expanded')
-  expect(row.querySelector('svg')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Expand wait' }))
+  await user.click(screen.getByText('Raw tool events'))
+  expect(screen.getByLabelText('Raw tool event #2')).toHaveTextContent('"tool": "wait"')
 })
 
 test('expands nested MCP error messages as failed tool output', async () => {
@@ -1921,108 +1921,93 @@ test('renders active tool indicators with the animated activity dot', () => {
   expect(toolButton.querySelector('.animate-pulse')).not.toBeInTheDocument()
 })
 
-test('immediately collapses the latest message to its three most recent tool calls', () => {
-  const events = [
-    event(1, 'agent.message.completed', 'assistant', 'completed', { item_id: 'msg_1', text: 'Working through tools.' }),
-  ]
-  for (let index = 1; index <= 5; index += 1) {
-    events.push(
-      event(index * 2, 'tool.call.started', 'assistant', 'started', {
-        item_id: `tool_${index}`,
-        command: `tool-${index}`,
-      }),
-      event(index * 2 + 1, 'tool.call.completed', 'assistant', 'completed', {
-        item_id: `tool_${index}`,
-        output: `output-${index}`,
-      }),
-    )
-  }
-
-  render(<ChatTranscript events={events} />)
-
-  expect(screen.queryByText('tool-1')).not.toBeInTheDocument()
-  expect(screen.queryByText('tool-2')).not.toBeInTheDocument()
-  expect(screen.getByText('tool-3')).toBeInTheDocument()
-  expect(screen.getByText('tool-4')).toBeInTheDocument()
-  expect(screen.getByText('tool-5')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Show 2 Earlier' })).toBeInTheDocument()
-})
-
-test('rolls the visible tool window forward as new calls arrive', () => {
-  function eventsThrough(toolCount: number) {
-    const events = [
-      event(1, 'agent.message.delta', 'assistant', 'delta', { item_id: 'msg_1', text: 'Working through tools.' }),
-    ]
-    for (let index = 1; index <= toolCount; index += 1) {
-      events.push(
-        event(index * 2, 'tool.call.started', 'assistant', 'started', {
-          item_id: `tool_${index}`,
-          command: `tool-${index}`,
-        }),
-        event(index * 2 + 1, 'tool.call.completed', 'assistant', 'completed', {
-          item_id: `tool_${index}`,
-          output: `output-${index}`,
-        }),
-      )
-    }
-    return events
-  }
-
-  const { rerender } = render(<ChatTranscript events={eventsThrough(4)} />)
-
-  expect(screen.queryByText('tool-1')).not.toBeInTheDocument()
-  expect(screen.getAllByText(/^tool-[2-4]$/).map((element) => element.textContent)).toEqual(['tool-2', 'tool-3', 'tool-4'])
-
-  rerender(<ChatTranscript events={eventsThrough(5)} />)
-
-  expect(screen.queryByText('tool-2')).not.toBeInTheDocument()
-  expect(screen.getAllByText(/^tool-[3-5]$/).map((element) => element.textContent)).toEqual(['tool-3', 'tool-4', 'tool-5'])
-  expect(screen.getByRole('button', { name: 'Show 2 Earlier' })).toBeInTheDocument()
-})
-
-test('keeps completed tool lists collapsed after the next message bubble appears', async () => {
+test('groups completed tools and keeps running and failed actions visible', async () => {
   const user = userEvent.setup()
   const events = [
-    event(1, 'agent.message.completed', 'assistant', 'completed', { item_id: 'msg_1', text: 'Working through tools.' }),
+    event(1, 'tool.call.started', 'assistant', 'started', { item_id: 'slow', command: 'sleep 20' }),
+    event(2, 'tool.call.started', 'assistant', 'started', { item_id: 'done', command: 'git status' }),
+    event(3, 'tool.call.completed', 'assistant', 'completed', { item_id: 'done', output: ' M index.ts', exit_code: 0 }),
+    event(4, 'tool.call.started', 'assistant', 'started', { item_id: 'failed', command: 'bun test' }),
+    event(5, 'tool.call.completed', 'assistant', 'completed', { item_id: 'failed', output: '2 passed, 1 failed', error: 'Test assertion failed', exit_code: 1 }),
+    event(6, 'agent.message.completed', 'assistant', 'completed', { text: 'The test needs a fix.' }),
   ]
-  for (let index = 1; index <= 5; index += 1) {
-    events.push(
-      event(index * 2, 'tool.call.started', 'assistant', 'started', {
-        item_id: `tool_${index}`,
-        command: `tool-${index}`,
-      }),
-      event(index * 2 + 1, 'tool.call.completed', 'assistant', 'completed', {
-        item_id: `tool_${index}`,
-        output: `output-${index}`,
-      }),
-    )
-  }
-  events.push(
-    event(20, 'agent.message.completed', 'assistant', 'completed', {
-      item_id: 'msg_2',
-      text: 'Done with the tools.',
-    }),
-  )
+  const { rerender } = render(<ChatTranscript events={events} agentLabel="Codex" roleLabel="Lead" />)
+  const group = screen.getByRole('button', { name: /3 commands/ })
+  expect(group).toHaveAttribute('aria-expanded', 'false')
+  expect(group).toHaveTextContent('1 completed')
+  const running = screen.getByRole('button', { name: 'Expand sleep 20' })
+  expect(running).toHaveTextContent(/Running/)
+  expect(screen.getByRole('button', { name: 'Expand bun test' })).toHaveTextContent('Failed')
+  expect(screen.getByText('Test assertion failed')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Expand git status' })).not.toBeInTheDocument()
+  expect(group.compareDocumentPosition(screen.getByText('The test needs a fix.'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(screen.getByText('Lead')).toBeVisible()
 
+  await user.click(group)
+  const tools = group.parentElement!
+  expect(within(tools).getAllByRole('button').slice(1).map((button) => button.getAttribute('aria-label'))).toEqual([
+    'Expand sleep 20', 'Expand git status', 'Expand bun test',
+  ])
+  await user.click(screen.getByRole('button', { name: 'Expand bun test' }))
+  expect(screen.getByText(/2 passed, 1 failed/)).toBeInTheDocument()
+  expect(screen.getByText('Test assertion failed')).toBeVisible()
+
+  rerender(<ChatTranscript events={events} focusSeq={3} focusRequest={1} />)
+  expect(screen.getByRole('button', { name: 'Collapse git status' })).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByLabelText('Raw tool event #3')).toBeVisible()
+  expect(screen.getByLabelText('Raw tool event #3')).toHaveTextContent('"exit_code": 0')
+  expect(screen.getByRole('button', { name: 'Expand sleep 20' })).toHaveAttribute('aria-expanded', 'false')
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Event' }), '2')
+  expect(screen.getByLabelText('Raw tool event #2')).toBeVisible()
+  rerender(<ChatTranscript events={events} focusSeq={3} focusRequest={2} />)
+  expect(screen.getByLabelText('Raw tool event #3')).toBeVisible()
+})
+
+test('an ended run with no matching tool result shows a partial record', () => {
+  const events = [
+    event(1, 'tool.call.started', 'assistant', 'started', { item_id: 'one', command: 'sleep 20', run_id: 'run-1' }),
+    event(2, 'agent.run.cancelled', 'assistant', 'completed', { run_id: 'run-1' }),
+  ]
   render(<ChatTranscript events={events} />)
+  expect(screen.getByRole('button', { name: 'Expand sleep 20' })).toHaveTextContent('No result recorded')
+  expect(screen.queryByText(/Running for/)).not.toBeInTheDocument()
+})
 
-  expect(screen.queryByText('Tool Calls (5)')).not.toBeInTheDocument()
-  expect(screen.queryByText('tool-1')).not.toBeInTheDocument()
-  expect(screen.queryByText('tool-2')).not.toBeInTheDocument()
-  expect(screen.getByText('tool-3')).toBeInTheDocument()
-  expect(screen.getByText('tool-4')).toBeInTheDocument()
-  expect(screen.getByText('tool-5')).toBeInTheDocument()
-  expect(screen.getByText('Done with the tools.')).toBeInTheDocument()
-  const showMoreButton = screen.getByRole('button', { name: 'Show 2 Earlier' })
-  expect(showMoreButton).toHaveClass('flex', 'min-h-6', 'w-fit', 'py-1', 'leading-4')
-  expect(showMoreButton).not.toHaveClass('inline-flex', 'py-0', 'leading-none')
+test('expert visibility expands completed tool groups', () => {
+  const events = [
+    event(1, 'tool.call.completed', 'assistant', 'completed', { item_id: 'one', command: 'git status' }),
+    event(2, 'tool.call.completed', 'assistant', 'completed', { item_id: 'two', command: 'git diff' }),
+  ]
+  const { rerender } = render(<ChatTranscript events={events} />)
+  expect(screen.getByRole('button', { name: /2 commands/ })).toHaveAttribute('aria-expanded', 'false')
+  rerender(<ChatTranscript events={events} showDebugEvents />)
+  expect(screen.getByRole('button', { name: /2 commands/ })).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByRole('button', { name: 'Expand git diff' })).toBeInTheDocument()
+})
 
-  await user.click(showMoreButton)
+test('focused approval evidence opens its source without exposing other debug events', () => {
+  const events = [
+    event(1, 'agent.message.completed', 'assistant', 'completed', { text: 'Checking the workspace.' }),
+    event(2, 'agent.permission.requested', 'system', 'started', { request_id: 'approval-42', command: 'git status' }),
+    event(3, 'agent.log.delta', 'system', 'delta', { text: 'unrelated trace' }),
+  ]
+  const { rerender } = render(<ChatTranscript events={events} />)
+  expect(screen.queryByText(/approval-42/)).not.toBeInTheDocument()
+  rerender(<ChatTranscript events={events} focusSeq={2} focusRequest={1} />)
+  expect(screen.getByText(/approval-42/)).toBeVisible()
+  expect(screen.queryByText('unrelated trace')).not.toBeInTheDocument()
+})
 
-  expect(screen.getByText('tool-1')).toBeInTheDocument()
-  expect(screen.getByText('tool-2')).toBeInTheDocument()
-  expect(screen.getByText('tool-4')).toBeInTheDocument()
-  expect(screen.getByText('tool-5')).toBeInTheDocument()
+test('Markdown tables and fenced code are keyboard-accessible local scroll regions', () => {
+  const text = ['## Advice', '', '| Evidence | Recommendation |', '|---|---|', '| CI failed | Hold |', '', '```sh', 'git status', '```'].join('\n')
+  render(<ChatTranscript events={[event(1, 'agent.message.completed', 'assistant', 'completed', { text })]} />)
+  expect(screen.getByRole('heading', { name: 'Advice', level: 2 })).toBeVisible()
+  const table = screen.getByRole('region', { name: 'Markdown table' })
+  expect(table).toHaveAttribute('tabindex', '0')
+  expect(within(table).getByRole('columnheader', { name: 'Evidence' })).toBeVisible()
+  expect(within(table).getByRole('cell', { name: 'Hold' })).toBeVisible()
+  expect(screen.getByLabelText('Code block')).toHaveAttribute('tabindex', '0')
+  expect(screen.queryByText('Lead')).not.toBeInTheDocument()
 })
 
 test('renders separate assistant items with sequential tools', () => {
@@ -2048,7 +2033,7 @@ test('renders separate assistant items with sequential tools', () => {
   expect(screen.getByText('Section 1')).toBeInTheDocument()
   expect(screen.getByText('Section 2')).toBeInTheDocument()
   expect(screen.getByText('pwd')).toBeInTheDocument()
-  expect(screen.getByText('git status --short')).toBeInTheDocument()
+  expect(screen.getByText('Checked Git status')).toBeInTheDocument()
   expect(screen.queryByText(/\/bin\/zsh/)).not.toBeInTheDocument()
   expect(screen.queryByText('Assistant')).not.toBeInTheDocument()
 })
@@ -2163,8 +2148,8 @@ test('renders compact debug rows with expandable payloads', async () => {
   expect(screen.getByText('Session status')).toBeInTheDocument()
   expect(screen.getByText('Log')).toBeInTheDocument()
   expect(screen.getByText('debug line')).toBeInTheDocument()
-  expect(screen.getByText('Session status').closest('article')?.parentElement).toHaveClass('mt-2')
-  expect(screen.getByText('Log').closest('article')?.parentElement).toHaveClass('mt-1')
+  expect(screen.getByText('Session status').closest('article')?.parentElement).toHaveClass('pt-2')
+  expect(screen.getByText('Log').closest('article')?.parentElement).toHaveClass('pt-1')
 
   await user.click(screen.getByRole('button', { name: /expand session status/i }))
 

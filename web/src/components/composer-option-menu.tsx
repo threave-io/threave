@@ -120,8 +120,8 @@ function OptionPanel({ label, value, inline, options, choose }: {
   const activeId = active < 0 ? undefined : `${id}-${active}`
 
   useLayoutEffect(() => {
-    if (!inline) search.current?.focus({ preventScroll: true })
-  }, [inline])
+    search.current?.focus({ preventScroll: true })
+  }, [])
 
   useLayoutEffect(() => {
     if (activeId) document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest' })

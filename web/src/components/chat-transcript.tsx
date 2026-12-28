@@ -10,6 +10,7 @@ import {
   Download,
   FileText,
   Loader2,
+  SquareTerminal,
 } from 'lucide-react'
 import {
   isValidElement,
@@ -47,7 +48,9 @@ import type {
   TranscriptSequenceRange,
 } from '@/lib/events'
 import { useViewedCompletion, viewedCompletion } from '@/hooks/use-viewed-completion'
-import { buildChatTimeline } from '@/lib/events'
+import { buildChatTimeline, groupEvents, isRecord, isTerminalEvent, isTransientEvent } from '@/lib/events'
+import { toolSummary } from '@/lib/tool-summary'
+import './chat-transcript.css'
 import { clipboardCopyErrorMessage, copyText } from '@/lib/clipboard'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
@@ -63,12 +66,14 @@ const HISTORY_LOAD_EDGE_ROWS = 3
 
 type ChatActivityStatus = { kind: 'thinking' } | { kind: 'working' | 'compacting'; since: string }
 
-const messageActionClass = 'inline-flex size-4 items-center justify-center rounded text-muted-foreground/45 transition-colors hover:bg-muted/55 hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+const messageActionClass = 'chat-message-copy inline-flex size-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted/55 hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
 
 
 type Props = {
   events: AgentEvent[]
+  agentLabel?: string
+  roleLabel?: string
   optimisticUserMessages?: ChatTranscriptMessage[]
   loading?: boolean
   error?: string
@@ -111,6 +116,8 @@ type TranscriptVirtualizer = Virtualizer<HTMLDivElement, HTMLDivElement>
 
 export function ChatTranscript({
   events,
+  agentLabel,
+  roleLabel,
   optimisticUserMessages = [],
   loading = false,
   error = '',
@@ -138,8 +145,11 @@ export function ChatTranscript({
   onVisibleSequenceRangeChange,
 }: Props) {
   const sessionID = events.find((event) => event.session_id)?.session_id ?? ''
+  const evidence = useMemo(() => transcriptEvidence(events), [events])
+  const focusedToolID = evidence.toolBySequence.get(focusSeq)
   const timeline = useMemo(() => [
-    ...buildChatTimeline(events, showDebugEvents),
+    ...buildChatTimeline(events, showDebugEvents || (focusSeq > 0 && !focusedToolID))
+      .filter((item) => item.kind !== 'debug' || showDebugEvents || item.startSeq === focusSeq),
     ...optimisticUserMessages.map((message) => ({
       kind: 'message' as const,
       id: message.id,
@@ -147,7 +157,7 @@ export function ChatTranscript({
       endSeq: 0,
       message,
     })),
-  ], [events, optimisticUserMessages, showDebugEvents])
+  ], [events, focusSeq, focusedToolID, optimisticUserMessages, showDebugEvents])
   const latestOptimisticMessageID = optimisticUserMessages.at(-1)?.id ?? ''
   const previousOptimisticMessageIDRef = useRef(latestOptimisticMessageID)
   const scrollDebug = useContext(ClientDebugContext) ?? clientDebugEnabled()
@@ -267,8 +277,16 @@ export function ChatTranscript({
     timeline,
   ])
   const focusedVirtualIndex = useMemo(
-    () => virtualItems.findIndex((item) => item.kind === 'timeline' && timelineItemContainsSeq(item.item, focusSeq)),
-    [focusSeq, virtualItems],
+    () => {
+      if (focusSeq <= 0) return -1
+      const rows = virtualItems.filter((row) => row.kind === 'timeline')
+      const exact = rows.find(({ item }) => item.kind === 'message' && item.message.tools.some((tool) => tool.id === focusedToolID))
+        ?? rows.find(({ item }) => item.kind !== 'message' && item.startSeq === focusSeq)
+        ?? rows.find(({ item }) => item.startSeq === focusSeq || item.endSeq === focusSeq)
+        ?? rows.find(({ item }) => timelineItemContainsSeq(item, focusSeq))
+      return exact ? virtualItems.indexOf(exact) : -1
+    },
+    [focusSeq, focusedToolID, virtualItems],
   )
   const getItemKey = useCallback((index: number) => virtualItems[index]?.id ?? index, [virtualItems])
   const estimateSize = useCallback((index: number) => estimateVirtualTimelineItem(virtualItems[index]), [virtualItems])
@@ -740,7 +758,7 @@ export function ChatTranscript({
             } else if (virtualItem.kind === 'activity') {
               content = (
               <div className={cn(
-                'px-4 py-1.5',
+                'chat-reading-width py-1.5',
                 scrollDebug && 'bg-amber-400/20 outline outline-2 -outline-offset-2 outline-amber-400',
               )}>
                 <ActivityIndicatorRow status={virtualItem.status} />
@@ -766,9 +784,9 @@ export function ChatTranscript({
             <div
               data-transcript-row={item.id}
               className={cn(
-                'px-4',
-                timelineItemContainsSeq(item, focusSeq)
-                  && 'mx-2 rounded-xl bg-primary/8 px-2 py-2 ring-2 ring-inset ring-primary/35',
+                'chat-reading-width',
+                virtualRow.index === focusedVirtualIndex
+                  && 'rounded-xl bg-primary/8 ring-2 ring-inset ring-primary/35',
                 timelineIndex === 0 && !hasOlderEvents && topInset === 'sessionHeader' && 'lg:pt-24',
                 timelineRowSpacing(
                   item,
@@ -779,8 +797,13 @@ export function ChatTranscript({
             >
               <ChatTimelineRow
                 item={item}
-                focusSeq={focusSeq}
-                collapseExtraTools={item.kind === 'message'}
+                focusSeq={virtualRow.index === focusedVirtualIndex ? focusSeq : 0}
+                focusRequest={focusRequest}
+                focusedToolID={focusedToolID}
+                evidence={evidence}
+                showDebugEvents={showDebugEvents}
+                agentLabel={agentLabel}
+                roleLabel={roleLabel}
                 sessionID={sessionID}
                 onOpenFilePath={onOpenFilePath}
                 onFollowUp={onFollowUp}
@@ -916,6 +939,7 @@ function useWorkingLabel(since: string, action: string) {
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
+    if (!Number.isFinite(Date.parse(since))) return
     setNow(Date.now())
     const interval = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(interval)
@@ -935,49 +959,97 @@ function useWorkingLabel(since: string, action: string) {
 
 function timelineRowSpacing(item: ChatTimelineItem, previous: ChatTimelineItem | undefined, hasPriorRow: boolean) {
   if (!hasPriorRow) {
-    return ''
+    return 'pt-6'
   }
   if (item.kind === 'debug' && previous?.kind === 'debug') {
-    return 'mt-1'
+    return 'pt-1'
   }
   if (item.kind === 'error' && previous?.kind === 'error') {
-    return 'mt-2'
+    return 'pt-2'
   }
   if (item.kind === 'debug' || previous?.kind === 'debug') {
-    return 'mt-2'
+    return 'pt-2'
   }
   if (item.kind === 'error' || previous?.kind === 'error') {
-    return 'mt-3'
+    return 'pt-3'
   }
-  return 'mt-4'
+  return 'pt-6'
 }
 
 function timelineItemContainsSeq(item: ChatTimelineItem, seq: number) {
   return seq > 0 && seq >= item.startSeq && seq <= item.endSeq
 }
 
+function transcriptEvidence(events: AgentEvent[]) {
+  const sources = new Map<string, AgentEvent[]>()
+  const toolBySequence = new Map<number, string>()
+  const durable = new Map<number, AgentEvent>()
+  const runEndSequences = new Map<string, number>()
+  for (const event of events) {
+    if (event.seq <= 0 || isTransientEvent(event) || durable.has(event.seq)) continue
+    durable.set(event.seq, event)
+    if (isTerminalEvent(event.type)) {
+      const runID = isRecord(event.payload) ? event.payload.run_id : undefined
+      if (typeof runID === 'string' && runID) runEndSequences.set(runID, event.seq)
+    }
+  }
+  const endedTools = new Set<string>()
+  const textSequences: number[] = []
+  for (const group of groupEvents(events)) {
+    if (group.kind === 'agent-message' || group.kind === 'plan') {
+      if (group.text.trim()) textSequences.push(group.startSeq)
+      continue
+    }
+    if (group.kind !== 'tool-call' && group.kind !== 'file-change') continue
+    const matched = new Map<number, AgentEvent>()
+    for (const event of group.events) {
+      const source = durable.get(event.seq)
+      if (!source) continue
+      matched.set(event.seq, source)
+      if (!toolBySequence.has(event.seq)) toolBySequence.set(event.seq, group.id)
+    }
+    sources.set(group.id, [...matched.values()])
+    const payload = group.events.at(-1)?.payload
+    const runID = isRecord(payload) ? payload.run_id : undefined
+    if (typeof runID === 'string' && (runEndSequences.get(runID) ?? 0) > group.endSeq) endedTools.add(group.id)
+  }
+  return { sources, toolBySequence, endedTools, textSequences }
+}
+
+type TranscriptEvidence = ReturnType<typeof transcriptEvidence>
+
 function ChatTimelineRow({
   item,
-  collapseExtraTools,
+  evidence,
+  showDebugEvents,
+  agentLabel,
+  roleLabel,
   sessionID,
   onOpenFilePath,
   onFollowUp,
   onImplementGoal,
   focusSeq,
+  focusRequest,
+  focusedToolID,
 }: {
   item: ChatTimelineItem
-  collapseExtraTools: boolean
+  evidence: TranscriptEvidence
+  showDebugEvents: boolean
+  agentLabel?: string
+  roleLabel?: string
   sessionID: string
   onOpenFilePath?: (path: string) => Promise<void> | void
   onFollowUp?: (prompt: string) => void
   onImplementGoal?: (plan: string) => void
   focusSeq: number
+  focusRequest: number
+  focusedToolID?: string
 }) {
   if (item.kind === 'action') {
     return <ActionBreakRow action={item.action} />
   }
   if (item.kind === 'debug') {
-    return <DebugEventRow event={item.event} />
+    return <DebugEventRow key={focusSeq ? `${item.id}:${focusRequest}` : item.id} event={item.event} focused={focusSeq > 0} />
   }
   if (item.kind === 'error') {
     return <RunErrorRow error={item.error} />
@@ -985,7 +1057,12 @@ function ChatTimelineRow({
   return (
     <ChatMessageRow
       message={item.message}
-      collapseExtraTools={collapseExtraTools}
+      evidence={evidence}
+      showDebugEvents={showDebugEvents}
+      agentLabel={agentLabel}
+      roleLabel={roleLabel}
+      focusRequest={focusRequest}
+      focusedToolID={focusedToolID}
       sessionID={sessionID}
       onOpenFilePath={onOpenFilePath}
       onFollowUp={onFollowUp}
@@ -1019,40 +1096,54 @@ function ActionBreakRow({ action }: { action: ChatActionBreak }) {
 
 function ChatMessageRow({
   message,
-  collapseExtraTools,
+  evidence,
+  showDebugEvents,
+  agentLabel,
+  roleLabel,
   sessionID,
   onOpenFilePath,
   onFollowUp,
   onImplementGoal,
   focusSeq,
+  focusRequest,
+  focusedToolID,
 }: {
   message: ChatTranscriptMessage
-  collapseExtraTools: boolean
+  evidence: TranscriptEvidence
+  showDebugEvents: boolean
+  agentLabel?: string
+  roleLabel?: string
   sessionID: string
   onOpenFilePath?: (path: string) => Promise<void> | void
   onFollowUp?: (prompt: string) => void
   onImplementGoal?: (plan: string) => void
   focusSeq: number
+  focusRequest: number
+  focusedToolID?: string
 }) {
   const user = message.role === 'user'
   const plan = message.variant === 'plan'
-  const [showAllTools, setShowAllTools] = useState(false)
   const [messageCopied, setMessageCopied] = useState(false)
   const [messageCopyFailed, setMessageCopyFailed] = useState(false)
-  const shouldCollapseTools = collapseExtraTools && message.tools.length > 3
-  const visibleTools = !shouldCollapseTools || showAllTools ? message.tools : message.tools.slice(-3)
-  const hasHiddenTools = message.tools.length > visibleTools.length
   const timestampValue = messageTimestamp(message)
   const timestamp = formatMessageTimestamp(timestampValue)
   const turnDuration = formatTurnDuration(message.durationMs)
   const showMessageCopy = Boolean(message.text)
   const canImplement = plan && message.status === 'completed' && Boolean(message.text.trim()) && onImplementGoal
-  const focusedTool = message.tools.find((tool) => focusSeq >= tool.startSeq && focusSeq <= tool.endSeq)
+  const firstText = evidence.textSequences.find((seq) => seq >= message.startSeq && seq <= message.endSeq)
+  const firstTrailingTool = firstText === undefined ? -1 : message.tools.findIndex((tool) => tool.startSeq >= firstText)
+  const leadingTools = firstTrailingTool < 0 ? message.tools : message.tools.slice(0, firstTrailingTool)
+  const trailingTools = firstTrailingTool < 0 ? [] : message.tools.slice(firstTrailingTool)
   const images = message.tools.flatMap((tool) => tool.content.filter((content) => content.kind === 'image'))
 
-  useEffect(() => {
-    if (focusedTool) setShowAllTools(true)
-  }, [focusedTool])
+  function renderTools(tools: ChatTranscriptTool[]) {
+    if (!tools.length) return null
+    return (
+      <ToolGroup tools={tools} evidence={evidence} expert={showDebugEvents}
+        onOpenFilePath={onOpenFilePath} focusSeq={focusSeq} focusRequest={focusRequest}
+        focusedToolID={focusSeq > 0 ? focusedToolID : undefined} />
+    )
+  }
 
   async function handleMessageCopy() {
     if (!message.text) {
@@ -1069,24 +1160,64 @@ function ChatMessageRow({
     }
   }
 
-  return (
-    <article className={cn('flex', user ? 'justify-end' : 'justify-start')} data-message-variant={message.variant}>
-      <div className="relative inline-block max-w-full sm:max-w-[min(48rem,90%)]">
-        <div
-          className={cn(
-            'rounded-lg px-3.5 py-3 text-sm shadow-sm',
-            user
-              ? 'border border-primary/30 bg-primary text-primary-foreground shadow-[0_12px_30px_hsl(var(--primary)/0.16)]'
-              : plan
-                ? 'border border-l-4 border-amber-300/75 border-l-amber-400 bg-amber-50/85 text-amber-950 shadow-[0_12px_30px_hsl(43_96%_56%/0.12)] dark:border-amber-400/35 dark:border-l-amber-300 dark:bg-amber-400/10 dark:text-amber-100'
-                : 'command-card border text-card-foreground',
-          )}
+  const metadata = timestamp || showMessageCopy || (!user && agentLabel) ? (
+    <div className="chat-message-meta">
+      {!user && agentLabel ? (
+        <span className="chat-agent-name"><img src="/icon.svg" width={24} height={24} alt="" />{agentLabel}</span>
+      ) : null}
+      {!user && roleLabel ? <span className="chat-agent-role">{roleLabel}</span> : null}
+      {timestamp ? (
+        <time className="font-normal tabular-nums" dateTime={timestampValue} title={new Date(timestampValue).toLocaleString()}>
+          {timestamp}
+        </time>
+      ) : null}
+      {turnDuration ? (
+        <>
+          {timestamp ? <span aria-hidden="true">·</span> : null}
+          <span className="tabular-nums" aria-label={`Total turn time ${turnDuration}`}>
+            {turnDuration}
+          </span>
+        </>
+      ) : null}
+      {messageCopyFailed ? (
+        <span role="alert" title={clipboardCopyErrorMessage} className="ml-1 whitespace-nowrap text-destructive">
+          Copy failed
+        </span>
+      ) : null}
+      {showMessageCopy ? (
+        <button
+          type="button"
+          aria-label="Copy message"
+          title={messageCopied ? 'Copied' : 'Copy message'}
+          onClick={() => void handleMessageCopy()}
+          className={messageActionClass}
         >
-          {plan ? (
-            <div className="mb-1.5 flex items-center gap-2 text-xs leading-none font-medium text-amber-800/90 dark:text-amber-200/90">
-              {plan ? <ClipboardList className="size-3.5 shrink-0" aria-hidden="true" /> : null}
-              <span>{message.label}</span>
-            </div>
+          {messageCopied ? (
+            <Check className="size-3" aria-hidden="true" />
+          ) : (
+            <Copy className="size-3" aria-hidden="true" />
+          )}
+        </button>
+      ) : null}
+    </div>
+  ) : null
+
+  return (
+    <article className="chat-message" data-message-role={message.role} data-message-variant={message.variant}>
+      <div className="chat-message-content">
+        {!user ? metadata : null}
+        {renderTools(leadingTools)}
+        {message.text || plan || message.skills.length > 0 || message.attachments.length > 0 ? (
+          <div className={cn(
+            'chat-message-body',
+            user && 'chat-user-prompt',
+            plan && 'rounded-md border-l-2 border-warning bg-warning/5 px-3 py-2',
+          )}>
+            {plan ? (
+              <div className="mb-1.5 flex items-center gap-2 text-xs leading-none font-medium text-amber-800/90 dark:text-amber-200/90">
+                <ClipboardList className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>{message.label}</span>
+              </div>
           ) : null}
 
           {message.skills.length > 0 ? <MessageSkills skills={message.skills} /> : null}
@@ -1096,7 +1227,7 @@ function ChatMessageRow({
           {message.text ? (
             <MarkdownContent
               content={message.text}
-              variant={user ? 'inverted' : plan ? 'plan' : 'default'}
+              variant={plan ? 'plan' : 'default'}
               renderCodexDirectives={!user}
               fileCitationBaseURL={sessionID && message.endSeq > 0
                 ? `/api/sessions/${encodeURIComponent(sessionID)}/events/${message.endSeq}/file-citation`
@@ -1104,9 +1235,7 @@ function ChatMessageRow({
               onOpenFilePath={onOpenFilePath}
               onFollowUp={user ? undefined : onFollowUp}
             />
-          ) : user && (message.attachments.length > 0 || message.skills.length > 0) ? null : (
-            <p className="text-muted-foreground">Working...</p>
-          )}
+          ) : null}
           {canImplement ? (
             <button
               type="button"
@@ -1117,77 +1246,10 @@ function ChatMessageRow({
             </button>
           ) : null}
         </div>
-
-        {timestamp || showMessageCopy ? (
-          <div className="mt-0.5 flex min-h-4 flex-wrap items-center justify-end gap-0.5 px-1 text-[10px] leading-none text-muted-foreground/55">
-            {turnDuration ? (
-              <>
-                <span className="tabular-nums" aria-label={`Total turn time ${turnDuration}`}>
-                  {turnDuration}
-                </span>
-                <span aria-hidden="true">·</span>
-              </>
-            ) : null}
-            {timestamp ? (
-              <time className="font-normal tabular-nums" dateTime={timestampValue}>
-                {timestamp}
-              </time>
-            ) : null}
-            {messageCopyFailed ? (
-              <span role="alert" title={clipboardCopyErrorMessage} className="ml-1 whitespace-nowrap text-destructive">
-                Copy failed
-              </span>
-            ) : null}
-            {showMessageCopy ? (
-              <button
-                type="button"
-                aria-label="Copy message"
-                title={messageCopied ? 'Copied' : 'Copy message'}
-                onClick={() => void handleMessageCopy()}
-                className={messageActionClass}
-              >
-                {messageCopied ? (
-                  <Check className="size-3" aria-hidden="true" />
-                ) : (
-                  <Copy className="size-3" aria-hidden="true" />
-                )}
-              </button>
-            ) : null}
-          </div>
         ) : null}
 
-        {message.tools.length > 0 ? (
-          <div
-            className={cn(
-              'mt-2 border-l pl-3',
-              plan ? 'border-amber-300/70 dark:border-amber-400/35' : 'border-border/80',
-            )}
-          >
-            {shouldCollapseTools ? (
-              <button
-                type="button"
-                className="relative z-10 -ml-1 flex min-h-6 w-fit items-center gap-0.5 rounded px-1 py-1 text-[10px] font-normal leading-4 text-muted-foreground/65 hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-expanded={showAllTools}
-                onClick={() => setShowAllTools((current) => !current)}
-              >
-                {hasHiddenTools ? (
-                  <ChevronRight className="size-2.5" aria-hidden="true" />
-                ) : (
-                  <ChevronDown className="size-2.5" aria-hidden="true" />
-                )}
-                {hasHiddenTools ? `Show ${message.tools.length - visibleTools.length} Earlier` : 'Show Less'}
-              </button>
-            ) : null}
-            {visibleTools.map((tool) => (
-              <ToolCallRow
-                key={tool.id}
-                tool={tool}
-                onOpenFilePath={onOpenFilePath}
-                focused={tool.id === focusedTool?.id}
-              />
-            ))}
-          </div>
-        ) : null}
+        {user ? metadata : null}
+        {renderTools(trailingTools)}
         {images.length > 0 ? <ToolResultContent content={images} className="mt-2" largeImages /> : null}
       </div>
     </article>
@@ -1459,9 +1521,9 @@ const MarkdownContent = memo(function MarkdownContent({
           )
         },
         pre: ({ children }) => <>{children}</>,
-        h1: ({ children }) => <h3 className="mb-2 mt-3 text-base font-semibold first:mt-0">{children}</h3>,
-        h2: ({ children }) => <h3 className="mb-2 mt-3 text-base font-semibold first:mt-0">{children}</h3>,
-        h3: ({ children }) => <h3 className="mb-2 mt-3 text-sm font-semibold first:mt-0">{children}</h3>,
+        h1: ({ children }) => <h1 className="chat-answer-heading">{children}</h1>,
+        h2: ({ children }) => <h2 className="chat-answer-heading">{children}</h2>,
+        h3: ({ children }) => <h3 className="chat-answer-heading">{children}</h3>,
         hr: () => (
           <hr
             className={cn(
@@ -1471,7 +1533,7 @@ const MarkdownContent = memo(function MarkdownContent({
           />
         ),
         table: ({ children }) => (
-          <div className="my-3 max-w-full overflow-x-auto">
+          <div className="chat-markdown-scroll my-4" role="region" aria-label="Markdown table" tabIndex={0}>
             <table className="reading-table" data-inverted={inverted || undefined}>{children}</table>
           </div>
         ),
@@ -1586,7 +1648,7 @@ function CodeBlock({
   return (
     <div className="group/code relative my-2">
       <FloatingCopyButton label="Copy code" value={code} variant={variant} />
-      <pre className="overflow-auto rounded-md">
+      <pre className="chat-markdown-scroll rounded-md" aria-label="Code block" tabIndex={0}>
         <code
           className={cn(
             'block min-w-full whitespace-pre border p-3 pr-12 font-mono text-xs',
@@ -1673,41 +1735,132 @@ function childrenToString(children: ReactNode): string {
   return ''
 }
 
+type ToolResultState = 'Completed' | 'Cancelled' | 'Running' | 'Failed' | 'No result recorded' | 'Status unavailable'
+
+function toolResultState(tool: ChatTranscriptTool, sources: AgentEvent[], runEnded: boolean): ToolResultState {
+  const source = sources.at(-1)
+  const payload = isRecord(source?.payload) ? source.payload : null
+  const exit = payload?.exit_code
+  const failedExit = typeof exit === 'number' ? exit !== 0
+    : typeof exit === 'string' && /^[+-]?\d+$/.test(exit.trim()) && Number(exit) !== 0
+  if (tool.error || tool.status === 'failed' || failedExit || payload?.is_error === true) return 'Failed'
+  if (tool.status === 'cancelled' || tool.status === 'canceled') return 'Cancelled'
+  if (tool.status === 'completed') return 'Completed'
+  if (runEnded) return 'No result recorded'
+  if (['started', 'running', 'delta', 'in_progress'].includes(tool.status)) return 'Running'
+  return 'Status unavailable'
+}
+
+function toolName(tool: ChatTranscriptTool) {
+  return tool.label.replace(/^Tool:\s*/, '')
+}
+
+function toolActionCount(tools: ChatTranscriptTool[], sources: Map<string, AgentEvent[]>) {
+  const commands = tools.every((tool) => sources.get(tool.id)?.some((event) =>
+    isRecord(event.payload) && typeof event.payload.command === 'string',
+  ))
+  return `${tools.length} ${commands ? 'commands' : 'actions'}`
+}
+
+function ToolGroup({ tools, evidence, expert, onOpenFilePath, focusSeq, focusRequest, focusedToolID }: {
+  tools: ChatTranscriptTool[]
+  evidence: TranscriptEvidence
+  expert: boolean
+  onOpenFilePath?: (path: string) => Promise<void> | void
+  focusSeq: number
+  focusRequest: number
+  focusedToolID?: string
+}) {
+  const groupFocused = tools.some((tool) => tool.id === focusedToolID)
+  const [open, setOpen] = useState(expert || groupFocused)
+  const actions = tools.map((tool) => {
+    const events = evidence.sources.get(tool.id) ?? []
+    return { tool, events, state: toolResultState(tool, events, evidence.endedTools.has(tool.id)) }
+  })
+  const exceptions = actions.filter(({ state }) => state !== 'Completed')
+  const count = toolActionCount(tools, evidence.sources)
+  const summary = actions.map(({ tool }) => toolSummary(toolName(tool))).find((label, index) => label !== toolName(tools[index]))
+  useEffect(() => {
+    if (groupFocused || expert) setOpen(true)
+  }, [expert, focusRequest, groupFocused])
+
+  return (
+    <div className="chat-tools">
+      {tools.length > 1 ? (
+        <button type="button" className="chat-tool-group" aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}>
+          <SquareTerminal className="size-4 shrink-0" aria-hidden="true" />
+          {summary ? <span className="min-w-0 truncate" title={summary}>{summary}</span> : null}
+          <span className={summary ? 'chat-tool-count' : undefined}>{count}</span>
+          {exceptions.length > 0 && tools.length > exceptions.length ? <span>{tools.length - exceptions.length} completed</span> : null}
+          {open ? <ChevronDown className="size-3 shrink-0" aria-hidden="true" /> : <ChevronRight className="size-3 shrink-0" aria-hidden="true" />}
+        </button>
+      ) : null}
+      {(open || tools.length === 1 ? actions : exceptions).map(({ tool, events, state }) => (
+        <ToolCallRow key={tool.id} tool={tool} sources={events} state={state} onOpenFilePath={onOpenFilePath}
+          focused={tool.id === focusedToolID} focusSeq={focusSeq} focusRequest={focusRequest} />
+      ))}
+    </div>
+  )
+}
+
 function ToolCallRow({
   tool,
+  sources,
+  state,
   onOpenFilePath,
-  focused = false,
+  focused,
+  focusSeq,
+  focusRequest,
 }: {
   tool: ChatTranscriptTool
+  sources: AgentEvent[]
+  state: ToolResultState
   onOpenFilePath?: (path: string) => Promise<void> | void
-  focused?: boolean
+  focused: boolean
+  focusSeq: number
+  focusRequest: number
 }) {
   const [loadedOutput, setLoadedOutput] = useState('')
   const [loadingFullOutput, setLoadingFullOutput] = useState(false)
   const [fullOutputError, setFullOutputError] = useState('')
-  const output = loadedOutput || tool.error || tool.text
+  const output = loadedOutput || tool.text || tool.error
   const detailContent = tool.content.filter((content) => content.kind !== 'image')
-  const hasDetails = Boolean(output || detailContent.length > 0 || tool.fullOutputURL)
-  const [outputOpen, setOutputOpen] = useState(false)
-  const name = tool.label.replace(/^Tool:\s*/, '')
-  const statusDotClassName = toolStatusDotClassName(tool)
+  const hasDetails = Boolean(output || detailContent.length > 0 || tool.fullOutputURL || sources.length)
+  const [outputOpen, setOutputOpen] = useState(focused)
+  const name = toolName(tool)
+  const summary = toolSummary(name)
+  const statusDotClassName = state === 'Failed' ? 'bg-destructive' : state === 'Running' ? 'tool-activity-dot' : ''
+  const since = sources[0]?.created_at
+  const runningLabel = useWorkingLabel(state === 'Running' ? since ?? '' : '', 'Running')
+  const elapsed = sources.length > 1 && since && ['Completed', 'Failed', 'Cancelled'].includes(state)
+    ? formatTurnDuration(Date.parse(sources.at(-1)!.created_at) - Date.parse(since)) : ''
+  const failureDetail = state === 'Failed' && tool.error ? tool.error : ''
+  const [selectedSource, setSelectedSource] = useState<number | undefined>(focused ? focusSeq : undefined)
+  const [rawOpen, setRawOpen] = useState(focused)
+  const activeSource = sources.find((source) => source.seq === selectedSource) ?? sources.at(-1)
   const filePath = tool.kind === 'file-change' ? (tool.paths[0] ?? '') : ''
   const showFileEditorAction = Boolean(onOpenFilePath && filePath && output && !tool.error && looksLikeDiff(output))
 
   useEffect(() => {
-    if (focused && hasDetails) setOutputOpen(true)
-  }, [focused, hasDetails])
+    if (!focused || !hasDetails) return
+    setOutputOpen(true)
+    setSelectedSource(focusSeq)
+    setRawOpen(true)
+  }, [focused, focusSeq, focusRequest, hasDetails])
 
   return (
     <div
       className={cn('rounded text-xs', focused && 'bg-primary/10 ring-2 ring-primary/45')}
       data-search-focused={focused || undefined}
+      data-tool-source={tool.id}
     >
       <button
         type="button"
-        className="relative z-10 flex h-5 w-full min-w-0 touch-manipulation items-center gap-1 rounded py-0.5 text-left font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+        className="chat-tool-action touch-manipulation"
         aria-expanded={hasDetails ? outputOpen : undefined}
         aria-label={hasDetails ? `${outputOpen ? 'Collapse' : 'Expand'} ${name}` : name}
+        aria-description={state === 'Running' ? runningLabel : state}
         disabled={!hasDetails}
         onClick={() => {
           if (hasDetails) {
@@ -1730,21 +1883,32 @@ function ToolCallRow({
             aria-hidden="true"
           />
         ) : null}
-        <span className="pointer-events-none min-w-0 flex-1 truncate font-medium">{name}</span>
+        <span className="pointer-events-none min-w-0 flex-1 truncate" title={name}>{summary}</span>
+        {state !== 'Completed' ? (
+          <span className={state === 'Failed' ? 'text-destructive' : 'text-muted-foreground'}>
+            {state === 'Running' ? runningLabel : state}
+          </span>
+        ) : null}
+        {elapsed ? <span className="text-muted-foreground tabular-nums">{elapsed}</span> : null}
       </button>
+      {failureDetail && !outputOpen ? <p className="mx-5 truncate text-destructive" title={failureDetail}>{failureDetail}</p> : null}
       {hasDetails ? (
         outputOpen ? (
-          <div className="relative ml-5 mt-1">
+          <div className="chat-tool-detail">
+            {summary !== name ? <pre className="chat-markdown-scroll mb-2 font-mono" tabIndex={0}>{name}</pre> : null}
+            {failureDetail && failureDetail !== output ? <ToolOutput output={failureDetail} error diff={false} /> : null}
+            <div className="relative">
             {output ? <FloatingCopyButton label="Copy tool output" value={output} /> : null}
             {showFileEditorAction ? <FloatingOpenFileButton path={filePath} onOpenFilePath={onOpenFilePath} /> : null}
             {output ? (
               <ToolOutput
                 output={output}
-                error={Boolean(tool.error)}
+                error={state === 'Failed'}
                 diff={tool.kind === 'file-change'}
                 actionPadding={showFileEditorAction}
               />
             ) : null}
+            </div>
             {tool.fullOutputURL && !loadedOutput ? (
               <button
                 type="button"
@@ -1775,6 +1939,29 @@ function ToolCallRow({
             {fullOutputError ? <p className="mt-1 text-[11px] text-destructive">{fullOutputError}</p> : null}
             {detailContent.length > 0 ? (
               <ToolResultContent content={detailContent} className={output ? 'mt-2' : ''} />
+            ) : null}
+            {activeSource ? (
+              <div className="mt-2">
+                <button type="button" aria-expanded={rawOpen} onClick={() => setRawOpen((open) => !open)}
+                  className="min-h-7 rounded px-1 text-muted-foreground hover:bg-muted">Raw tool events</button>
+                {rawOpen ? (
+                  <>
+                    {sources.length > 1 ? (
+                      <label className="my-2 flex flex-wrap items-center gap-2">
+                        Event
+                        <select value={activeSource.seq} className="max-w-full rounded border bg-card px-2 py-1"
+                          onChange={(event) => setSelectedSource(Number(event.target.value))}>
+                          {sources.map((source) => <option key={source.seq} value={source.seq}>#{source.seq} · {source.type}</option>)}
+                        </select>
+                      </label>
+                    ) : null}
+                    <pre tabIndex={0} aria-label={`Raw tool event #${activeSource.seq}`}
+                      className="chat-markdown-scroll mt-2 max-h-80 rounded-md border bg-muted p-2 font-mono">
+                      {JSON.stringify(activeSource, null, 2)}
+                    </pre>
+                  </>
+                ) : null}
+              </div>
             ) : null}
           </div>
         ) : null
@@ -1901,9 +2088,9 @@ function ToolOutput({
 }) {
   if (!diff || error || !looksLikeDiff(output)) {
     return (
-      <pre
+      <pre tabIndex={0} aria-label="Tool output"
         className={cn(
-          'max-h-44 overflow-auto whitespace-pre-wrap break-words rounded border border-border/60 bg-surface-muted/70 p-2 font-mono leading-relaxed text-muted-foreground',
+          'chat-markdown-scroll max-h-44 overflow-auto whitespace-pre-wrap break-words rounded border border-border/60 bg-surface-muted/70 p-2 font-mono leading-relaxed text-muted-foreground',
           actionPadding ? 'pr-20' : 'pr-12',
           error && 'text-destructive',
         )}
@@ -1914,9 +2101,9 @@ function ToolOutput({
   }
 
   return (
-    <pre
+    <pre tabIndex={0} aria-label="Tool output"
       className={cn(
-        'max-h-64 overflow-auto rounded border border-border/60 bg-surface-muted/70 p-2 font-mono leading-relaxed text-muted-foreground',
+        'chat-markdown-scroll max-h-64 overflow-auto rounded border border-border/60 bg-surface-muted/70 p-2 font-mono leading-relaxed text-muted-foreground',
         actionPadding ? 'pr-20' : 'pr-12',
       )}
     >
@@ -1958,8 +2145,8 @@ function diffLineClassName(line: string) {
   return ''
 }
 
-function DebugEventRow({ event }: { event: ChatDebugEvent }) {
-  const [open, setOpen] = useState(false)
+function DebugEventRow({ event, focused }: { event: ChatDebugEvent; focused: boolean }) {
+  const [open, setOpen] = useState(focused)
   const sequence = event.startSeq === event.endSeq ? `#${event.startSeq}` : `#${event.startSeq}-${event.endSeq}`
   const payload = JSON.stringify(event.payload, null, 2)
 
@@ -2035,10 +2222,4 @@ function RunErrorRow({ error }: { error: ChatRunError }) {
       </div>
     </article>
   )
-}
-
-function toolStatusDotClassName(tool: ChatTranscriptTool) {
-  if (tool.error || tool.status === 'failed') return 'bg-destructive'
-  if (tool.status !== 'completed') return 'tool-activity-dot'
-  return ''
 }

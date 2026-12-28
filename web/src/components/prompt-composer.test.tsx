@@ -148,6 +148,7 @@ test('queue button enqueues up to five server drafts and allows removal', async 
 
   expect(screen.getAllByRole('button', { name: /remove queued message/i })).toHaveLength(5)
   expect(screen.getByText('Queued 5')).toBeInTheDocument()
+  await user.type(prompt, 'One too many')
   expect(screen.getByRole('button', { name: /queue message/i })).toBeDisabled()
 
   const queueReadsBeforeRemoval = fetch.mock.calls.filter(
@@ -297,40 +298,21 @@ test('queue shortcut reports an error when attachments are present', async () =>
   expect(screen.getByLabelText('Prompt')).toHaveValue('Queued prompt')
 })
 
-test('codex composer exposes compact mobile options', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => jsonResponse(codexOptionsResponse())),
-  )
+test('composer exposes one compact provider control and a separate mode switch', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(codexOptionsResponse())))
+  render(<PromptComposer agentType="codex" disabled={false} disabledReason="" onSubmit={async () => undefined} />)
 
-  render(
-    <PromptComposer
-      agentType="codex"
-      disabled={false}
-      disabledReason=""
-      onSubmit={async () => undefined}
-    />,
-  )
+  const optionsButton = screen.getByRole('button', { name: 'Composer options' })
+  expect(optionsButton).toHaveTextContent('Codex')
+  expect(screen.queryByRole('button', { name: 'Model' })).not.toBeInTheDocument()
+  expect(planSwitch()).toHaveTextContent('Agent')
+  openComposerOptions()
 
-  expect(await screen.findByRole('button', { name: 'Model' })).toHaveTextContent('GPT-5.5')
-  expect(screen.queryByRole('button', { name: 'Debug' })).not.toBeInTheDocument()
-
-  const optionsButton = screen.getByRole('button', { name: 'Composer options', hidden: true })
-  expect(optionsButton.parentElement).toHaveClass('composer-mobile-options')
-  expect(screen.getByLabelText('Prompt').closest('form')).toHaveClass('prompt-composer-shell')
-  expect(screen.getByRole('button', { name: 'Model' }).parentElement?.parentElement).toHaveClass(
-    'composer-desktop-options',
-    'flex-nowrap',
-  )
-  expect(screen.getByText('Queue')).toHaveClass('composer-wide-label')
-
-  fireEvent.click(optionsButton)
-
-  const dialog = screen.getByRole('dialog', { name: 'Composer options', hidden: true })
-  expect(within(dialog).getByRole('button', { name: 'Model', hidden: true })).toHaveTextContent('GPT-5.5')
-  expect(within(dialog).getByRole('button', { name: 'Reasoning', hidden: true })).toHaveTextContent('medium')
-  expect(within(dialog).queryByRole('switch', { name: 'Plan', hidden: true })).not.toBeInTheDocument()
-  expect(screen.getAllByRole('switch', { name: 'Plan', hidden: true })).toHaveLength(2)
+  const dialog = screen.getByRole('dialog', { name: 'Composer options' })
+  expect(await within(dialog).findByRole('button', { name: 'Model' })).toHaveTextContent('GPT-5.5')
+  expect(within(dialog).getByRole('button', { name: 'Reasoning' })).toHaveTextContent('medium')
+  expect(within(dialog).queryByRole('switch', { name: 'Plan' })).not.toBeInTheDocument()
+  expect(screen.getAllByRole('switch', { name: 'Plan' })).toHaveLength(1)
 })
 
 test('codex options remain editable while a run is active', async () => {
@@ -351,6 +333,7 @@ test('codex options remain editable while a run is active', async () => {
     />,
   )
 
+  openComposerOptions()
   expect(await screen.findByRole('button', { name: 'Model' })).toBeEnabled()
   await user.click(screen.getByRole('button', { name: 'Model' }))
   await user.click(screen.getByRole('option', { name: /GPT-5 Mini/ }))
@@ -395,6 +378,7 @@ test('codex skill browser discovers metadata and submits a structured skill refe
     />,
   )
 
+  openComposerOptions()
   expect(await screen.findByRole('button', { name: 'Model' })).toHaveTextContent('GPT-5.5')
   expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/skills'))).toBe(false)
   const prompt = screen.getByLabelText('Prompt')
@@ -447,6 +431,7 @@ test('codex skill browser filters by scope and All restores every skill', async 
     />,
   )
 
+  openComposerOptions()
   expect(await screen.findByRole('button', { name: 'Model' })).toBeEnabled()
   await user.click(screen.getByRole('button', { name: 'Skills' }))
   const browser = screen.getByRole('dialog', { name: 'Available skills' })
@@ -486,6 +471,7 @@ test('dollar typeahead selects a skill and allows a skill-only submission', asyn
     />,
   )
 
+  openComposerOptions()
   expect(await screen.findByRole('button', { name: 'Model' })).toBeEnabled()
   const prompt = screen.getByLabelText('Prompt')
   await user.type(prompt, '$open')
@@ -523,6 +509,7 @@ test('removing an inline skill slug also removes its structured invocation', asy
     />,
   )
 
+  openComposerOptions()
   expect(await screen.findByRole('button', { name: 'Model' })).toBeEnabled()
   const prompt = screen.getByLabelText('Prompt')
   await user.type(prompt, '$open{enter}')
@@ -553,6 +540,7 @@ test('an unmatched dollar token remains ordinary prompt text', async () => {
     />,
   )
 
+  openComposerOptions()
   expect(await screen.findByRole('button', { name: 'Model' })).toBeEnabled()
   const prompt = screen.getByLabelText('Prompt')
   await user.type(prompt, '$not-a-skill')
@@ -770,6 +758,7 @@ test('codex toolbar submits selected options with the prompt', async () => {
 
   render(<PromptComposer agentType="codex" disabled={false} disabledReason="" onSubmit={onSubmit} />)
 
+  openComposerOptions()
   expect(screen.getByText('Loading Codex options...')).toBeInTheDocument()
   expect(await screen.findByRole('button', { name: 'Model' })).toHaveTextContent('GPT-5.5')
   expect(screen.getByRole('button', { name: 'Reasoning' })).toHaveTextContent('medium')
@@ -801,6 +790,7 @@ test('claude toolbar submits selected options with the prompt', async () => {
 
   render(<PromptComposer agentType="claude" disabled={false} disabledReason="" onSubmit={onSubmit} />)
 
+  openComposerOptions()
   await user.click(screen.getByRole('button', { name: 'Model' }))
   await user.click(screen.getByRole('option', { name: 'Opus' }))
   await user.click(screen.getByRole('button', { name: 'Effort' }))
@@ -832,6 +822,7 @@ test('pi toolbar submits selected options with the prompt', async () => {
 
   render(<PromptComposer agentType="pi" disabled={false} disabledReason="" onSubmit={onSubmit} />)
 
+  openComposerOptions()
   expect(await screen.findByRole('button', { name: 'Model' })).toHaveTextContent('Claude Sonnet 4.5')
   expect(screen.getByRole('button', { name: 'Thinking' })).toHaveTextContent('medium')
 
@@ -868,6 +859,7 @@ test('codex toolbar settings persist per session', async () => {
       onSubmit={async () => undefined}
     />,
   )
+  openComposerOptions()
   expect(await screen.findByRole('button', { name: 'Model' })).toHaveTextContent('GPT-5.5')
 
   await user.click(screen.getByRole('button', { name: 'Model' }))
@@ -877,6 +869,7 @@ test('codex toolbar settings persist per session', async () => {
   await user.click(screen.getByRole('button', { name: 'Fast' }))
   await user.click(planSwitch())
 
+  openComposerOptions()
   expect(screen.getByRole('button', { name: 'Model' })).toHaveTextContent('GPT-5 Mini')
   expect(screen.getByRole('button', { name: 'Reasoning' })).toHaveTextContent('xhigh')
   expect(screen.getByRole('button', { name: 'Fast' })).toHaveAttribute('aria-pressed', 'true')
@@ -892,6 +885,7 @@ test('codex toolbar settings persist per session', async () => {
       onSubmit={async () => undefined}
     />,
   )
+  openComposerOptions()
   expect(await screen.findByRole('button', { name: 'Model' })).toHaveTextContent('GPT-5.5')
   expect(screen.getByRole('button', { name: 'Reasoning' })).toHaveTextContent('medium')
   expect(screen.getByRole('button', { name: 'Fast' })).toHaveAttribute('aria-pressed', 'false')
@@ -907,6 +901,7 @@ test('codex toolbar settings persist per session', async () => {
       onSubmit={async () => undefined}
     />,
   )
+  openComposerOptions()
   expect(await screen.findByRole('button', { name: 'Model' })).toHaveTextContent('GPT-5 Mini')
   expect(screen.getByRole('button', { name: 'Reasoning' })).toHaveTextContent('xhigh')
   expect(screen.getByRole('button', { name: 'Fast' })).toHaveAttribute('aria-pressed', 'true')
@@ -985,6 +980,7 @@ test('uses server settings and adopts a newer settings event without writing it 
     />,
   )
 
+  openComposerOptions()
   expect(await screen.findByRole('button', { name: 'Model' })).toHaveTextContent('GPT-5.5')
   expect(onUpdateRuntimeAgentOptions).not.toHaveBeenCalled()
 
@@ -1045,6 +1041,7 @@ test('persists a composer control change to the session', async () => {
     />,
   )
 
+  openComposerOptions()
   await user.click(await screen.findByRole('button', { name: 'Fast' }))
 
   await waitFor(() => {
@@ -1076,6 +1073,7 @@ test('codex model and reasoning menus are mutually exclusive', async () => {
     />,
   )
 
+  openComposerOptions()
   await user.click(await screen.findByRole('button', { name: 'Model' }))
   expect(screen.getByRole('listbox', { name: 'Model' })).toBeInTheDocument()
 
@@ -1109,6 +1107,7 @@ test('composer settings menus close when the prompt regains focus', async () => 
     />,
   )
 
+  openComposerOptions()
   await user.click(await screen.findByRole('button', { name: 'Model' }))
   expect(screen.getByRole('listbox', { name: 'Model' })).toBeInTheDocument()
 
@@ -1191,6 +1190,7 @@ test('pi thinking menu closes when the prompt regains focus', async () => {
     />,
   )
 
+  openComposerOptions()
   await screen.findByRole('button', { name: 'Thinking' })
   await user.click(screen.getByRole('button', { name: 'Thinking' }))
   expect(screen.getByRole('listbox', { name: 'Thinking' })).toBeInTheDocument()
@@ -1364,6 +1364,11 @@ function queuedMessage(id: string, content: string, seq = 1) {
   }
 }
 
+function openComposerOptions() {
+  const trigger = screen.getByRole('button', { name: 'Composer options' })
+  if (trigger.getAttribute('aria-expanded') === 'false') fireEvent.click(trigger)
+}
+
 function planSwitch() {
   return screen.getAllByRole('switch', { name: 'Plan' })[0]
 }
@@ -1427,6 +1432,7 @@ test('Claude saves a model selected from Default and retains it across runs and 
     disabled: false, disabledReason: '', onSubmit, onUpdateRuntimeAgentOptions: onUpdate,
   }
   const view = render(<PromptComposer {...props} sessionAgentOptions={{ claude: { effort: 'medium', planning_mode: false } }} sessionAgentOptionsSeq={1} />)
+  openComposerOptions()
   await user.click(screen.getByRole('button', { name: 'Model' }))
   await user.click(screen.getByRole('option', { name: 'Opus' }))
   const saved = { claude: { model: 'opus', effort: 'medium', planning_mode: false } }
@@ -1435,11 +1441,13 @@ test('Claude saves a model selected from Default and retains it across runs and 
   await waitFor(() => expect(onSubmit).toHaveBeenCalledWith('First run', saved))
   view.rerender(<PromptComposer {...props} sessionAgentOptions={saved} sessionAgentOptionsSeq={3} sessionStatus="running" />)
   view.rerender(<PromptComposer {...props} sessionAgentOptions={saved} sessionAgentOptionsSeq={4} sessionStatus="idle" />)
+  openComposerOptions()
   expect(screen.getByRole('button', { name: 'Model' })).toHaveTextContent('Opus')
   await user.type(screen.getByLabelText('Prompt'), 'Second run{enter}')
   await waitFor(() => expect(onSubmit).toHaveBeenCalledWith('Second run', saved))
   view.unmount()
   render(<PromptComposer {...props} sessionAgentOptions={saved} sessionAgentOptionsSeq={4} />)
+  openComposerOptions()
   expect(screen.getByRole('button', { name: 'Model' })).toHaveTextContent('Opus')
   expect(onUpdate).toHaveBeenCalledTimes(1)
 })
@@ -1456,6 +1464,7 @@ test('Claude can return to Default and then save another model when the server o
     effort: options.claude?.effort, planning_mode: options.claude?.planning_mode ?? false,
   } }, ++seq))
   render(<PromptComposer sessionID="sess_claude_defaults" agentType="claude" sessionAgentOptions={{ claude: { model: 'opus', planning_mode: false } }} sessionAgentOptionsSeq={1} disabled={false} disabledReason="" onSubmit={async () => undefined} onUpdateRuntimeAgentOptions={onUpdate} />)
+  openComposerOptions()
   await user.click(screen.getByRole('button', { name: 'Model' }))
   await user.click(screen.getByRole('option', { name: 'Default' }))
   await waitFor(() => expect(onUpdate).toHaveBeenCalledWith('sess_claude_defaults', { claude: { model: '', effort: 'medium', planning_mode: false } }, false))
@@ -1531,6 +1540,7 @@ test('model search groups provider paths and selects the original model without 
   }
   vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(options)))
   render(<PromptComposer sessionID="sess_search" agentType="opencode" disabled={false} disabledReason="" onSubmit={onSubmit} />)
+  openComposerOptions()
   const button = screen.getByRole('button', { name: 'Model' })
   await waitFor(() => expect(button).toBeEnabled())
   await user.click(button)
@@ -1554,4 +1564,65 @@ test('model search groups provider paths and selects the original model without 
   await user.click(screen.getByRole('option', { name: 'Neon' }))
   expect(button).toHaveTextContent(/^Neon$/)
   expect(button).toHaveAttribute('title', 'openrouter/~google/gemini-neon-latest')
+})
+
+test('the plus menu opens the image chooser and pastes at the draft selection', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('new')
+  vi.spyOn(navigator.clipboard, 'read').mockResolvedValue([])
+  render(<PromptComposer disabled={false} disabledReason="" onSubmit={vi.fn()} />)
+  const prompt = screen.getByLabelText<HTMLTextAreaElement>('Prompt')
+  await user.type(prompt, 'keep old text')
+  prompt.setSelectionRange(5, 8)
+  fireEvent.select(prompt)
+
+  const plus = screen.getByRole('button', { name: 'Add to prompt' })
+  const choose = vi.spyOn(screen.getByLabelText('Image attachments'), 'click')
+  await user.click(plus)
+  await user.click(screen.getByRole('menuitem', { name: 'Attach images' }))
+  expect(choose).toHaveBeenCalledTimes(1)
+  await user.click(plus)
+  await user.click(screen.getByRole('menuitem', { name: 'Paste from clipboard' }))
+  await waitFor(() => expect(prompt).toHaveValue('keep new text'))
+})
+
+test('/skills opens discovery without submitting the slash command', async () => {
+  const user = userEvent.setup()
+  const onSubmit = vi.fn()
+  vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ messages: [], skills: [] })))
+  render(<PromptComposer sessionID="slash" agentType="claude" disabled={false} disabledReason="" onSubmit={onSubmit} />)
+  const input = screen.getByLabelText('Prompt')
+  await user.type(input, '/')
+  expect(screen.getByRole('button', { name: /Browse skills/ })).toBeVisible()
+  await user.type(input, 'skills{enter}')
+  expect(screen.getByRole('dialog', { name: 'Available skills' })).toBeVisible()
+  expect(input).toHaveValue('')
+  expect(onSubmit).not.toHaveBeenCalled()
+})
+
+test.each(['submit', 'queue'] as const)('same-tick %s and shortcuts send a draft once', async (action) => {
+  let finish!: () => void
+  const onSubmit = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
+  render(<PromptComposer disabled={false} disabledReason="" onSubmit={onSubmit} />)
+  const input = screen.getByLabelText('Prompt')
+  fireEvent.change(input, { target: { value: 'Only once' } })
+  const button = screen.getByRole('button', { name: action === 'queue' ? /Queue message/ : 'Submit prompt' })
+  act(() => {
+    button.click()
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true, shiftKey: true })
+    fireEvent.keyDown(input, { key: 'Enter' })
+  })
+  expect(onSubmit).toHaveBeenCalledTimes(1)
+  await act(async () => finish())
+})
+
+test('IME Enter keeps the draft until composition has finished', () => {
+  const onSubmit = vi.fn()
+  render(<PromptComposer disabled={false} disabledReason="" onSubmit={onSubmit} />)
+  const input = screen.getByLabelText('Prompt')
+  fireEvent.change(input, { target: { value: '日本語' } })
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+  fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 })
+  expect(input).toHaveValue('日本語')
+  expect(onSubmit).not.toHaveBeenCalled()
 })
