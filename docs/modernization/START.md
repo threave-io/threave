@@ -8,6 +8,12 @@ Joey uses this self-hosted product daily. Optimize for developers and designers 
 
 The reference case is a parent coordinating 20 child sessions. The lead checks external evidence and recommends archiving one deployed task, holding others for QA or review. Nothing was archived. Make that distinction legible. Today the sidebar truncates ticket names, a raw token event displaces meaningful activity, Git indicators collide, and the conversation competes with persistent diagnostics. Reproduce the complexity with synthetic data. Never copy personal paths, company identifiers, messages, screenshots or credentials into this public project.
 
+## Current design gate
+
+D01 records the owner’s choice after review of the three studies. Follow E01.4
+for the unified comparison before broad implementation. E03 characterization
+may continue independently. The initial steps below are historical on resume.
+
 ## First turn
 
 1. Read applicable AGENTS.md, README, docs/showcase.md, this pack and existing planning conventions. Inspect current checkout, changes, worktrees, branch policy, active work, available agents and whether a modernization already exists. Reconcile this plan with the actual checkout. Preserve unrelated work. If resuming, follow the recovery protocol below instead of bootstrapping again.

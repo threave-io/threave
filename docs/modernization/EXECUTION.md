@@ -19,8 +19,8 @@ IDs refer to EPICS.md. Split an epic into small tickets in tasks/ when needed. D
 | Wave | Concurrent lanes | Join and verify |
 |---|---|---|
 | 0 | E00 architecture + UX + testing scouts. One fixture writer. | Lead records baseline, constraints and real path map. |
-| 1 | E01 one designer creates three variants on shared fixtures. Independent read-only critique and E03 data discovery. | Select one direction. No parallel production themes. |
-| 2 | E02 primitives and E03 typed projections in separate trees after E00. E02 depends on selection. | Merge E02 then E03. Freeze UI and data contracts. Lead builds E04a integrated reference slice. |
+| 1 | E01 one designer creates three variants on shared fixtures. Independent read-only critique and E03 data discovery. | D01 selected. Review E01.4 unified reference before broad implementation. One shell, three semantic palettes and two densities. |
+| 2 | E02 primitives and E03 typed projections in separate trees after E00. E02 implementation depends on the E01.4 checkpoint. | Merge E02 then E03. Freeze UI and data contracts. Lead builds E04a integrated reference slice. |
 | 3 | E04b shell/navigation, E05 conversation/composer, E06 creation. Separate owned modules after E04a. | Merge shell, conversation, creation. Lead wires shared session-detail and App changes serially. Verify start → delegate → inspect → reconnect. |
 | 4 | E07 Work, E08 Home/Insights, E09 Inbox. Shared selectors frozen. | Merge Inbox then Work then Home. Verify identical counts, links and state across all surfaces. |
 | 5 | E10 Skills and E11 onboarding after creation. E12 audit in parallel on a pinned build. | Integrate Skills before onboarding links. E10 may start earlier in a free slot once E02 and relevant contracts land. |
