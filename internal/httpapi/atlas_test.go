@@ -83,12 +83,30 @@ func TestAtlasBrowser(t *testing.T) {
 			t.Fatal(err)
 		}
 		ids[chat.Key] = s.ID
+	}
+	// Give authored report links the actual child IDs before persisting the
+	// parent message. Keep creation and event order deterministic.
+	for _, chat := range fixture.Chats {
+		s, err := db.GetSession(ctx, ids[chat.Key])
+		if err != nil {
+			t.Fatal(err)
+		}
 		if chat.Message != "" {
 			active[s.ID] = chat
 			continue
 		}
 		for _, e := range chat.Events {
 			clock = e.CreatedAt.Add(offset)
+			if chat.Key == "lead" && e.Type == "agent.message.completed" && strings.Contains(string(e.Payload), "/sessions/@") {
+				body := string(e.Payload)
+				for key, id := range ids {
+					body = strings.ReplaceAll(body, "/sessions/@"+key+")", "/sessions/"+id+")")
+				}
+				if strings.Contains(body, "/sessions/@") {
+					t.Fatal("unresolved child in Atlas report")
+				}
+				e.Payload = json.RawMessage(body)
+			}
 			if _, err := service.Append(ctx, events.AppendParams{
 				SessionID: s.ID, Type: e.Type, Role: e.Role, Status: e.Status, Payload: e.Payload,
 			}); err != nil {

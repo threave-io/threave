@@ -22,6 +22,16 @@ function chats(count) {
       detail:'Check release notes', status:'idle', state:'idle'})
   }
   const lead = { key:'lead', title, agent:'codex', events:history() }
+  const report = lead.events.findLast(event=>event.type==='agent.message.completed').payload
+  if (count===100) {
+    const request = lead.events.findLast(event=>event.type==='user.message.completed').payload
+    request.text = request.text.replace('20 sessions','100 sessions')
+    report.text = report.text.replace('other 19','other 99').replace('\n\nKeep', [
+      '', '| ATL-283 Form validation | In review | PR #485 · Validation | Hold |',
+      '| ATL-282 Product gallery | In review | PR #486 · Gallery | Hold |', '', 'Keep',
+    ].join('\n'))
+  }
+  report.text = report.text.replace(/^\| (ATL-\d+) /gm, '| [$1](/sessions/@$1) ')
   return [lead, ...rows.map(row => {
     const events = history(row)
     const message = row.status === 'running' ? events[0].payload.text : ''
@@ -114,6 +124,9 @@ async function smoke({baseURL, leadID, children, workspace}) {
   const session = id => sessions.find(s => s.id === id)
   assert.ok(session(leadID).pinned_at)
   assert.equal(session(leadID).event_count, history().length)
+  const report=(await api('/'+leadID+'/events?tail=true&turns=2')).events.findLast(e=>e.type==='agent.message.completed')
+  assert.ok(report.payload.text.includes('[ATL-284](/sessions/'+children['ATL-284']+')'))
+  assert.ok(!report.payload.text.includes('/sessions/@'))
   assert.equal(sessions.filter(s => s.parent_session_id === leadID).length, 20)
   assert.equal(session(children['ATL-289']).status, 'failed')
   assert.ok(session(children['ATL-288']).muted)
@@ -136,4 +149,18 @@ async function smoke({baseURL, leadID, children, workspace}) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   await withAtlas(smoke)
+  await withAtlas(async ({baseURL,leadID,children}) => {
+    const api = async suffix => (await fetch(baseURL+'/api/sessions'+suffix)).json()
+    const snapshot = await api('?limit=50')
+    assert.equal(snapshot.sessions.filter(s=>s.parent_session_id===leadID).length,100)
+    const {events}=await api('/'+leadID+'/events?tail=true&turns=2')
+    const report=events.findLast(e=>e.type==='agent.message.completed').payload.text
+    assert.ok(report.includes('other 99'))
+    for(const ticket of ['284','291','287','289','283','282']) {
+      const key='ATL-'+ticket
+      assert.ok(report.includes('['+key+'](/sessions/'+children[key]+')'))
+    }
+    assert.equal(report.match(/In review/g).length,3)
+    console.log('100 direct children under a 50-root limit, six exact sources and three reviews passed.')
+  },{count:100})
 }
