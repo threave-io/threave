@@ -68,3 +68,14 @@ test('request IDs may repeat after a terminal boundary', () => {
     expect(pendingUserInputRequest(events)?.seq).toBe(9)
   }
 })
+
+test.each(['agent.input.submitted', 'agent.input.failed'])('retains %s delivered before the request snapshot', type => {
+  const request = event(2, 'agent.input.requested')
+  const current = unresolvedControlEvents([event(20, type)])
+  const merged = reconcileControlEvents(current, { events: [event(19, 'agent.thinking.started')], input_events: [request] })
+  const question = pendingUserInputRequest(merged)
+  expect(question?.submitting).toBe(type === 'agent.input.submitted')
+  expect(Boolean(question?.deliveryError)).toBe(type === 'agent.input.failed')
+  const cancelled = unresolvedControlEvents([event(19, 'agent.input.cancelled'), event(20, type)])
+  expect(cancelled.map(item => item.type)).toEqual(['agent.input.cancelled'])
+})

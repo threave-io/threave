@@ -876,10 +876,42 @@ test('Up continues into earlier pages and Down retraces recalled prompts without
 test('never presents an approval decision when the full request could not be loaded', () => {
   const session = { ...baseSession, status: 'running' as const, pending_permission_count: 1 }
   const view = renderDetail({ session, events: [event(1, 'agent.permission.requested', {
-    _gorchestra_truncated: true, session_pending_permission_count: 1,
+    _gorchestra_truncated: true, session_pending_permission_count: 1, request_id: 'partial',
+    command: 'bun test ...', options: [{ id: 'approve', label: 'Allow once', decision: 'allow' }],
   })] })
   expect(screen.getByText(/an approval is pending/i)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /allow once/i })).not.toBeInTheDocument()
   rerenderDetail(view.rerender, { session: { ...session, pending_permission_count: 0 } })
   expect(screen.queryByText(/an approval is pending/i)).toBeNull()
+})
+
+test('request cards are read-only until the selected stream is current', () => {
+  const overrides = {
+    session: { ...baseSession, status: 'running' as const },
+    events: [
+      event(1, 'agent.permission.requested', {
+        request_id: 'p', command: 'bun test', options: [{ id: 'approve', label: 'Allow once', decision: 'allow' }],
+      }),
+      event(2, 'agent.input.requested', {
+        request_id: 'q', delivery: 'async', questions: [{ id: 'q1', question: 'Choose', is_other: true, options: [{ label: 'Alpha' }] }],
+      }),
+    ],
+    onAnswerUserInput: vi.fn(async () => undefined),
+    onResolvePermission: vi.fn(async () => undefined),
+  }
+  const view = renderDetail(overrides)
+  const approval = screen.getByRole('button', { name: 'Allow once' })
+  const answer = screen.getByRole('button', { name: 'Alpha' })
+  for (const streamState of ['loading', 'reconnecting', 'disconnected'] as const) {
+    rerenderDetail(view.rerender, { ...overrides, streamState })
+    for (const action of [approval, answer]) {
+      expect(action).toBeDisabled()
+      fireEvent.click(action)
+    }
+  }
+  expect(overrides.onResolvePermission).not.toHaveBeenCalled()
+  expect(overrides.onAnswerUserInput).not.toHaveBeenCalled()
+  rerenderDetail(view.rerender, { ...overrides, streamState: 'connected' })
+  expect(approval).toBeEnabled()
+  expect(answer).toBeEnabled()
 })

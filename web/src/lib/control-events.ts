@@ -38,6 +38,10 @@ export function unresolvedControlEvents(events: AgentEvent[]): AgentEvent[] {
     if (event.type === 'agent.input.submitted' || event.type === 'agent.input.failed') {
       const request = requests.get(key)?.[0]
       if (request?.type === 'agent.input.requested') requests.set(key, [request, event])
+      else if (!request || request.type === 'agent.input.submitted' || request.type === 'agent.input.failed') {
+        // A slower snapshot may still contain the question this delivery is for.
+        requests.set(key, [event])
+      }
     } else {
       requests.set(key, [event])
     }

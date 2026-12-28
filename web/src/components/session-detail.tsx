@@ -186,6 +186,7 @@ function SessionDetailContent({
     () => (session?.status === 'running' ? pendingPermissionRequests(statusEvents) : []),
     [session?.status, statusEvents],
   )
+  const controlsDisabled = offline || streamState !== 'connected'
   const missingApproval = !offline && session?.status === 'running' && streamState === 'connected' &&
     (session.pending_permission_count ?? 0) > permissionRequests.length
   const missingQuestion = !offline && session?.status === 'running' && streamState === 'connected' &&
@@ -519,8 +520,8 @@ function SessionDetailContent({
               {missingQuestion && ' A question is pending. Its details are unavailable here.'}
             </p>
           )}
-          <PermissionQueue key={permissionRequests[0]?.seq} requests={permissionRequests} onResolve={onResolvePermission} />
-          <UserInputCard key={userInputRequest?.seq} request={userInputRequest} disabled={offline} onAnswer={onAnswerUserInput} />
+          <PermissionQueue key={permissionRequests[0]?.seq} requests={permissionRequests} disabled={controlsDisabled} onResolve={onResolvePermission} />
+          <UserInputCard key={userInputRequest?.seq} request={userInputRequest} disabled={controlsDisabled} onAnswer={onAnswerUserInput} />
           {recoverableSubmissions.length > 0 || pendingError ? (
             <section aria-label="Pending message recovery" className="mx-3 max-h-64 overflow-auto rounded-lg border border-border bg-background p-3 text-xs">
               <p role="status">Message awaiting confirmation. It is saved on this device; nothing is automatically resent.</p>

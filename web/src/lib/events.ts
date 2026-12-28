@@ -730,6 +730,8 @@ export function pendingPermissionRequests(events: AgentEvent[]): PendingPermissi
       resolved.clear()
     }
     if (event.type === 'agent.permission.requested' && isRecord(event.payload)) {
+      // Older servers may retain options while truncating the actual command.
+      if (event.payload._gorchestra_truncated || event.payload._gorchestra_window_truncated) continue
       const requestID = payloadString(event.payload, ['request_id'])
       const options = Array.isArray(event.payload.options)
         ? event.payload.options.filter(isRecord).flatMap((option) => {
@@ -2484,7 +2486,7 @@ function addPathValue(paths: Set<string>, value: unknown) {
 }
 
 function userInputRequestFromEvent(event: AgentEvent): PendingUserInputRequest | null {
-  if (!isRecord(event.payload)) {
+  if (!isRecord(event.payload) || event.payload._gorchestra_truncated || event.payload._gorchestra_window_truncated) {
     return null
   }
 

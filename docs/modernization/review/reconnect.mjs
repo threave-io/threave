@@ -1,0 +1,111 @@
+// Run after building web. Active requests are handled by the synthetic
+// brokers. The two clients never share storage, cookies or a service worker.
+import assert from 'node:assert/strict'
+import { chromium } from '../../../web/node_modules/playwright/index.mjs'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { withAtlas } from './atlas-server.mjs'
+import { permission, question } from './atlas.mjs'
+
+const out = '.tmp/modernization/recovery/'
+await mkdir(out, {recursive:true})
+await withAtlas(async ({baseURL,children}) => {
+  const browser = await chromium.launch()
+  const errors = []
+  const requests = []
+  const traces = []
+  const clients = []
+  const client = async (name,width,height) => {
+    const context = await browser.newContext({viewport:{width,height}, reducedMotion:'reduce',
+      hasTouch:width<600, isMobile:width<600, serviceWorkers:'block'})
+    await context.route(url => /^https?:/.test(url.protocol) && url.origin !== baseURL, route => route.abort())
+    const page = await context.newPage()
+    page.setDefaultTimeout(8000)
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('request', req => {
+      const url = new URL(req.url())
+      if (url.origin !== baseURL) return
+      if (url.pathname.endsWith('/activity/stream')) {
+        traces.push({name,cursor:url.searchParams.get('after_cursor')})
+      }
+      if (req.method() === 'POST' && /\/(answer|resolve)$/.test(url.pathname)) requests.push({name,path:url.pathname})
+    })
+    clients.push(page)
+    return page
+  }
+  const api = async path => {
+    const response = await fetch(baseURL + '/api/sessions' + path)
+    assert.ok(response.ok, String(response.status))
+    return response.json()
+  }
+  async function disconnect(page) {
+    await page.context().setOffline(true)
+    await page.getByTestId('offline-session-status').waitFor()
+  }
+  async function reconnect(page) {
+    const ready = page.waitForResponse(res => res.url().includes('/activity/stream') && res.ok())
+    await page.context().setOffline(false)
+    await ready
+    await page.getByTestId('offline-session-status').waitFor({state:'detached'})
+  }
+  try {
+    const desktop = await client('desktop',1280,800)
+    const phone = await client('phone',390,844)
+    const cases = [
+      ['ATL-291','Permission required', permission.command,'Deny','agent.permission.resolved','permission_events'],
+      ['ATL-287','Agent question', question,'Browse products','agent.input.answered','input_events'],
+    ]
+    for (const [key,label,detail,decision,terminal,snapshot] of cases) {
+      const id = children[key]
+      const url = baseURL + '/sessions/' + id
+      const panel = page => page.getByRole('group',{name:label,exact:true})
+      const before = await api('/'+id+'/events')
+      assert.equal(before[snapshot].length,1)
+      for (const page of clients) {
+        await page.goto(url)
+        await panel(page).waitFor()
+        assert.ok((await panel(page).innerText()).includes(detail))
+      }
+      await disconnect(desktop)
+      assert.equal(await panel(desktop).count(),0)
+      await reconnect(desktop)
+      await panel(desktop).waitFor()
+      await disconnect(desktop)
+      await phone.screenshot({path:out+key+'-phone.png'})
+      const confirmed = phone.waitForResponse(res => res.request().method()==='POST' && /\/(answer|resolve)$/.test(res.url()))
+      await panel(phone).getByRole('button',{name:new RegExp(decision,'i')}).click()
+      assert.ok((await confirmed).ok())
+      await panel(phone).waitFor({state:'detached'})
+      await reconnect(desktop)
+      await panel(desktop).waitFor({state:'detached'})
+      await desktop.reload()
+      await desktop.getByRole('log').first().waitFor()
+      const after = await api('/'+id+'/events')
+      assert.deepEqual(after[snapshot],[])
+      const event = after.events.filter(e=>e.type===terminal)
+      assert.equal(event.length,1)
+      assert.equal(event[0].payload.session_pending_permission_count,0)
+      assert.equal(event[0].payload.session_pending_input_count,0)
+      assert.equal(new Set(after.events.map(e=>e.seq)).size,after.events.length)
+      assert.deepEqual(after.events.map(e=>e.seq),after.events.map(e=>e.seq).sort((a,b)=>a-b))
+      assert.deepEqual(after.events.slice(0,before.events.length),before.events)
+      const summary = (await api('')).sessions.find(s=>s.id===id)
+      assert.equal(summary.pending_permission_count ?? 0,0)
+      assert.equal(summary.pending_input ?? false,false)
+      for (const page of clients) assert.equal(await panel(page).count(),0)
+      console.log(key, 'two reconnects, one decision and matching durable history')
+    }
+    assert.equal(requests.length,2)
+    assert.ok(requests.every(r=>r.name==='phone'))
+    assert.deepEqual(errors,[])
+    assert.ok(traces.filter(t=>t.name==='desktop' && Number(t.cursor)>0).length>=4)
+    await writeFile(out+'report.json',JSON.stringify({requests,traces,errors},null,2))
+  } catch (error) {
+    for (const [i,page] of clients.entries()) {
+      await page.screenshot({path:out+'failure-'+i+'.png'}).catch(()=>{})
+    }
+    console.error(errors,traces)
+    throw error
+  } finally {
+    await browser.close()
+  }
+})

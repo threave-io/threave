@@ -3480,3 +3480,25 @@ test('mute events sync between clients without changing activity recency', () =>
   const restored = applySessionEvent(muted, event(2, 'session.mute.updated', { muted: false }), null)
   expect(restored).toMatchObject({ muted: false, mute_seq: 2 })
 })
+
+test('a history response ahead of the session list cannot swallow the approval summary during replay', async () => {
+  const request = { ...event(10, 'agent.permission.requested', {
+    request_id: 'p', command: 'bun test', options: [{ id: 'approve', label: 'Allow once', decision: 'allow' }],
+    session_pending_permission_count: 1, session_pending_input_count: 0,
+  }), global_seq: 10 }
+  const sessions: Session[] = [{ ...firstSession, status: 'running', last_event_seq: 8, pending_permission_count: 0 }]
+  vi.stubGlobal('fetch', fetchMock({ sessions, events: [request, event(11, 'agent.thinking.started', {})] }))
+  render(<App />)
+  const source = await findEventSource('/api/sessions/activity/stream')
+  expect(await screen.findByRole('group', { name: 'Permission required' })).toBeInTheDocument()
+  act(() => {
+    source.emit(request)
+    source.emit(request)
+  })
+  expect(screen.getAllByLabelText('Session pending approval').length).toBeGreaterThan(0)
+  act(() => source.emit({ ...event(12, 'agent.permission.resolved', {
+    request_id: 'p', session_pending_permission_count: 0, session_pending_input_count: 0,
+  }), global_seq: 12 }))
+  expect(screen.queryByLabelText('Session pending approval')).toBeNull()
+  expect(screen.queryByRole('group', { name: 'Permission required' })).toBeNull()
+})

@@ -730,3 +730,62 @@ test('permissions survive a bounded history page, session switch and withdrawal 
     clearSessionEventCacheForTest()
   }
 })
+
+test('the first render after switching sessions cannot display the previous request', async () => {
+  clearSessionEventCacheForTest()
+  const approval = { ...event(1, 'agent.permission.requested'), payload: {
+    request_id: 'p', command: 'bun test', options: [{ id: 'allow', decision: 'allow' }],
+  } }
+  vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
+    events: [approval], permission_events: [approval], page: historyPage(1, 1, false),
+  })))
+  const observed: string[] = []
+  try {
+    const view = renderHook((id: string) => {
+      const state = useSessionEvents(id, { liveStreamState: 'connected', historyReady: id === 'sess_test' })
+      if (id !== 'sess_test') observed.push(...[...state.events, ...state.liveEvents].map(entry => entry.session_id))
+      return state
+    }, { initialProps: 'sess_test' })
+    await waitFor(() => expect(pendingPermissionRequests(view.result.current.liveEvents)).toHaveLength(1))
+    view.rerender('sess_next')
+    expect(observed).not.toContain('sess_test')
+    view.unmount()
+  } finally {
+    vi.unstubAllGlobals()
+    clearSessionEventCacheForTest()
+  }
+})
+
+test('a jump response from before a refresh cannot revive an obsolete permission', async () => {
+  clearSessionEventCacheForTest()
+  const approval = { ...event(1, 'agent.permission.requested'), payload: {
+    request_id: 'p', command: 'bun test', options: [{ id: 'allow', decision: 'allow' }],
+  } }
+  let resolveJump!: (response: Response) => void
+  const jump = new Promise<Response>(resolve => { resolveJump = resolve })
+  const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({
+    events: [approval], permission_events: [approval], page: historyPage(1, 1, false),
+  })).mockReturnValueOnce(jump).mockResolvedValueOnce(jsonResponse({
+    events: [event(3, 'agent.thinking.started')], permission_events: [], page: historyPage(3, 3, true),
+  }))
+  vi.stubGlobal('fetch', fetchMock)
+  try {
+    const view = renderHook((refreshKey: number) => useSessionEvents('sess_test', { refreshKey }), { initialProps: 0 })
+    await waitFor(() => expect(pendingPermissionRequests(view.result.current.liveEvents)).toHaveLength(1))
+    let done!: Promise<void>
+    act(() => { done = view.result.current.jumpToLatest() })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    view.rerender(1)
+    await waitFor(() => expect(pendingPermissionRequests(view.result.current.liveEvents)).toEqual([]))
+    await act(async () => {
+      resolveJump(jsonResponse({ events: [approval], permission_events: [approval], page: historyPage(1, 1, false) }))
+      await done
+    })
+    expect(pendingPermissionRequests(view.result.current.liveEvents)).toEqual([])
+    expect(view.result.current.liveEvents.at(-1)?.seq).toBe(3)
+    view.unmount()
+  } finally {
+    vi.unstubAllGlobals()
+    clearSessionEventCacheForTest()
+  }
+})

@@ -956,7 +956,12 @@ function App() {
         return
       }
       if (ingestClientEvent(event)) applyIngestedSessionEvent(event)
-      else if (event.type === 'session.action.completed') applySessionActivityEvent(event)
+      else {
+        // Transcript history can arrive ahead of the list. Advance only the
+        // older summary on replay, without repeating notifications or sounds.
+        const summary = sessionsRef.current.find(session => session.id === event.session_id)
+        if (summary && event.seq > latestSessionSeq(summary)) applySessionActivityEvent(event)
+      }
     },
     [applyIngestedSessionEvent, applySessionActivityEvent, scheduleDashboardRefresh],
   )

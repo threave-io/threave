@@ -57,6 +57,7 @@ type SessionEventCacheEntry = {
   usedAt: number
 }
 
+const emptyEvents: AgentEvent[] = []
 const recentEventsRequestRetentionMs = 2000
 export const initialEventHistoryByteBudget = 2 * 1024 * 1024
 export const initialEventHistoryMaxTurns = 50
@@ -100,6 +101,7 @@ export function useSessionEvents(sessionID: string | null, options: Options = {}
   const activeSessionIDRef = useRef<string | null>(null)
   const selectedSessionIDRef = useRef<string | null>(null)
   const selectionEpochRef = useRef(0)
+  const latestRequestRef = useRef(0)
   const loadedSessionIDRef = useRef<string | null>(null)
   const loadedIncludeDebugEventsRef = useRef(false)
   const loadingOlderEventsRef = useRef(false)
@@ -527,6 +529,7 @@ export function useSessionEvents(sessionID: string | null, options: Options = {}
 
     return () => {
       closed = true
+      latestRequestRef.current += 1
       unsubscribeSharedEvents()
       if (
         !activeIncludeDebugEvents &&
@@ -702,9 +705,11 @@ export function useSessionEvents(sessionID: string | null, options: Options = {}
     // that same tail again when the transcript reattaches after the user scrolls.
     if (globalStreamConnected && tailHydratedRef.current) return
 
+    const generation = ++latestRequestRef.current
+    const isCurrent = () => activeSessionIDRef.current === sessionID && generation === latestRequestRef.current
     try {
       const history = await listAdaptiveRecentEventTurns(sessionID, includeDebugEvents)
-      if (activeSessionIDRef.current !== sessionID) return
+      if (!isCurrent()) return
       setControlEvents(current => reconcileControlEvents(current, history))
       const serverLastSeq = history.page?.server_last_seq ?? lastDurableSeq(history.events)
       const combined = appendEvents([], [...history.events, ...liveEventsRef.current.filter((event) => event.seq > serverLastSeq)])
@@ -740,7 +745,7 @@ export function useSessionEvents(sessionID: string | null, options: Options = {}
       }
       setStreamState('connected')
     } catch (loadError) {
-      if (activeSessionIDRef.current === sessionID) {
+      if (isCurrent()) {
         setError(loadError instanceof Error ? loadError.message : 'Failed to refresh the latest events')
       }
     }
@@ -764,14 +769,20 @@ export function useSessionEvents(sessionID: string | null, options: Options = {}
   // Transcript pages remain untouched. Only the live controls use the
   // authoritative snapshot, which may be outside the visible history window.
   const liveEventsWithControls = useMemo(
-    () => appendEvents(liveEvents.filter(event => !isControlEvent(event)), controlEvents),
-    [liveEvents, controlEvents],
+    () => appendEvents(
+      liveEvents.filter(event => event.session_id === sessionID && !isControlEvent(event)),
+      controlEvents.filter(event => event.session_id === sessionID),
+    ),
+    [sessionID, liveEvents, controlEvents],
   )
+  // Effects switch the backing store after render. Never expose the previous
+  // selection's messages or controls under the next session's identity.
+  const selected = streamSessionID === sessionID
   return {
-    events,
-    liveEvents: liveEventsWithControls,
+    events: selected ? events : emptyEvents,
+    liveEvents: selected ? liveEventsWithControls : emptyEvents,
     streamState: effectiveStreamState,
-    error,
+    error: selected ? error : '',
     hasOlderEvents,
     hasNewerEvents,
     loadingOlderEvents,
