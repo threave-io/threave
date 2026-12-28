@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CreateSessionDialog } from '@/components/create-session-dialog'
+import { CreatedSessionLoadError } from '@/lib/api'
 
 afterEach(() => {
   window.localStorage.clear()
@@ -127,7 +128,7 @@ test('create session form can bypass claude permissions', async () => {
   })
 })
 
-test('child session form inherits parent settings and lets the user change supported options', async () => {
+test('child session keeps the parent target and requires an explicit bypass choice', async () => {
   const user = userEvent.setup()
   const parentSession = {
     id: 'sess_parent',
@@ -163,12 +164,15 @@ test('child session form inherits parent settings and lets the user change suppo
   expect(screen.getByRole('dialog', { name: 'Create child session' })).toBeInTheDocument()
   expect(screen.getByLabelText('Workspace')).toHaveValue('/repo/parent-workspace')
   expect(screen.getByLabelText('Workspace')).toHaveAttribute('readonly')
-  expect(screen.getByRole('radio', { name: 'Bypass' })).toHaveAttribute('aria-checked', 'true')
+  expect(screen.getByRole('radio', { name: 'Ask' })).toBeChecked()
+  await user.click(screen.getByRole('radio', { name: 'Bypass' }))
+  expect(screen.getByRole('radio', { name: 'Bypass' })).toBeChecked()
   const nativeSelect = document.querySelector('select')
   if (!nativeSelect) throw new Error('expected native select')
   expect(nativeSelect).toHaveValue('codex')
 
   fireEvent.change(nativeSelect, { target: { value: 'claude' } })
+  expect(screen.getByRole('radio', { name: 'Ask' })).toBeChecked()
   await user.click(screen.getByRole('radio', { name: 'Deny' }))
   await user.type(screen.getByLabelText('Title'), 'Child work')
   await user.click(screen.getByRole('button', { name: /^create$/i }))
@@ -178,6 +182,7 @@ test('child session form inherits parent settings and lets the user change suppo
     title: 'Child work',
     agent_options: { claude: { permission_policy: 'deny' } },
     parent_session_id: 'sess_parent',
+    workspace_path: '/repo/parent-workspace',
   })
 })
 
@@ -365,7 +370,7 @@ test('uses the Direct model catalog for workers and standalone sessions without 
   }))
 })
 
-function stubWorkspaceFetch(agentOptions: Record<string, unknown> = {}) {
+function stubWorkspaceFetch(agentOptions: Record<string, unknown> = {}, folder?: string) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: RequestInfo | URL) => {
@@ -379,8 +384,11 @@ function stubWorkspaceFetch(agentOptions: Record<string, unknown> = {}) {
           root_id: 'root_1',
           root_path: '/repo',
           path: '',
-          entries: [],
+          entries: folder ? [{ name: folder, path: folder, type: 'directory' }] : [],
         })
+      }
+      if (folder && String(url) === `/api/workspaces/browse?root_id=root_1&path=${folder}`) {
+        return jsonResponse({ root_id: 'root_1', root_path: '/repo', path: folder, entries: [] })
       }
       const agent = String(url).match(/^\/api\/agents\/([^/]+)\/options$/)?.[1]
       if (agent && agent in agentOptions) return jsonResponse(agentOptions[agent])
@@ -411,3 +419,223 @@ function jsonResponse(body: unknown) {
     headers: { 'Content-Type': 'application/json' },
   })
 }
+
+test('focuses the seeded task, inserts an editable starter, and starts only on explicit keyboard submission', async () => {
+  stubWorkspaceFetch()
+  const user = userEvent.setup()
+  const onCreate = vi.fn(asyncSession)
+  const onFirstPrompt = vi.fn(async () => {})
+  const onOpenChange = vi.fn()
+
+  render(<CreateSessionDialog open {...{ onCreate, onFirstPrompt, onOpenChange }} />)
+
+  const task = screen.getByRole('textbox', { name: 'What do you want to work on?' })
+  expect(task).toHaveFocus()
+  await screen.findByText('/repo')
+  await user.click(screen.getByRole('button', { name: 'Investigate a bug' }))
+  expect(task).toHaveFocus()
+  expect(screen.getByLabelText('Title')).toHaveValue('Investigate this bug and explain how to reproduce it:')
+  await user.type(task, 'Search hangs{Enter}on mobile')
+  expect(onCreate).not.toHaveBeenCalled()
+  await user.clear(screen.getByLabelText('Title'))
+  await user.type(screen.getByLabelText('Title'), 'Mobile search')
+  await user.click(task)
+  fireEvent.keyDown(task, { key: 'Enter', ctrlKey: true, isComposing: true })
+  expect(onCreate).not.toHaveBeenCalled()
+
+  await user.keyboard('{Control>}{Enter}{/Control}')
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  expect(onCreate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'Mobile search' }))
+  expect(onFirstPrompt).toHaveBeenCalledExactlyOnceWith(
+    'sess_1', 'Investigate this bug and explain how to reproduce it: Search hangs\non mobile', expect.any(String),
+  )
+})
+
+test('creates an empty session even when first-prompt submission is wired', async () => {
+  stubWorkspaceFetch()
+  const user = userEvent.setup()
+  const onCreate = vi.fn(asyncSession)
+  const onFirstPrompt = vi.fn(async () => {})
+  render(<CreateSessionDialog open onOpenChange={() => {}} {...{ onCreate, onFirstPrompt }} />)
+
+  await screen.findByText('/repo')
+  await user.click(screen.getByRole('button', { name: 'Create' }))
+  expect(onCreate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: undefined }))
+  expect(onFirstPrompt).not.toHaveBeenCalled()
+})
+
+test('distinguishes a loading, empty, unavailable and unknown catalog without changing agents', async () => {
+  stubWorkspaceFetch()
+  const props = { open: true, onOpenChange: vi.fn(), onCreate: vi.fn(asyncSession) }
+  const { rerender } = render(<CreateSessionDialog {...props} agents={undefined} />)
+  const create = screen.getByRole('button', { name: 'Create' })
+  await screen.findByText('/repo')
+  expect(screen.getByText('Checking agent availability…')).toBeInTheDocument()
+  expect(create).toBeDisabled()
+
+  rerender(<CreateSessionDialog {...props} agents={[]} />)
+  expect(screen.getByText('No supported agent is available.')).toBeInTheDocument()
+  expect(create).toBeDisabled()
+
+  rerender(<CreateSessionDialog {...props} agents={[
+    { type: 'claude', available: true }, { type: 'codex', available: false, error: 'Codex command was unavailable.' },
+  ]} />)
+  expect(screen.getByText('Codex command was unavailable.')).toBeInTheDocument()
+  expect(screen.getByRole('combobox', { name: 'Agent' })).toHaveTextContent('Codex')
+  expect(create).toBeDisabled()
+
+  rerender(<CreateSessionDialog {...props} agents={null} />)
+  expect(screen.getByText(/Agent availability is unknown/)).toBeInTheDocument()
+  expect(create).toBeEnabled()
+  expect(props.onCreate).not.toHaveBeenCalled()
+})
+
+test('requires explicit confirmation of a fallback workspace and preserves the task on a failed create', async () => {
+  stubWorkspaceFetch()
+  const user = userEvent.setup()
+  const onCreate = vi.fn(async () => { throw new Error('workspace is unavailable') })
+  const onFirstPrompt = vi.fn(async () => {})
+  render(<CreateSessionDialog open initialWorkspace="/removed" initialTask="Inspect navigation" onOpenChange={() => {}} {...{ onCreate, onFirstPrompt }} />)
+
+  expect(await screen.findByText(/outside the current roots/)).toBeInTheDocument()
+  const create = screen.getByRole('button', { name: 'Create and start' })
+  expect(create).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Use this workspace' }))
+  await user.click(create)
+  expect(await screen.findByRole('alert')).toHaveTextContent('workspace is unavailable')
+  expect(screen.getByRole('textbox', { name: 'What do you want to work on?' })).toHaveValue('Inspect navigation')
+  expect(onCreate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ workspace_path: '/repo' }))
+  expect(onFirstPrompt).not.toHaveBeenCalled()
+})
+
+test('changing the workspace clears a previously selected bypass', async () => {
+  stubWorkspaceFetch({}, 'src')
+  const user = userEvent.setup()
+  render(<CreateSessionDialog open onOpenChange={() => {}} onCreate={asyncSession} />)
+  const workspace = await screen.findByRole('button', { name: '/repo' })
+  await user.click(screen.getByRole('radio', { name: 'Bypass' }))
+  await user.click(workspace)
+  await user.click(await screen.findByRole('button', { name: 'src' }))
+  await screen.findByText('/repo/src')
+  await user.click(screen.getByRole('button', { name: 'Select folder' }))
+  expect(screen.getByRole('radio', { name: 'Ask' })).toBeChecked()
+})
+
+test('retries an uncertain first prompt with the same content and ID on the created session', async () => {
+  stubWorkspaceFetch()
+  const user = userEvent.setup()
+  const onCreate = vi.fn(asyncSession)
+  const onFirstPrompt = vi.fn<(id: string, text: string, submissionID: string) => Promise<void>>()
+    .mockRejectedValueOnce(new Error('Connection lost before receipt.'))
+    .mockResolvedValueOnce(undefined)
+  const onOpenChange = vi.fn()
+  render(<CreateSessionDialog open initialTask="Inspect navigation" {...{ onCreate, onFirstPrompt, onOpenChange }} />)
+
+  await screen.findByText('/repo')
+  await user.click(screen.getByRole('button', { name: 'Create and start' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Connection lost before receipt.')
+  expect(screen.getByRole('status')).toHaveTextContent('Session sess_1 was created.')
+  expect(screen.getByRole('textbox', { name: 'What do you want to work on?' })).toHaveAttribute('readonly')
+  expect(onFirstPrompt).toHaveBeenCalledTimes(1)
+  expect(onOpenChange).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('button', { name: 'Retry first prompt' }))
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  expect(onCreate).toHaveBeenCalledTimes(1)
+  expect(onFirstPrompt).toHaveBeenCalledTimes(2)
+  expect(onFirstPrompt.mock.calls[0]).toEqual(['sess_1', 'Inspect navigation', expect.any(String)])
+  expect(onFirstPrompt.mock.calls[1]).toEqual(onFirstPrompt.mock.calls[0])
+})
+
+test('loads the existing session after a partial create and waits for explicit first-prompt submission', async () => {
+  stubWorkspaceFetch()
+  const user = userEvent.setup()
+  const onCreate = vi.fn().mockRejectedValue(new CreatedSessionLoadError('sess_1', new Error('GET failed')))
+  const onResumeCreated = vi.fn<(id: string) => ReturnType<typeof asyncSession>>()
+    .mockRejectedValueOnce(new Error('Session details are still unavailable.'))
+    .mockImplementation(asyncSession)
+  const onFirstPrompt = vi.fn(async () => {})
+  render(<CreateSessionDialog open initialTask="Inspect navigation" onOpenChange={() => {}} {...{ onCreate, onResumeCreated, onFirstPrompt }} />)
+
+  await screen.findByText('/repo')
+  await user.click(screen.getByRole('button', { name: 'Create and start' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Session created, but its details could not be loaded.')
+  await user.click(screen.getByRole('button', { name: 'Load existing session' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Session details are still unavailable.')
+  await user.click(screen.getByRole('button', { name: 'Load existing session' }))
+  const send = await screen.findByRole('button', { name: 'Send first prompt' })
+  expect(onResumeCreated.mock.calls).toEqual([['sess_1'], ['sess_1']])
+  expect(onCreate).toHaveBeenCalledTimes(1)
+  expect(onFirstPrompt).not.toHaveBeenCalled()
+
+  await user.click(send)
+  expect(onFirstPrompt).toHaveBeenCalledExactlyOnceWith('sess_1', 'Inspect navigation', expect.any(String))
+})
+
+test('blocks repeated submission and closing while a create request is unresolved', async () => {
+  stubWorkspaceFetch()
+  const user = userEvent.setup()
+  let finish!: (session: Awaited<ReturnType<typeof asyncSession>>) => void
+  const onCreate = vi.fn(() => new Promise<Awaited<ReturnType<typeof asyncSession>>>((resolve) => { finish = resolve }))
+  const onFirstPrompt = vi.fn(async () => {})
+  const onOpenChange = vi.fn()
+  render(<CreateSessionDialog open initialTask="Inspect navigation" {...{ onCreate, onFirstPrompt, onOpenChange }} />)
+
+  await screen.findByText('/repo')
+  const task = screen.getByRole('textbox', { name: 'What do you want to work on?' })
+  await user.keyboard('{Control>}{Enter}{Enter}{/Control}{Escape}')
+  fireEvent.submit(task.closest('form')!)
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  expect(onOpenChange).not.toHaveBeenCalled()
+  expect(onCreate).toHaveBeenCalledTimes(1)
+  expect(onFirstPrompt).not.toHaveBeenCalled()
+
+  await act(async () => finish(await asyncSession()))
+  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+})
+
+test('Escape cancels a seeded draft without submitting and returns focus', async () => {
+  stubWorkspaceFetch()
+  const user = userEvent.setup()
+  const onCreate = vi.fn(asyncSession)
+  const onFirstPrompt = vi.fn(async () => {})
+  const onOpenChange = vi.fn()
+  const renderDialog = (open: boolean) => (
+    <>
+      <button type="button">New session</button>
+      <CreateSessionDialog {...{ open, onCreate, onFirstPrompt, onOpenChange }} initialTask="Inspect navigation" />
+    </>
+  )
+  const { rerender } = render(renderDialog(false))
+  const opener = screen.getByRole('button', { name: 'New session' })
+  opener.focus()
+  rerender(renderDialog(true))
+  const task = screen.getByRole('textbox', { name: 'What do you want to work on?' })
+  expect(task).toHaveValue('Inspect navigation')
+  expect(task).toHaveFocus()
+  await user.keyboard('{Escape}')
+  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+  rerender(renderDialog(false))
+  await waitFor(() => expect(opener).toHaveFocus())
+  expect(onCreate).not.toHaveBeenCalled()
+  expect(onFirstPrompt).not.toHaveBeenCalled()
+})
+
+test('keeps the dialog in the visual viewport when the mobile keyboard opens', async () => {
+  stubWorkspaceFetch()
+  const viewport = Object.assign(new EventTarget(), { width: 320, height: 640, offsetTop: 0 })
+  vi.stubGlobal('visualViewport', viewport)
+  render(<CreateSessionDialog open initialTask="Inspect navigation" onCreate={asyncSession} onFirstPrompt={async () => {}} onOpenChange={() => {}} />)
+  await screen.findByText('/repo')
+  const dialog = screen.getByRole('dialog')
+  const task = screen.getByRole('textbox', { name: 'What do you want to work on?' })
+  expect(task).toHaveFocus()
+
+  viewport.height = 300
+  viewport.offsetTop = 90
+  viewport.dispatchEvent(new Event('resize'))
+  expect(dialog.style.getPropertyValue('--create-viewport-height')).toBe('300px')
+  expect(dialog.style.getPropertyValue('--create-viewport-center')).toBe('240px')
+  expect(task).toHaveValue('Inspect navigation')
+  expect(task).toHaveFocus()
+})
