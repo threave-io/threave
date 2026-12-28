@@ -15,11 +15,12 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | [E03a](tasks/E03a.md) | Characterize live summaries | E00 | verified | state_recovery / ux/e03a-state | 9e572a55 · 850 tests, build |
 | [E03b](tasks/E03b.md) | Authoritative control counts | E03a | verified | Lead recovery / ux/e03b-counts | a8bc97e0 · store, stream and 21 checks |
 | [E03c](tasks/E03c.md) | Shared selectors | E00 | verified | projection_recovery / ux/e03c-projection | 81db7ab9 · store and 105 checks |
-| [E03d1](tasks/E03d1.md) | Bounded control history | E03a | integrated | history_recovery / ux/e03d1-history | 2c6dd57a · HTTP, store and Atlas |
-| [E03d](tasks/E03d.md) | Request recovery and consumer | E03a, b for count use | integrated | Lead / ux/modernize | 81f68c18 and e287d0c4 · 206 focused tests |
-| E03 | Shared state and activity contracts | E00 | claimed | Lead / ux/modernize | E03a–d |
+| [E03d1](tasks/E03d1.md) | Bounded control history | E03a | verified | history_recovery / ux/e03d1-history | 2c6dd57a · HTTP, store and Atlas |
+| [E03d](tasks/E03d.md) | Request recovery and consumer | E03a, b for count use | verified | Lead / ux/modernize | 81f68c18 and e287d0c4 · 887 tests + two-client replay |
+| E03 | Shared state and activity contracts | E00 | verified | Lead / ux/modernize | E03a–d, Go suite, build, lint and browser |
 | [E03e](tasks/E03e.md) | Work evidence and inspector discovery | E00 | claimed | two read-only advisors | e287d0c4 |
-| E04 | Shell and navigation | E02 E03 | queued | – | – |
+| [E04a](tasks/E04a.md) | Real integrated slice | E02 E03 | claimed | lead / ux/modernize | c271e7fd base |
+| E04b | Shell and navigation | E04a | queued | – | – |
 | E05 | Conversation, activity and composer | E04a | queued | – | – |
 | E06 | Intent-first session creation | E04a | queued | – | – |
 | E07 | Session Work view | E04b E05 E03 | queued | – | – |
