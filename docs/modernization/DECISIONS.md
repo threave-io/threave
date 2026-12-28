@@ -94,3 +94,25 @@ Retain the current site headline and highlands artwork. The differences
 between the three copy options are hypotheses. The new opening shot
 shows linked work first. See tasks/E13a.md and study.md for the planned
 comparison and the distinction between preparation and observed results.
+
+## D04 · Final recovery review
+
+Treat a lost creation response as uncertain. The server can have saved
+an empty session before any first prompt. Refresh the list, keep the
+task copyable and require a person to check Sessions. No automatic retry,
+matching by title, or new database migration. Once the server supplies a
+session ID, keep recovery bound to that ID. Losing connectivity should
+leave the form mounted and block submission until reconnected.
+
+An event anchor is evidence navigation. Opening it, returning via Back
+or focusing the composer there must leave later outcomes unread. Use the
+existing return to latest or explicit Inbox dismissal to acknowledge.
+Work stores the search text alongside the filters under the existing
+per-parent sessionStorage key. This is tab-local, survives reload and
+is never added to the URL, server, profile settings or telemetry.
+Clearing search replaces the saved query. Blocked storage limits restore.
+
+Exercise the approved decision hierarchy using a Markdown heading in the
+synthetic parent message. Keep literal Archive / Hold advice for the
+structured report parser and the explicit no-change sentence. Do not
+rewrite agent messages or manufacture status symbols in the renderer.
