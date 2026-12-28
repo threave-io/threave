@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { AgentEvent, Session } from '@/lib/api'
 import { sessionProjection } from '@/lib/session-projection'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog'
@@ -11,6 +11,7 @@ type SessionWorkProps = {
   events: AgentEvent[]
   read: Record<string, number>
   offline: boolean
+  returnFocusChildId?: string
   onOpenChild: (id: string) => void
   onOpenSource: (seq: number) => void
   onDraft: (text: string) => void
@@ -56,7 +57,7 @@ type Receipt = { id: string; title: string; seq: number }
 type ArchiveResult = { id: string; title: string; state: string; error?: string }
 type Preview =
   | { kind: 'draft'; ids: string[]; text: string }
-  | { kind: 'archive'; receipts: Receipt[] }
+  | { kind: 'archive'; receipts: Receipt[]; gate: ArchiveGate }
 
 function archiveIssue(child: Session, parentsWithChildren: Set<string>) {
   if (child.archived_at) return 'Already archived'
@@ -69,16 +70,40 @@ function archiveIssue(child: Session, parentsWithChildren: Set<string>) {
   return null
 }
 
-const activeArchives = new Set<string>()
+type ArchiveStatus = 'ready' | 'archiving' | 'refreshing' | 'needs-refresh'
+type ArchiveGate = { status: ArchiveStatus; notice?: string }
 
-function refreshNeeded(key: string, next?: boolean) {
+const readyGate: ArchiveGate = { status: 'ready' }
+const storedRefreshGate: ArchiveGate = { status: 'needs-refresh' }
+const archiveGates = new Map<string, ArchiveGate>()
+const archiveListeners = new Set<() => void>()
+
+function subscribeArchive(listener: () => void) {
+  archiveListeners.add(listener)
+  return () => { archiveListeners.delete(listener) }
+}
+
+function getArchiveGate(key: string): ArchiveGate {
+  const gate = archiveGates.get(key)
+  if (gate) return gate
   try {
-    if (next === true) sessionStorage.setItem(key, '1')
-    else if (next === false) sessionStorage.removeItem(key)
-    return sessionStorage.getItem(key) === '1'
+    if (sessionStorage.getItem(key) === '1') return storedRefreshGate
   } catch {
-    return false
+    // The in-memory gate remains authoritative when storage is blocked.
   }
+  return readyGate
+}
+
+function setArchiveGate(key: string, status: ArchiveStatus, notice?: string) {
+  // Snapshots also identify the review cycle so a concurrent operation invalidates old previews.
+  archiveGates.set(key, { status, notice })
+  try {
+    if (status === 'ready') sessionStorage.removeItem(key)
+    else sessionStorage.setItem(key, '1')
+  } catch {
+    // Preserve the gate across mounts even if the storage write fails.
+  }
+  for (const listener of archiveListeners) listener()
 }
 
 function Time({ value }: { value?: string | null }) {
@@ -90,27 +115,38 @@ export function SessionWork(props: SessionWorkProps) {
   return <WorkView key={props.session.id} {...props} />
 }
 
-function WorkView({ session, sessions, events, read, offline, onOpenChild, onOpenSource, onDraft, onArchive, onRefresh }: SessionWorkProps) {
+function WorkView({ session, sessions, events, read, offline, returnFocusChildId, onOpenChild, onOpenSource, onDraft, onArchive, onRefresh }: SessionWorkProps) {
   const key = 'threave:work:' + session.id
   const [view, setView] = useState(() => loadView(key))
   const [query, setQuery] = useState(() => recentSearch?.key === key ? recentSearch.query : '')
   const scroll = useRef<HTMLElement>(null)
+  const returnButton = useRef<HTMLButtonElement>(null)
+  const focusedChild = useRef<string | undefined>(undefined)
   const viewRef = useRef(view)
   const mounted = useRef(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [results, setResults] = useState<ArchiveResult[]>([])
-  const [busy, setBusy] = useState(false)
-  const [needsRefresh, setNeedsRefresh] = useState(() => refreshNeeded(key + ':refresh'))
   const [notice, setNotice] = useState('')
   const refreshKey = key + ':refresh'
+  const archiveGate = useSyncExternalStore(subscribeArchive, () => getArchiveGate(refreshKey))
+  const busy = archiveGate.status === 'archiving' || archiveGate.status === 'refreshing'
+  const needsRefresh = archiveGate.status === 'needs-refresh'
 
   useLayoutEffect(() => {
     mounted.current = true
     if (scroll.current) scroll.current.scrollTop = loadView(key).scroll
     return () => { mounted.current = false }
   }, [key])
+
+  useLayoutEffect(() => {
+    if (returnFocusChildId === undefined) focusedChild.current = undefined
+    else if (focusedChild.current !== returnFocusChildId && returnButton.current) {
+      returnButton.current.focus({ preventScroll: true })
+      focusedChild.current = returnFocusChildId
+    }
+  })
 
   function updateView(changes: Partial<typeof view>) {
     const next = { ...viewRef.current, scroll: scroll.current?.scrollTop ?? 0, ...changes }
@@ -144,6 +180,7 @@ function WorkView({ session, sessions, events, read, offline, onOpenChild, onOpe
     }
   }
   const canConfirm = preview?.kind === 'archive' && !offline &&
+    archiveGate.status === 'ready' && preview.gate === archiveGate &&
     preview.receipts.every(receipt => eligible.get(receipt.id)?.seq === receipt.seq)
   const latestArchive = useRef({ offline, eligible })
   useLayoutEffect(() => {
@@ -159,40 +196,32 @@ function WorkView({ session, sessions, events, read, offline, onOpenChild, onOpe
   async function refresh() {
     try {
       await onRefresh()
-      refreshNeeded(refreshKey, false)
-      setNeedsRefresh(false)
-      setNotice('Session data refreshed. Review the current scope before archiving.')
     } catch {
-      setNotice('Refresh failed. Refresh session data before reviewing another archive.')
+      setArchiveGate(refreshKey, 'needs-refresh', 'Refresh failed.')
+      return
     }
+    setNotice('Session data refreshed. Review the current scope before archiving.')
+    setArchiveGate(refreshKey, 'ready')
   }
 
   async function recover() {
-    if (busy || offline) return
-    if (activeArchives.has(key)) {
-      setNotice('An archive is still in progress. Refresh after it finishes.')
-      return
-    }
-    setBusy(true)
+    if (offline || getArchiveGate(refreshKey).status !== 'needs-refresh') return
+    setArchiveGate(refreshKey, 'refreshing')
     await refresh()
-    setBusy(false)
   }
 
   function isCurrent(receipt: Receipt) {
     return mounted.current && !latestArchive.current.offline && latestArchive.current.eligible.get(receipt.id)?.seq === receipt.seq
   }
 
-  async function archive(receipts: Receipt[]) {
-    if (busy || needsRefresh || activeArchives.has(key) || refreshNeeded(refreshKey)) return
+  async function archive({ receipts, gate }: Extract<Preview, { kind: 'archive' }>) {
+    if (gate.status !== 'ready' || getArchiveGate(refreshKey) !== gate) return
     if (!receipts.every(isCurrent)) {
       setNotice('The reviewed scope or session state changed. Review the current selection again.')
       setPreview(null)
       return
     }
-    activeArchives.add(key)
-    setBusy(true)
-    setNeedsRefresh(true)
-    refreshNeeded(refreshKey, true)
+    setArchiveGate(refreshKey, 'archiving')
     setPreview(null)
     setNotice('')
     setResults(receipts.map(({ id, title }) => ({ id, title, state: 'Waiting' })))
@@ -216,10 +245,8 @@ function WorkView({ session, sessions, events, read, offline, onOpenChild, onOpe
           result(receipt.id, 'Archive reported an error', error instanceof Error ? error.message : 'Archive request failed.')
         }
       }
-      await refresh()
     } finally {
-      activeArchives.delete(key)
-      setBusy(false)
+      await refresh()
     }
   }
 
@@ -247,7 +274,8 @@ function WorkView({ session, sessions, events, read, offline, onOpenChild, onOpe
               disabled={busy} checked={selected.has(child.id)} onChange={event => changeSelection(child.id, event.target.checked)} />
           </label>}
           <div>
-            <button type="button" className="session-work-link" onClick={() => {
+            <button type="button" className="session-work-link"
+              ref={child.id === returnFocusChildId ? returnButton : undefined} onClick={() => {
               saveView(key, { ...viewRef.current, scroll: scroll.current?.scrollTop ?? 0 })
               onOpenChild(child.id)
             }}>{child.title || child.id}</button>
@@ -289,7 +317,7 @@ function WorkView({ session, sessions, events, read, offline, onOpenChild, onOpe
         {report ? <p>Parent report · <Time value={report.event.created_at} /> · <button type="button" className="session-work-link"
           onClick={() => onOpenSource(report.event.seq)}>Open source #{report.event.seq}</button></p> : <p>No parent work report in the loaded conversation.</p>}
       </header>
-      {(results.length > 0 || notice || needsRefresh) && <div className="session-work-recovery">
+      {(results.length > 0 || notice || archiveGate.status !== 'ready') && <div className="session-work-recovery">
         <h3>Archive result</h3>
         <div role="status">
           {results.length > 0 && <ul className="session-work-selection-details">
@@ -298,10 +326,13 @@ function WorkView({ session, sessions, events, read, offline, onOpenChild, onOpe
               {error && <small data-tone="danger">{error}</small>}
             </li>)}
           </ul>}
-          {notice && <p>{notice}</p>}
-          {needsRefresh && !busy && <p>Refresh to check the current state. An archive error can occur after a child has been archived.</p>}
+          {archiveGate.status === 'ready' && notice && <p>{notice}</p>}
+          {archiveGate.notice && <p>{archiveGate.notice}</p>}
+          {archiveGate.status === 'archiving' && <p>Archive in progress.</p>}
+          {archiveGate.status === 'refreshing' && <p>Refreshing session data.</p>}
+          {needsRefresh && <p>Refresh to check the current state. An archive error can occur after a child has been archived.</p>}
         </div>
-        {needsRefresh && <button type="button" className="session-work-retry" disabled={offline || busy}
+        {needsRefresh && <button type="button" className="session-work-retry" disabled={offline}
           onClick={() => void recover()}>Refresh session data</button>}
       </div>}
       {children.length === 0 && <p>No child sessions loaded.</p>}
@@ -342,8 +373,10 @@ function WorkView({ session, sessions, events, read, offline, onOpenChild, onOpe
             }}>Preview questions</button>
             <button type="button" disabled={!eligible.size || offline || busy || needsRefresh}
               onClick={event => {
+                const gate = getArchiveGate(refreshKey)
+                if (gate.status !== 'ready' || gate !== archiveGate) return
                 trigger.current = event.currentTarget
-                setPreview({ kind: 'archive', receipts: [...eligible.values()] })
+                setPreview({ kind: 'archive', receipts: [...eligible.values()], gate })
               }}>Review archive</button>
             <button type="button" disabled={busy} onClick={() => updateView({ selected: [] })}>Clear selection</button>
           </div>
@@ -378,8 +411,8 @@ function WorkView({ session, sessions, events, read, offline, onOpenChild, onOpe
       <Dialog open={preview !== null} onOpenChange={open => { if (!open) setPreview(null) }}>
         <DialogContent className="session-work-dialog" onCloseAutoFocus={event => {
           event.preventDefault()
-          if (trigger.current?.isConnected && !trigger.current.disabled) trigger.current.focus()
-          else scroll.current?.focus()
+          if (trigger.current?.isConnected && !trigger.current.disabled) trigger.current.focus({ preventScroll: true })
+          else scroll.current?.focus({ preventScroll: true })
         }}>
           <DialogTitle>{preview?.kind === 'archive' ? 'Confirm selected archive' : 'Preview questions for the parent'}</DialogTitle>
           {preview?.kind === 'archive' ? <>
@@ -396,8 +429,8 @@ function WorkView({ session, sessions, events, read, offline, onOpenChild, onOpe
             {!canConfirm && <p role="status">Session state changed. Close this preview and review again.</p>}
             <div className="session-work-action-buttons">
               <button type="button" onClick={() => setPreview(null)}>Cancel</button>
-              <button type="button" data-tone="danger" disabled={busy || needsRefresh || !canConfirm}
-                onClick={() => void archive(preview.receipts)}>Archive {preview.receipts.length} {preview.receipts.length === 1 ? 'child' : 'children'}</button>
+              <button type="button" data-tone="danger" disabled={!canConfirm}
+                onClick={() => void archive(preview)}>Archive {preview.receipts.length} {preview.receipts.length === 1 ? 'child' : 'children'}</button>
             </div>
           </> : preview?.kind === 'draft' && <>
             <DialogDescription>Preview for {session.title || session.id}. This opens an editable draft for the parent.</DialogDescription>

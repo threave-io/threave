@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { AgentEvent, Session } from '@/lib/api'
 import { SessionWork } from './session-work'
 
@@ -52,24 +53,62 @@ test.each([20, 100])('shows independent state and exact evidence among %i childr
   expect(data.onArchive).not.toHaveBeenCalled()
 })
 
-test('filters search, execution and reported stage and restores the board and scroll on child return', () => {
+test('restores filtered board, selection, scroll and exact child focus after keyboard navigation', async () => {
+  const user = userEvent.setup()
   const data = props()
   const { unmount } = render(<SessionWork {...data} />)
   fireEvent.change(screen.getByLabelText('Search children'), { target: { value: 'sess_0' } })
   fireEvent.change(screen.getByLabelText('Reported stage'), { target: { value: 'Deployed' } })
   fireEvent.change(screen.getByLabelText('Execution'), { target: { value: 'Idle' } })
   fireEvent.click(screen.getByRole('button', { name: 'Board' }))
+  select(0)
   const lane = screen.getByRole('region', { name: 'Deployed' })
   const work = screen.getByRole('region', { name: 'Session work' })
   work.scrollTop = 77
-  fireEvent.click(within(lane).getByRole('button', { name: 'Session 0' }))
+  within(lane).getByRole('button', { name: 'Session 0' }).focus()
+  await user.keyboard('{Enter}')
   expect(data.onOpenChild).toHaveBeenCalledWith('sess_0')
   unmount()
 
-  render(<SessionWork {...data} />)
+  const focus = vi.spyOn(HTMLButtonElement.prototype, 'focus')
+  try {
+    render(<SessionWork {...data} returnFocusChildId="sess_0" />)
+    expect(screen.getByRole('button', { name: 'Session 0' })).toHaveFocus()
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+  } finally {
+    focus.mockRestore()
+  }
   expect(screen.getByRole('region', { name: 'Session work' }).scrollTop).toBe(77)
+  expect(screen.getByRole('checkbox', { name: /sess_0/ })).toBeChecked()
   expect(screen.getByRole('button', { name: 'Board' })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByText('1 of 20 shown')).toBeInTheDocument()
+})
+
+test('leaves existing focus alone when the origin is unavailable and focuses it once if it loads', () => {
+  const session = { ...parent, id: 'delayed-parent' }
+  const sessions = children.slice(0, 2).map(child => ({ ...child, parent_session_id: session.id }))
+  const data = { ...props(sessions.slice(0, 1)), session }
+  const view = render(<>
+    <button>Navigation</button>
+    <SessionWork {...data} returnFocusChildId="sess_1" />
+  </>)
+  const navigation = screen.getByRole('button', { name: 'Navigation' })
+  navigation.focus()
+  expect(navigation).toHaveFocus()
+  expect(screen.queryByRole('button', { name: 'Session 1' })).not.toBeInTheDocument()
+
+  const returned = <>
+    <button>Navigation</button>
+    <SessionWork {...data} sessions={sessions} returnFocusChildId="sess_1" />
+  </>
+  view.rerender(returned)
+  expect(screen.getByRole('button', { name: 'Session 1' })).toHaveFocus()
+  navigation.focus()
+  view.rerender(<>
+    <button>Navigation</button>
+    <SessionWork {...data} sessions={[...sessions]} returnFocusChildId="sess_1" />
+  </>)
+  expect(navigation).toHaveFocus()
 })
 
 function select(index: number) {
@@ -212,4 +251,67 @@ test('skips a later child whose state changes while the first archive is in flig
   expect(screen.getByText('Session state or connection changed after review.')).toBeInTheDocument()
   expect(data.onArchive.mock.calls).toEqual([['sess_0', 0]])
   expect(data.onRefresh).toHaveBeenCalledOnce()
+})
+
+test('shares an ambiguous archive gate with concurrent mounts and remounts when storage is blocked', async () => {
+  const blocked = vi.fn(() => { throw new Error('blocked') })
+  vi.stubGlobal('sessionStorage', { getItem: blocked, setItem: blocked, removeItem: blocked })
+  const otherParent = { ...parent, id: 'unrelated' }
+  const other = props([{ ...children[0], parent_session_id: otherParent.id }])
+  const data = props()
+  let rejectArchive!: (error: Error) => void
+  data.onArchive.mockReturnValueOnce(new Promise((_, reject) => { rejectArchive = reject }))
+  data.onRefresh.mockRejectedValueOnce(new Error('offline'))
+  let finishRefresh!: () => void
+  data.onRefresh.mockReturnValueOnce(new Promise(resolve => { finishRefresh = resolve }))
+
+  try {
+    const origin = render(<SessionWork {...data} />)
+    const concurrent = render(<SessionWork {...data} />)
+    const unrelated = render(<SessionWork {...other} session={otherParent} />)
+    const first = within(origin.container)
+    const second = within(concurrent.container)
+    const otherView = within(unrelated.container)
+    const review = (view: typeof first) => view.getByRole('button', { name: 'Review archive' })
+    const refresh = (view: typeof first) => view.getByRole('button', { name: 'Refresh session data' })
+    fireEvent.change(first.getByRole('searchbox'), { target: { value: '' } })
+    fireEvent.change(second.getByRole('searchbox'), { target: { value: '' } })
+    fireEvent.click(first.getByRole('checkbox', { name: /sess_0/ }))
+    fireEvent.click(second.getByRole('checkbox', { name: 'Select Session 1 (sess_1)' }))
+    fireEvent.click(otherView.getByRole('checkbox', { name: /sess_0/ }))
+    fireEvent.click(review(first))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Archive 1 child' }))
+
+    expect(review(second)).toBeDisabled()
+    expect(second.getByText('Archive in progress.')).toBeInTheDocument()
+    expect(second.queryByRole('button', { name: 'Refresh session data' })).not.toBeInTheDocument()
+    origin.unmount()
+    await act(async () => rejectArchive(new Error('Response lost')))
+    expect(data.onArchive.mock.calls).toEqual([['sess_0', 0]])
+    expect(data.onRefresh).toHaveBeenCalledOnce()
+    expect(review(second)).toBeDisabled()
+    expect(second.getByText('Refresh failed.')).toBeInTheDocument()
+    expect(review(otherView)).toBeEnabled()
+
+    const remount = within(render(<SessionWork {...data} />).container)
+    const newSelection = remount.getByRole('checkbox', { name: 'Select Session 1 (sess_1)' })
+    expect(newSelection).toBeEnabled()
+    expect(newSelection).not.toBeChecked()
+    fireEvent.click(newSelection)
+    expect(newSelection).toBeChecked()
+    expect(review(remount)).toBeDisabled()
+    const otherRefresh = refresh(remount)
+    fireEvent.click(refresh(second))
+    fireEvent.click(otherRefresh)
+    expect(data.onRefresh).toHaveBeenCalledTimes(2)
+    expect(review(second)).toBeDisabled()
+    expect(review(remount)).toBeDisabled()
+    await act(async () => finishRefresh())
+    expect(review(second)).toBeEnabled()
+    expect(review(remount)).toBeEnabled()
+    expect(remount.queryByText('Refresh failed.')).not.toBeInTheDocument()
+    expect(data.onArchive).toHaveBeenCalledOnce()
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
