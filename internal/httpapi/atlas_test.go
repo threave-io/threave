@@ -215,8 +215,17 @@ func (a atlasAgent) Available() error {
 func (a atlasAgent) Options(context.Context) (agents.Options, error) {
 	return agents.Options{Models: []agents.ModelOption{}, CollaborationModes: []agents.CollaborationModeOption{}}, nil
 }
-func (a atlasAgent) Skills(context.Context, agents.SkillQuery) (agents.SkillCatalog, error) {
-	return agents.SkillCatalog{Skills: []agents.Skill{}, Errors: []agents.SkillError{}}, nil
+func (a atlasAgent) Skills(_ context.Context, query agents.SkillQuery) (agents.SkillCatalog, error) {
+	catalog := agents.SkillCatalog{Skills: []agents.Skill{}, Errors: []agents.SkillError{}}
+	if a.name == "codex" {
+		for _, source := range []struct{ root, scope string }{{os.Getenv("HOME"), "user"}, {query.Workdir, "repo"}} {
+			path := filepath.Join(source.root, ".agents", "skills", "audit-layout", "SKILL.md")
+			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+				catalog.Skills = append(catalog.Skills, agents.Skill{Name: "audit-layout", Description: "Review layout", Scope: source.scope, Path: path, Enabled: true})
+			}
+		}
+	}
+	return catalog, nil
 }
 func (a atlasAgent) Run(ctx context.Context, in agents.AgentInput, emit agents.EmitFunc) error {
 	chat, ok := a.active[in.SessionID]

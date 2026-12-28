@@ -1957,6 +1957,15 @@ function App() {
   const list = <SessionList {...sessionListProps} variant="integrated" />
   const mobileList = <SessionList {...sessionListProps} variant="embedded" />
   const [externalInsertion, setExternalInsertion] = useState<PromptInsertion | null>(null)
+  const insertSkill = (sessionID: string, skill: SkillReference) => {
+    const destination = sessionsRef.current.find(item => item.id === sessionID && !item.archived_at)
+    if (!destination || !serverReachable) {
+      setError('This session is unavailable. Choose a current session to insert the skill.')
+      return
+    }
+    setExternalInsertion({ sessionID, prompt: '', skill })
+    completeSessionSelection(sessionID)
+  }
   const workReturn = useRef<{ parent: string; child: string } | null>(null)
   const childrenCount = selectedSessionID ? sessions.filter(item => item.parent_session_id === selectedSessionID && !item.archived_at).length : 0
   const expectedChildren = selectedSession?.child_count ?? 0
@@ -2145,7 +2154,7 @@ function App() {
             />
           ) : isUserSkills ? (
             <Suspense fallback={<div role="status" className="p-6 text-sm text-muted-foreground">Loading user skills…</div>}>
-              <RepositorySkills userScope onOpenSessions={() => setMobileListOpen(true)} />
+              <RepositorySkills userScope targets={sessions} onInsert={insertSkill} onOpenSessions={() => setMobileListOpen(true)} />
             </Suspense>
           ) : isSessionSettingsView(displayedAppView) ? (
             <>
@@ -2189,6 +2198,7 @@ function App() {
                 />
               </div>
               <SessionSettingsPage
+                onInsertSkill={insertSkill}
                 section={displayedAppView}
                 onMuteChange={handleMuteSession}
                 muteDisabled={!serverReachable || mutingSessionIDs.has(selectedSessionID ?? '')}

@@ -32,9 +32,9 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | E08 | Home and Insights | E04b E09 E07 | verified | lead | 8f0d40b2 |
 | [E09](tasks/E09.md) | Inbox | E04b E03 | verified | Sol + lead | acbacb2c · scoped reads and reconnect |
 | [E10a](tasks/E10a.md) | Scoped skills catalog | E02 and existing skills API | verified | Sol catalog polish / ux/e10a-catalog | 9d74fdc0 · 111 checks and browser |
-| [E10b](tasks/E10b.md) | Skills draft target | E10a | review | Sol / ux/e10b-target | c5d22b7a |
-| E10 | Skills | E02 E03 | queued | – | – |
-| [E11a](tasks/E11a.md) | First use | E06 E10 contracts | claimed | Sol / ux/e11a-guide | b5109851 + claim |
+| [E10b](tasks/E10b.md) | Skills draft target | E10a | verified | Sol + lead | 82990222 · two scoped drafts |
+| E10 | Skills | E02 E03 | verified | lead | 82990222 |
+| [E11a](tasks/E11a.md) | First use | E06 E10 contracts | review | Sol / ux/e11a-guide | 469c61b3 |
 | E11 | First use and resume | E06 E10 | queued | – | – |
 | [E12a](tasks/E12a.md) | Goal lint baseline | E00 | verified | quality_goal / ux/e12a-goal | 965666da · 98 tests, lint, build |
 | [E12b](tasks/E12b.md) | Wave four review | E04–09 | claimed | Sol / ux/e12b-review | ef1c8c9e + claim |

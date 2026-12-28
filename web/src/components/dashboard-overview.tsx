@@ -351,7 +351,7 @@ function RunSummary({ dashboard, selected, onSelectStatus }: { dashboard: Dashbo
       </div>
       <p className="mt-2 text-xs text-muted-foreground">Cancelled, running, and unknown runs are excluded from the rate. Run completion alone does not establish task success.</p>
       <p className="mt-2 text-xs text-muted-foreground">
-        {formatNumber(summary.input_requests)} input requests · {formatNumber(summary.permission_requests)} permission requests
+        {formatNumber(summary.input_requests)} input {summary.input_requests === 1 ? 'request' : 'requests'} · {formatNumber(summary.permission_requests)} permission {summary.permission_requests === 1 ? 'request' : 'requests'}
       </p>
     </Panel>
   )

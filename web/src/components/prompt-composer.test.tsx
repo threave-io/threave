@@ -1626,3 +1626,24 @@ test('IME Enter keeps the draft until composition has finished', () => {
   expect(input).toHaveValue('日本語')
   expect(onSubmit).not.toHaveBeenCalled()
 })
+
+test('catalog insertion targets one draft, preserves text and refuses conflicting paths', async () => {
+  const onSubmit = vi.fn(async () => undefined)
+  const onPromptInserted = vi.fn()
+  const props = { sessionID: 'target', disabled: false, disabledReason: '', onSubmit, onPromptInserted }
+  const insertion = { sessionID: 'target', prompt: '', skill: { name: 'review', path: '/repo/review/SKILL.md' } }
+  const { rerender } = render(<PromptComposer {...props} />)
+  const prompt = screen.getByLabelText('Prompt')
+  fireEvent.change(prompt, { target: { value: 'Check this' } })
+  rerender(<PromptComposer {...props} promptInsertion={{ ...insertion, sessionID: 'other' }} />)
+  expect(onPromptInserted).not.toHaveBeenCalled()
+  rerender(<PromptComposer {...props} promptInsertion={insertion} />)
+  expect(prompt).toHaveValue('Check this $review ')
+  rerender(<PromptComposer {...props} promptInsertion={{ ...insertion }} />)
+  expect(prompt).toHaveValue('Check this $review ')
+  const conflict = { ...insertion, skill: { name: 'review', path: '/user/review/SKILL.md' } }
+  rerender(<PromptComposer {...props} promptInsertion={conflict} />)
+  expect(onPromptInserted).toHaveBeenLastCalledWith(conflict, expect.stringContaining('another path'))
+  expect(prompt).toHaveValue('Check this $review ')
+  expect(onSubmit).not.toHaveBeenCalled()
+})

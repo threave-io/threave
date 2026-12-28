@@ -88,6 +88,7 @@ type HistoryCursor = HistoryPage & { index: number; value: string; loading?: boo
 export type PromptInsertion = {
   sessionID: string
   prompt: string
+  skill?: SkillReference
   recovery?: { submissionID: string; skills: SkillReference[]; attachments: MessageAttachment[] }
 }
 
@@ -737,6 +738,23 @@ export function PromptComposer({
     if (!promptInsertion || promptInsertion.sessionID !== sessionID ||
       appliedInsertionRef.current === promptInsertion || submitting) return
     appliedInsertionRef.current = promptInsertion
+    if (promptInsertion.skill) {
+      const skill = promptInsertion.skill
+      const local = currentDraftRef.current
+      const existing = local.selectedSkills.find(item => item.name === skill.name)
+      if (existing && existing.path !== skill.path) {
+        onPromptInserted?.(promptInsertion, `This draft already uses $${skill.name} from another path. Remove that reference before inserting this one.`)
+        return
+      }
+      const skills = existing ? local.selectedSkills : [...local.selectedSkills, skill]
+      const draft = ensureInlineSkillTokens(local.content, skills)
+      setContent(draft)
+      setSelectedSkills(skills)
+      setSkillTypeahead(null)
+      insertionNeedsFocusRef.current = true
+      onPromptInserted?.(promptInsertion)
+      return
+    }
     if (promptInsertion.recovery) {
       const recovery = promptInsertion.recovery
       const local = currentDraftRef.current
