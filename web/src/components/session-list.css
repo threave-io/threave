@@ -1,49 +1,31 @@
 .session-sidebar {
-  --row-hover: hsl(var(--background) / .54);
-  --row-active: hsl(var(--primary) / .12);
-  --row-active-hover: hsl(var(--primary) / .18);
-  --row-border: hsl(var(--primary) / .3);
-  --row-border-hover: hsl(var(--primary) / .5);
-  --row-child: hsl(var(--foreground) / .82);
+  --row-hover: hsl(var(--hover));
+  --row-active: hsl(var(--selected));
+  --row-child: hsl(var(--secondary-foreground));
   --guide: hsl(var(--border));
-}
-
-:root[data-theme='dark'] .session-sidebar {
-  --row-hover: #202630;
-  --row-active: #17312f;
-  --row-active-hover: #1b3c38;
-  --row-border: #28524d;
-  --row-border-hover: #30645b;
-  --row-child: #b2becb;
-  --guide: #36414c;
-}
-
-:root[data-theme='dark'] .command-sidebar {
-  background: #13171f;
 }
 
 .session-list-rows {
   container-type: inline-size;
-  --step: 24px;
-  --gap: 2px;
-  --disclosure: 28px;
-  --status: 18px;
-  --shortcut: 42px;
-  --pin: 30px;
-  --edge: 5px;
-  --dot-offset: 4px;
+  --step: 18px;
+  --gap: 0px;
+  --disclosure: 14px;
+  --status: 22px;
+  --pin: 24px;
+  --edge: 2px;
+  --dot-offset: 2px;
   --center: calc(var(--disclosure) + var(--status) / 2 - var(--dot-offset));
 }
 
 .session-row {
   /* Keep enough room for a muted name even in very deep trees. */
-  --indent: min(calc(var(--depth) * var(--step)), max(0px, 100cqi - 185px));
+  --indent: min(calc(var(--depth) * var(--step)), max(0px, 100cqi - 178px));
   --surface-color: transparent;
   position: relative;
   min-width: 0;
-  height: 42px;
+  height: calc(var(--session-row) + 5px);
   border-radius: 7px;
-  font-size: 14px;
+  font-size: var(--nav-text);
   background-color: var(--surface-color);
   transition: background-color 120ms, box-shadow 120ms;
 }
@@ -51,22 +33,18 @@
 .session-row + .session-row { margin-top: var(--gap); }
 
 .session-row:not([data-lineage-depth="0"]) {
-  height: 36px;
+  height: var(--session-row);
   color: var(--row-child);
-  font-size: 13px;
+  font-size: var(--nav-text);
 }
 
+.session-row[data-exception] { height: var(--session-exception-row); }
 .session-row:hover { --surface-color: var(--row-hover); }
-
 .session-row:has([aria-current]) {
   --surface-color: var(--row-active);
-  box-shadow: inset 0 0 0 1px var(--row-border);
+  color: hsl(var(--link));
 }
-
-.session-row:has([aria-current]):hover {
-  --surface-color: var(--row-active-hover);
-  box-shadow: inset 0 0 0 1px var(--row-border-hover);
-}
+.session-select[aria-current] .session-name { font-weight: 600; }
 
 .session-row button:focus-visible {
   outline: 2px solid hsl(var(--ring));
@@ -78,14 +56,14 @@
 .session-select {
   position: relative;
   display: grid;
-  grid-template-columns: var(--disclosure) var(--status) minmax(0, 1fr) var(--shortcut) var(--pin);
+  grid-template-columns: var(--disclosure) var(--status) minmax(0, 1fr) var(--pin);
   align-items: center;
   width: 100%;
   height: 100%;
   padding-inline: var(--indent) var(--edge);
   border-radius: inherit;
   text-align: left;
-  font-weight: 400;
+  font-weight: 450;
 }
 
 .session-row .session-status {
@@ -93,34 +71,39 @@
   justify-self: center;
   position: relative;
   right: var(--dot-offset);
-  width: 9px;
-  height: 9px;
+  width: 14px;
+  height: 14px;
   display: grid;
 }
 
-.session-status > [role="img"] {
-  animation: none;
+.session-status svg { width: 100%; height: 100%; }
+.session-status [data-state="idle"] svg { width: 9px; height: 9px; color: hsl(var(--muted-foreground)); }
+.session-status [data-state="running"] { color: hsl(var(--link)); }
+.session-status :is([data-state="pending-permission"], [data-state="pending-input"]) { color: hsl(var(--warning)); }
+.session-status :is([data-state="failed"], [data-state="error"]) { color: hsl(var(--destructive)); }
+.session-status [data-state="unseen-idle"] svg {
+  width: 9px;
+  height: 9px;
+  fill: currentColor;
+  color: hsl(var(--info));
 }
 
-:root[data-theme='dark'] .session-status {
-  --success: 166 64% 48%;
-  --warning: 34 68% 66%;
-  --color-destructive: #e87979;
-  --color-muted-foreground: #93a0ae;
-}
-
-.session-row:not([data-lineage-depth="0"]) .session-status {
-  width: 7px;
-  height: 7px;
-}
+.session-name { display: flex; flex: 0 1 auto; min-width: 0; flex-direction: column; line-height: 1.12rem; }
+.session-ticket, .session-exception, .session-child-count { font-size: var(--text-meta); font-weight: 400; }
+.session-ticket, .session-child-count { color: hsl(var(--muted-foreground)); font-variant-numeric: tabular-nums; }
+.session-ticket { font-family: var(--font-code); font-size: .6875rem; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-child-count { line-height: 1.125rem; padding-inline: .25rem; background: hsl(var(--foreground) / .08); border-radius: .3rem; }
+.session-exception { color: hsl(var(--warning)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-row[data-exception="error"] .session-exception { color: hsl(var(--destructive)); }
 
 .session-identity {
   grid-column: 3;
   display: flex;
   align-items: center;
   min-width: 0;
-  gap: 6px;
-  container-type: inline-size;
+  gap: 5px;
+  overflow: hidden;
+  position: relative;
 }
 
 .session-row[data-archived] .truncate {
@@ -128,7 +111,7 @@
   color: hsl(var(--muted-foreground));
 }
 
-.session-host, .sidebar-shortcut {
+.sidebar-shortcut {
   flex: none;
   white-space: nowrap;
   border: 1px solid hsl(var(--border));
@@ -141,28 +124,22 @@
   color: hsl(var(--muted-foreground));
 }
 
-.session-host {
-  display: none;
-  font-size: 10px;
+.session-select .sidebar-shortcut {
+  position: absolute;
+  right: 0;
+  background: hsl(var(--card));
+  font-size: var(--text-meta);
 }
-
-@container (min-width: 128px) {
-  .session-row:is(:hover, :has(:focus-visible)) .session-host { display: inline-flex; }
-}
-
 .sidebar-shortcut {
-  grid-column: 4;
-  justify-self: end;
-  margin-right: 3px;
   padding-inline: 3px;
   pointer-events: none;
   opacity: 0;
   transition: opacity 120ms;
 }
-
+.session-select .sidebar-shortcut { right: calc(var(--edge) + var(--pin)); }
 .session-sidebar[data-shortcuts] .sidebar-shortcut,
-.session-sidebar button:is(:hover, :focus-visible) .sidebar-shortcut,
-.session-row:is(:hover, :has(:focus-visible)) .sidebar-shortcut {
+.session-sidebar button:focus-visible .sidebar-shortcut,
+.session-sidebar button:not(.session-select):hover .sidebar-shortcut {
   opacity: 1;
 }
 
@@ -180,13 +157,14 @@
 
 .session-disclosure {
   left: var(--indent);
-  width: var(--disclosure);
+  width: calc(var(--disclosure) + 4px);
+  margin-left: -2px;
 }
 
 .session-pin {
   right: var(--edge);
   width: var(--pin);
-  height: 30px;
+  height: min(100%, var(--control-small));
   inset-block: 0;
   margin-block: auto;
   opacity: 0;
@@ -217,7 +195,7 @@
 }
 
 .session-guide {
-  left: calc(min(var(--level) * var(--step), var(--indent) - var(--step)) + var(--center));
+  left: calc(clamp(0px, var(--level) * var(--step), var(--indent) - var(--step)) + var(--center));
   top: calc(-1 * var(--gap));
 }
 
@@ -232,7 +210,7 @@
   left: -1px;
   top: 0;
   height: calc(50% + var(--gap) / 2);
-  width: 16px;
+  width: 8px;
   border: solid var(--guide);
   border-width: 0 0 1px 1px;
   border-bottom-left-radius: 5px;
@@ -257,11 +235,11 @@
 /* Align the nested chevron with its parent guide without shrinking the hit area. */
 .session-row:not([data-lineage-depth="0"]) .session-chevron {
   position: relative;
-  left: calc(var(--center) - var(--step) - var(--disclosure) / 2);
+  left: 0;
 }
 
 .session-row:has(.session-disclosure) .branch {
-  width: 16px;
+  width: 8px;
   mask-image: radial-gradient(circle at 0 calc(50% + var(--gap) / 2), transparent 8px, black 9px);
 }
 
@@ -271,4 +249,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .session-row, .session-pin, .session-disclosure, .sidebar-shortcut { transition: none; }
+}
+
+@media (pointer: coarse) {
+  .session-row, .session-row:not([data-lineage-depth="0"]) { min-height: 44px; }
+  .session-disclosure, .session-pin { min-height: 40px; }
+  .session-disclosure { width: 24px; margin-left: -5px; }
 }

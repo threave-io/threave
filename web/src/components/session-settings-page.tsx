@@ -1,3 +1,4 @@
+import type { SkillReference } from '@/lib/api'
 import { Activity, BookOpen, CalendarClock, Loader2, MessagesSquare, Server, SlidersHorizontal } from 'lucide-react'
 import { lazy, Suspense, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -19,6 +20,7 @@ const sections = [
 ] as const
 
 type Props = ComponentProps<typeof GeneralSettings> & {
+  onInsertSkill?: (sessionID: string, skill: SkillReference) => void
   section: SessionSettingsSection
   onSelectSection: (section: SessionSettingsSection) => void
   scheduleRefreshKey: number
@@ -26,7 +28,7 @@ type Props = ComponentProps<typeof GeneralSettings> & {
   mobileSessionOverview: ReactNode
 }
 
-export function SessionSettingsPage({ section, onSelectSection, scheduleRefreshKey, onOpenFile, mobileSessionOverview, ...generalProps }: Props) {
+export function SessionSettingsPage({ onInsertSkill, section, onSelectSection, scheduleRefreshKey, onOpenFile, mobileSessionOverview, ...generalProps }: Props) {
   const navRef = useRef<HTMLDivElement>(null)
   const [orientation, setOrientation] = useState<'horizontal' | 'vertical'>('horizontal')
 
@@ -68,7 +70,7 @@ export function SessionSettingsPage({ section, onSelectSection, scheduleRefreshK
                 : value === 'settings' ? <GeneralSettings key={session?.id} {...generalProps} embedded />
                 : value === 'schedules' ? <SessionSchedules key={session?.id} {...panelProps} refreshKey={scheduleRefreshKey} />
                   : value === 'channels' ? <ChannelsSettings key={session?.id} sessionID={session?.id} />
-                  : value === 'skills' ? <RepositorySkills key={session?.id} {...panelProps} onOpenFile={onOpenFile} />
+                  : value === 'skills' ? <RepositorySkills onInsert={onInsertSkill} key={session?.id} {...panelProps} onOpenFile={onOpenFile} />
                     : <HostPreview key={session?.id} {...panelProps} />}
             </Suspense>
           </TabsContent>

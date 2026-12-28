@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:">
+<title>Threave · Unified reference</title>
+<style>
+@font-face{font-family:DM;src:url(DM_SOURCE);font-weight:100 900}
+*{box-sizing:border-box}
+body{background:#eef0e9;color:#163833;margin:0;font:14px/1.5 DM,system-ui,sans-serif}
+header,.brand,nav,section,figcaption,footer,.zoom-bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{position:sticky;top:0;padding:15px 3vw;background:#fcfbf6;border-bottom:1px solid #d5ddd1;z-index:1}
+.brand{font:800 24px DM;letter-spacing:-.065em;justify-content:start;gap:9px}
+.brand img{width:30px;height:30px}.brand b{color:#09816a}
+.brand small{font:520 14px DM;letter-spacing:0;border-left:1px solid #c1ccc1;margin-left:10px;padding-left:18px;color:#426454}
+main{max-width:2000px;margin:auto;padding:26px 3vw}
+h1,p,figure{margin:0}h1{font:640 24px DM;letter-spacing:-.04em}
+p,footer,figcaption small{color:#486357}p{margin-top:4px}
+button,a{font:580 14px DM;cursor:pointer;border-radius:7px;padding:9px 14px;border:0;color:inherit;background:transparent;text-decoration:none}
+a{color:#fff;background:#116954}
+nav{background:#dce3da;border-radius:10px;padding:3px;gap:1px}
+nav button[aria-pressed=true]{background:#fcfbf6;box-shadow:0 1px 4px #1539331c}
+:focus-visible{outline:3px solid #a66613;outline-offset:3px}
+.grid{margin:20px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+figure button{padding:0;display:block;overflow:hidden;width:100%;box-shadow:0 0 0 1px #23392025;cursor:zoom-in}
+figure img{display:block;width:100%}
+figcaption{margin-bottom:9px;justify-content:flex-start;gap:10px;font-size:15px}
+figcaption small{font-size:13px;margin-left:auto}
+footer{flex-wrap:wrap;font-size:13px;padding:14px 0}
+dialog{background:#e6ebe4;color:#193931;width:100vw;height:100dvh;max-width:none;max-height:none;border:0;padding:0}
+.zoom-bar{padding:9px 16px;display:flex;flex-wrap:wrap;background:#fcfbf6}
+.zoom-bar button{border:1px solid #c3d1c5}
+.zoom-bar strong{margin-right:auto}
+#canvas{overflow:auto;height:calc(100% - 58px);display:flex}
+#canvas img{display:block;margin:auto;max-width:100%;max-height:100%;cursor:zoom-in}
+#canvas.native img{max-width:none;max-height:none;cursor:zoom-out;flex:none}
+@media(max-width:880px){.grid{grid-template-columns:1fr}.brand small{display:none}section{flex-wrap:wrap}h1{font-size:21px}.zoom-bar{gap:4px}.zoom-bar button{font-size:12px;padding:6px 8px}.zoom-bar strong{font-size:12px}}
+</style>
+<header><div class="brand"><img src="MARK_SOURCE" alt=""><span>threave<b>.</b></span><small>Unified reference</small></div>
+<a href="workspace.html">Open live reference ↗</a></header>
+<main>
+<section><div><h1>Atlas release audit</h1><p>20 child sessions · Compact density · Synthetic data</p></div>
+<nav aria-label="Viewport"><button data-width="1280">1280 × 800</button><button data-width="1440">1440 × 900</button></nav></section>
+<div class="grid"></div>
+<footer><span>Open a frame for full size. Use the arrow keys to compare and Escape to return.</span><span id="measure"></span></footer>
+</main>
+<dialog aria-label="Full-size comparison">
+<div class="zoom-bar"><strong></strong><button id="prev">← Previous</button><button id="next">Next →</button><button id="zoom">100%</button><button id="close">Close</button></div>
+<div id="canvas"><img alt="Atlas release audit"></div>
+</dialog>
+<script>
+const images=FRAME_IMAGES
+const $=q=>document.querySelector(q)
+let width='1280',selected=0
+const frames=['paper-open','midnight-open','paper-closed','midnight-closed']
+const label=i=>['Paper','Midnight'][i%2]+' · Inspector '+(i<2?'expanded':'collapsed')
+function render(){
+  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.width===width))
+  $('.grid').innerHTML=frames.map((frame,i)=>'<figure><figcaption><strong>'+label(i)+'</strong><small>'+width+' px</small></figcaption><button aria-label="Enlarge '+label(i)+'"><img alt="" src="'+images[width+'-'+frame]+'"></button></figure>').join('')
+  document.querySelectorAll('figure button').forEach((b,i)=>b.onclick=()=>{selected=i;show();$('dialog').showModal()})
+  $('#measure').textContent=width==='1280'?'Reading width · 694 px expanded / 844 px collapsed':'Reading width · 844 px with either layout'
+}
+function show(){selected=(selected+4)%4;$('.zoom-bar strong').textContent=label(selected)+' · '+width+' px';$('#canvas img').src=images[width+'-'+frames[selected]]}
+for(const b of document.querySelectorAll('nav button'))b.onclick=()=>{width=b.dataset.width;render()}
+$('#prev').onclick=()=>{selected--;show()}
+$('#next').onclick=()=>{selected++;show()}
+$('#zoom').onclick=$('#canvas img').onclick=()=>{$('#zoom').textContent=$('#canvas').classList.toggle('native')?'Fit':'100%'}
+$('#close').onclick=()=>$('dialog').close()
+$('dialog').onkeydown=e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();(e.key==='ArrowRight'?$('#next'):$('#prev')).click()}}
+render()
+</script>
+</html>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { reconcileInputEvents, unresolvedInputEvents } from '@/lib/input-events'
+import { isControlEvent, reconcileControlEvents, unresolvedControlEvents } from '@/lib/control-events'
 import type { AgentEvent, EventHistoryResponse } from '@/lib/api'
 import {
   defaultEventTurnPageSize,
@@ -48,7 +48,7 @@ type Options = {
 
 type SessionEventCacheEntry = {
   events: AgentEvent[]
-  inputEvents?: AgentEvent[]
+  controlEvents?: AgentEvent[]
   lastSeq: number
   oldestSeq: number
   hasOlderEvents: boolean
@@ -57,6 +57,7 @@ type SessionEventCacheEntry = {
   usedAt: number
 }
 
+const emptyEvents: AgentEvent[] = []
 const recentEventsRequestRetentionMs = 2000
 export const initialEventHistoryByteBudget = 2 * 1024 * 1024
 export const initialEventHistoryMaxTurns = 50
@@ -84,7 +85,7 @@ export function clearSessionEventCacheForTest() {
 export function useSessionEvents(sessionID: string | null, options: Options = {}) {
   const [events, setEvents] = useState<AgentEvent[]>([])
   const [liveEvents, setLiveEvents] = useState<AgentEvent[]>([])
-  const [inputEvents, setInputEvents] = useState<AgentEvent[]>([])
+  const [controlEvents, setControlEvents] = useState<AgentEvent[]>([])
   const [streamState, setStreamState] = useState<StreamState>('idle')
   const [streamSessionID, setStreamSessionID] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -100,6 +101,7 @@ export function useSessionEvents(sessionID: string | null, options: Options = {}
   const activeSessionIDRef = useRef<string | null>(null)
   const selectedSessionIDRef = useRef<string | null>(null)
   const selectionEpochRef = useRef(0)
+  const latestRequestRef = useRef(0)
   const loadedSessionIDRef = useRef<string | null>(null)
   const loadedIncludeDebugEventsRef = useRef(false)
   const loadingOlderEventsRef = useRef(false)
@@ -156,7 +158,7 @@ export function useSessionEvents(sessionID: string | null, options: Options = {}
     setLoadingNewerEvents(false)
 
     if (!sessionID) {
-      setInputEvents([])
+      setControlEvents([])
       lastSeqRef.current = 0
       lastDurableSeqRef.current = 0
       oldestSeqRef.current = 0
@@ -176,7 +178,7 @@ export function useSessionEvents(sessionID: string | null, options: Options = {}
     }
 
     if (!sameSessionRefresh) {
-      setInputEvents(cachedSession?.inputEvents ?? unresolvedInputEvents(cachedSession?.events ?? []))
+      setControlEvents(cachedSession?.controlEvents ?? unresolvedControlEvents(cachedSession?.events ?? []))
       if (cachedSession) {
         lastSeqRef.current = cachedSession.lastSeq
         lastDurableSeqRef.current = cachedSession.lastSeq
@@ -213,8 +215,8 @@ export function useSessionEvents(sessionID: string | null, options: Options = {}
     let loadingTail = false
 
     function applyEvent(event: AgentEvent) {
-      if (event.type.startsWith('agent.input.') || event.type.startsWith('agent.run.')) {
-        setInputEvents(current => unresolvedInputEvents([...current, event]))
+      if (isControlEvent(event) || event.type.startsWith('agent.run.')) {
+        setControlEvents(current => unresolvedControlEvents([...current, event]))
       }
       lastSeqRef.current = Math.max(lastSeqRef.current, event.seq)
       if (!isTransientEvent(event)) {
@@ -277,7 +279,7 @@ export function useSessionEvents(sessionID: string | null, options: Options = {}
     })
 
     function applyTail(history: EventHistoryResponse, preserveVisible: boolean) {
-      setInputEvents(current => reconcileInputEvents(current, history))
+      setControlEvents(current => reconcileControlEvents(current, history))
       const sharedEvents = activeIncludeDebugEvents
         ? liveEventsRef.current
         : (readClientSessionEvents(activeSessionID)?.events ?? [])
@@ -384,7 +386,7 @@ export function useSessionEvents(sessionID: string | null, options: Options = {}
           listAdaptiveRecentEventTurns(activeSessionID, activeIncludeDebugEvents),
         ])
         if (closed) return
-        setInputEvents(current => reconcileInputEvents(current, tail))
+        setControlEvents(current => reconcileControlEvents(current, tail))
 
         const visible = boundEventWindow(appendEvents([], history.events), 'latest', residentEventWindowPolicy)
         const sharedEvents = activeIncludeDebugEvents
@@ -527,6 +529,7 @@ export function useSessionEvents(sessionID: string | null, options: Options = {}
 
     return () => {
       closed = true
+      latestRequestRef.current += 1
       unsubscribeSharedEvents()
       if (
         !activeIncludeDebugEvents &&
@@ -702,10 +705,12 @@ export function useSessionEvents(sessionID: string | null, options: Options = {}
     // that same tail again when the transcript reattaches after the user scrolls.
     if (globalStreamConnected && tailHydratedRef.current) return
 
+    const generation = ++latestRequestRef.current
+    const isCurrent = () => activeSessionIDRef.current === sessionID && generation === latestRequestRef.current
     try {
       const history = await listAdaptiveRecentEventTurns(sessionID, includeDebugEvents)
-      if (activeSessionIDRef.current !== sessionID) return
-      setInputEvents(current => reconcileInputEvents(current, history))
+      if (!isCurrent()) return
+      setControlEvents(current => reconcileControlEvents(current, history))
       const serverLastSeq = history.page?.server_last_seq ?? lastDurableSeq(history.events)
       const combined = appendEvents([], [...history.events, ...liveEventsRef.current.filter((event) => event.seq > serverLastSeq)])
       liveEventsRef.current = boundEventWindow(combined, 'latest', liveEventWindowPolicy).events
@@ -740,7 +745,7 @@ export function useSessionEvents(sessionID: string | null, options: Options = {}
       }
       setStreamState('connected')
     } catch (loadError) {
-      if (activeSessionIDRef.current === sessionID) {
+      if (isCurrent()) {
         setError(loadError instanceof Error ? loadError.message : 'Failed to refresh the latest events')
       }
     }
@@ -761,12 +766,23 @@ export function useSessionEvents(sessionID: string | null, options: Options = {}
     followingTail: followingTailRef.current,
   }), [])
 
-  const liveEventsWithInputs = useMemo(() => appendEvents(liveEvents.filter(event => !event.type.startsWith('agent.input.')), inputEvents), [liveEvents, inputEvents])
+  // Transcript pages remain untouched. Only the live controls use the
+  // authoritative snapshot, which may be outside the visible history window.
+  const liveEventsWithControls = useMemo(
+    () => appendEvents(
+      liveEvents.filter(event => event.session_id === sessionID && !isControlEvent(event)),
+      controlEvents.filter(event => event.session_id === sessionID),
+    ),
+    [sessionID, liveEvents, controlEvents],
+  )
+  // Effects switch the backing store after render. Never expose the previous
+  // selection's messages or controls under the next session's identity.
+  const selected = streamSessionID === sessionID
   return {
-    events,
-    liveEvents: liveEventsWithInputs,
+    events: selected ? events : emptyEvents,
+    liveEvents: selected ? liveEventsWithControls : emptyEvents,
     streamState: effectiveStreamState,
-    error,
+    error: selected ? error : '',
     hasOlderEvents,
     hasNewerEvents,
     loadingOlderEvents,
@@ -850,7 +866,7 @@ function writeCachedSessionEvents(
   includeDebugEvents: boolean,
   cursorSeq = lastSeq(events),
   tailHydrated = true,
-  inputHistory?: EventHistoryResponse,
+  controlHistory?: EventHistoryResponse,
 ) {
   if (!includeDebugEvents) {
     seedClientSessionEvents(sessionID, events, {
@@ -859,7 +875,7 @@ function writeCachedSessionEvents(
       hasNewerEvents,
       tailHydrated,
       replace: true,
-      inputHistory,
+      controlHistory,
     })
     return
   }
@@ -867,7 +883,11 @@ function writeCachedSessionEvents(
   const cacheableEvents = events.filter((event) => !isTransientEvent(event))
   const bounded = boundEventWindow(cacheableEvents, 'latest', cachedEventWindowPolicy)
   const oldestSeq = firstSeq(bounded.events)
+  const previous = debugSessionEventCache.get(cacheKey)?.controlEvents ?? []
   debugSessionEventCache.set(cacheKey, {
+    controlEvents: controlHistory
+      ? reconcileControlEvents(previous, controlHistory)
+      : unresolvedControlEvents([...previous, ...cacheableEvents]),
     events: bounded.events,
     lastSeq: Math.max(cursorSeq, lastSeq(bounded.events)),
     oldestSeq,

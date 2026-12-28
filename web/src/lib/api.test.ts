@@ -6,7 +6,11 @@ import {
   clearSession,
   clearAPIRequestCachesForTest,
   compactSession,
+  APIError,
   createSession,
+  CreatedSessionLoadError,
+  UncertainSessionCreationError,
+  listAgents,
   eventStreamURL,
   fetchAgentOptions,
   fetchQueuedMessages,
@@ -931,3 +935,56 @@ function jsonResponse(body: unknown) {
     headers: { 'Content-Type': 'application/json' },
   })
 }
+
+test('agent availability distinguishes unknown catalogs from no supported providers', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(jsonResponse({ agents: [
+      { type: 'claude', available: false, error: 'Missing' },
+      { type: 'codex', available: true },
+      { type: 'unrecognized', available: true },
+    ] }))
+    .mockResolvedValueOnce(jsonResponse({ agents: [] }))
+    .mockResolvedValueOnce(jsonResponse({}))
+  vi.stubGlobal('fetch', fetch)
+  expect(await listAgents()).toEqual([
+    { type: 'claude', available: false, error: 'Missing' },
+    { type: 'codex', available: true },
+  ])
+  expect(await listAgents()).toEqual([])
+  await expect(listAgents()).rejects.toThrow('Agent availability is unknown')
+  expect(fetch.mock.calls.every(([url]) => url === '/api/agents')).toBe(true)
+})
+
+test('a failed detail lookup preserves the created session ID without another POST', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(jsonResponse({ session_id: 'created' }))
+    .mockResolvedValueOnce(new Response('', { status: 503 }))
+  vi.stubGlobal('fetch', fetch)
+  const result = createSession({ agent_type: 'codex' })
+  await expect(result).rejects.toBeInstanceOf(CreatedSessionLoadError)
+  await expect(result).rejects.toMatchObject({ sessionID: 'created' })
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/sessions', '/api/sessions/created'])
+})
+
+test.each([
+  ['5xx', () => Promise.resolve(new Response('{"error":"Unavailable"}', { status: 503 }))],
+  ['transport failure', () => Promise.reject(new TypeError('Connection lost'))],
+  ['malformed JSON', () => Promise.resolve(new Response('{', { status: 201 }))],
+  ['null response', () => Promise.resolve(jsonResponse(null))],
+  ['missing ID', () => Promise.resolve(jsonResponse({}))],
+  ['blank ID', () => Promise.resolve(jsonResponse({ session_id: '   ' }))],
+  ['non-string ID', () => Promise.resolve(jsonResponse({ session_id: 42 }))],
+])('holds a creation POST with %s and no known session ID', async (_, respond) => {
+  const fetch = vi.fn(respond)
+  vi.stubGlobal('fetch', fetch)
+  await expect(createSession({ agent_type: 'codex' })).rejects.toBeInstanceOf(UncertainSessionCreationError)
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/sessions', expect.objectContaining({ method: 'POST' }))
+})
+
+test('creation validation errors preserve their status and message', async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response('{"error":"Invalid workspace"}', { status: 400 }))
+  vi.stubGlobal('fetch', fetch)
+  const result = createSession({ agent_type: 'codex' })
+  await expect(result).rejects.toBeInstanceOf(APIError)
+  await expect(result).rejects.toMatchObject({ status: 400, message: 'Invalid workspace' })
+  expect(fetch).toHaveBeenCalledTimes(1)
+})

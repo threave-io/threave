@@ -125,6 +125,7 @@ export type Session = {
   event_count: number
   last_activity_at?: string | null
   last_event_seq?: number
+  last_outcome_seq?: number
   tool_count: number
   token_count?: number
   read_seq?: number
@@ -568,14 +569,24 @@ export type WorkspaceSearchResult = WorkspaceEntry & {
   line_text?: string
 }
 
+export type WorkspaceGitChange = {
+  path: string
+  status: string
+  directory?: boolean
+}
+
 export type WorkspaceGitSummary = {
   branch?: string
+  changes?: WorkspaceGitChange[]
+  changes_truncated?: boolean
+  status_unavailable?: boolean
   added: number
   modified: number
   deleted: number
 }
 
 export type WorkspaceBrowseResponse = {
+  session_workspace_path?: string
   root_id?: string
   root_path: string
   path: string
@@ -747,6 +758,7 @@ export type EventHistoryResponse = {
   events: AgentEvent[]
   page?: EventHistoryPage
   input_events?: AgentEvent[]
+  permission_events?: AgentEvent[]
 }
 
 type NotificationPublicKeyResponse = {
@@ -1007,6 +1019,28 @@ export function sessionReads(request?: { session_id: string, seq: number } | { a
     : {})
 }
 
+export type AgentAvailability = { type: AgentType, available: boolean, error?: string }
+
+export async function listAgents(signal?: AbortSignal): Promise<AgentAvailability[]> {
+  const data = await requestJSON<{ agents: AgentAvailability[] }>('/api/agents', { signal })
+  if (!Array.isArray(data?.agents)) throw new Error('Agent availability is unknown.')
+  return data.agents.filter(entry => entry && isAgentType(entry.type) && typeof entry.available === 'boolean')
+}
+
+export class CreatedSessionLoadError extends Error {
+  readonly sessionID: string
+  constructor(sessionID: string, cause: unknown) {
+    super('Session created, but its details could not be loaded. Open the existing session to continue.', { cause })
+    this.sessionID = sessionID
+  }
+}
+
+export class UncertainSessionCreationError extends Error {
+  constructor(cause: unknown) {
+    super('The server may have created the session. Check Sessions before creating again. No prompt was sent.', { cause })
+  }
+}
+
 export async function createSession(params: {
   agent_type?: AgentType
   title?: string
@@ -1014,11 +1048,23 @@ export async function createSession(params: {
   agent_options?: SessionAgentOptions
   parent_session_id?: string
 }) {
-  const data = await requestJSON<CreateSessionResponse>('/api/sessions', {
-    method: 'POST',
-    body: JSON.stringify(params),
-  })
-  return getSession(data.session_id)
+  const body = JSON.stringify(params)
+  let data: CreateSessionResponse | null
+  try {
+    data = await requestJSON<CreateSessionResponse | null>('/api/sessions', { method: 'POST', body })
+  } catch (cause) {
+    if (cause instanceof APIError && cause.status >= 400 && cause.status < 500) throw cause
+    throw new UncertainSessionCreationError(cause)
+  }
+  const id = data?.session_id
+  if (typeof id !== 'string' || !id.trim()) {
+    throw new UncertainSessionCreationError(new Error('Creation response is missing a session ID.'))
+  }
+  try {
+    return await getSession(id)
+  } catch (cause) {
+    throw new CreatedSessionLoadError(id, cause)
+  }
 }
 
 export async function updateSessionTitle(sessionID: string, title: string) {
@@ -1103,6 +1149,22 @@ export async function updateSessionRuntimeAgentOptions(
       body: JSON.stringify({ options, initialize_if_absent: initializeIfAbsent }),
     },
   )
+}
+
+export async function directSessionChildren(parentID: string, signal: AbortSignal) {
+  const result = await requestJSON<{ parent_session_id: string; sessions: Session[] }>(
+    `/api/sessions/${encodeURIComponent(parentID)}/children`, { signal })
+  if (result.parent_session_id !== parentID || !Array.isArray(result.sessions)) {
+    throw new Error('Could not verify child session scope.')
+  }
+  return result.sessions.filter(child => child.parent_session_id === parentID && !child.archived_at)
+}
+
+export function archiveReviewedChild(parentID: string, childID: string, seq: number) {
+  return requestJSON<Session>(`/api/sessions/${encodeURIComponent(parentID)}/archive-child`, {
+    method: 'POST',
+    body: JSON.stringify({ child_session_id: childID, expected_last_event_seq: seq }),
+  })
 }
 
 export async function archiveSession(sessionID: string) {

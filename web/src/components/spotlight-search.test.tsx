@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SpotlightSearch } from '@/components/spotlight-search'
@@ -161,4 +162,67 @@ test('stays compact before a query and reports empty results after search', asyn
   await user.type(screen.getByRole('textbox', { name: 'Search Threave' }), 'missing')
   expect(await screen.findByText('No results for “missing”')).toBeInTheDocument()
   expect(screen.getByRole('listbox')).toBeInTheDocument()
+})
+
+test('lists actions on open and executes the keyboard choice after dismissing the palette', async () => {
+  const user = userEvent.setup()
+  const openInbox = vi.fn()
+  const create = vi.fn()
+  const onSelect = vi.fn()
+  function Palette() {
+    const [open, setOpen] = useState(true)
+    return <SpotlightSearch open={open} sessionID={null} onOpenChange={setOpen} onSelect={onSelect}
+      commands={[
+        { id: 'inbox', label: 'Open Inbox', run: openInbox },
+        { id: 'create', label: 'New session', shortcut: '⌘ N', run: create },
+      ]}
+    />
+  }
+
+  render(<Palette />)
+  const input = screen.getByRole('combobox', { name: 'Search Threave' })
+  expect(input).toHaveFocus()
+  expect(screen.getByText(/to search actions only/)).toBeVisible()
+  await user.keyboard('{ArrowUp}')
+  expect(screen.getByRole('option', { name: /New session.*⌘ N/, selected: true })).toBeInTheDocument()
+  await user.keyboard('{Enter}')
+
+  await waitFor(() => expect(create).toHaveBeenCalledOnce())
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(apiMocks.searchSpotlight).not.toHaveBeenCalled()
+  expect(openInbox).not.toHaveBeenCalled()
+  expect(onSelect).not.toHaveBeenCalled()
+})
+
+test('discovers matching actions without a prefix while keeping ranked search first', async () => {
+  const user = userEvent.setup()
+  const run = vi.fn()
+  const onOpenChange = vi.fn()
+  apiMocks.searchSpotlight.mockResolvedValue({
+    query: 'inbox',
+    results: [{ id: 'session-1', kind: 'session', scope: 'global', title: 'Inbox review' }],
+  })
+  render(<SpotlightSearch open sessionID={null} onOpenChange={onOpenChange} onSelect={() => undefined}
+    commands={[{ id: 'inbox', label: 'Open Inbox', run }]} />)
+
+  await user.type(screen.getByRole('combobox'), 'inbox')
+  expect(await screen.findByRole('option', { name: /Inbox review/, selected: true })).toBeInTheDocument()
+  expect(screen.getByRole('option', { name: /Open Inbox/ })).toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  expect(onOpenChange).toHaveBeenLastCalledWith(false)
+  expect(run).not.toHaveBeenCalled()
+})
+
+test('greater-than mode filters actions without querying the search API', async () => {
+  const user = userEvent.setup()
+  render(<SpotlightSearch open sessionID={null} onOpenChange={() => undefined} onSelect={() => undefined}
+    commands={[{ id: 'inbox', label: 'Open Inbox', run: vi.fn() }, { id: 'create', label: 'New session', run: vi.fn() }]} />)
+
+  const input = screen.getByRole('combobox')
+  await user.type(input, '> SESSION new')
+  expect(screen.getByRole('option', { name: /New session/, selected: true })).toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: /Open Inbox/ })).not.toBeInTheDocument()
+  await user.type(input, ' missing')
+  expect(screen.getByText('No matching actions')).toBeInTheDocument()
+  expect(apiMocks.searchSpotlight).not.toHaveBeenCalled()
 })

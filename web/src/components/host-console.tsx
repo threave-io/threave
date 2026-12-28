@@ -264,7 +264,7 @@ export function HostConsole({
           className="command-chat-header pointer-events-auto rounded-xl border border-border/90 px-3 shadow-[0_10px_30px_hsl(var(--foreground)/0.10)]"
         />
       </div>
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 hidden p-3 lg:block">
+      <div className="session-toolbar pointer-events-none absolute inset-x-0 top-0 z-20 hidden p-3 lg:block">
         <ConsoleHeader
           session={session}
           restarting={restarting}

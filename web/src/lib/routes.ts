@@ -1,7 +1,7 @@
 const sessionRoutePrefix = '/sessions/'
 
 export type SessionSettingsSection = 'settings' | 'activity' | 'schedules' | 'channels' | 'skills' | 'host'
-export type SessionRouteView = SessionSettingsSection | 'session' | 'console' | 'files'
+export type SessionRouteView = SessionSettingsSection | 'session' | 'console' | 'files' | 'work'
 
 const settingsSections: Record<string, SessionSettingsSection> = {
   activity: 'activity',
@@ -23,7 +23,7 @@ export type SessionRoute = {
   filePath: string | null
 }
 
-const routeViews = new Set<SessionRouteView>(['console', 'activity', 'schedules', 'channels', 'skills', 'files', 'host', 'settings'])
+const routeViews = new Set<SessionRouteView>(['work', 'console', 'activity', 'schedules', 'channels', 'skills', 'files', 'host', 'settings'])
 
 export function sessionRouteFromPathname(pathname: string): SessionRoute {
   if (!pathname.startsWith(sessionRoutePrefix)) {

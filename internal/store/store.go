@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -158,6 +159,15 @@ func (s *Store) CreateSession(ctx context.Context, params CreateSessionParams) (
 	return session, nil
 }
 
+// Seek the end of each event type's range separately. A combined IN lookup
+// ordered by sequence can walk older rows or sort across both ranges.
+const sessionLastOutcomeSeqSQL = `MAX(
+	COALESCE((SELECT seq FROM events INDEXED BY idx_events_type_session_seq
+		WHERE type = 'agent.run.completed' AND session_id = sessions.id ORDER BY seq DESC LIMIT 1), 0),
+	COALESCE((SELECT seq FROM events INDEXED BY idx_events_type_session_seq
+		WHERE type = 'agent.run.failed' AND session_id = sessions.id ORDER BY seq DESC LIMIT 1), 0)
+)`
+
 func (s *Store) GetSession(ctx context.Context, id string) (Session, error) {
 	row := s.db.QueryRowContext(
 		ctx,
@@ -169,7 +179,8 @@ func (s *Store) GetSession(ctx context.Context, id string) (Session, error) {
                 sessions.read_seq, COALESCE((SELECT seq FROM notification_attention WHERE notification_attention.session_id = sessions.id), 0) AS notification_attention_seq,
 		        created_at, updated_at, last_activity_at, completed_at, archived_at, pinned_at,
 		        parent_session_id, spawned_by_run_id, lineage_depth,
-		        (SELECT COUNT(*) FROM sessions children WHERE children.parent_session_id = sessions.id AND children.archived_at IS NULL) AS child_count
+		        (SELECT COUNT(*) FROM sessions children WHERE children.parent_session_id = sessions.id AND children.archived_at IS NULL) AS child_count,
+		        `+sessionLastOutcomeSeqSQL+`
 		 FROM sessions
 		 WHERE id = ?`,
 		id,
@@ -197,7 +208,8 @@ func (s *Store) ListSessions(ctx context.Context, params ListSessionsParams) ([]
                 sessions.read_seq, COALESCE((SELECT seq FROM notification_attention WHERE notification_attention.session_id = sessions.id), 0) AS notification_attention_seq,
 		        created_at, updated_at, last_activity_at, completed_at, archived_at, pinned_at,
 		        parent_session_id, spawned_by_run_id, lineage_depth,
-		        (SELECT COUNT(*) FROM sessions children WHERE children.parent_session_id = sessions.id AND children.archived_at IS NULL) AS child_count
+		        (SELECT COUNT(*) FROM sessions children WHERE children.parent_session_id = sessions.id AND children.archived_at IS NULL) AS child_count,
+		        ` + sessionLastOutcomeSeqSQL + `
 		 FROM sessions`
 	args := []any{}
 	filters := make([]string, 0, 2)
@@ -490,6 +502,39 @@ func (s *Store) ArchiveSession(ctx context.Context, params ArchiveSessionParams)
 	}
 
 	return s.GetSession(ctx, params.ID)
+}
+
+// ArchiveChildSession archives exactly one reviewed direct child. The write
+// rechecks eligibility because events and the tree can change during preflight.
+func (s *Store) ArchiveChildSession(ctx context.Context, params ArchiveChildSessionParams) (time.Time, error) {
+	if strings.TrimSpace(params.ID) == "" || strings.TrimSpace(params.ParentSessionID) == "" ||
+		params.ID == params.ParentSessionID || params.ExpectedLastEventSeq < 0 {
+		return time.Time{}, fmt.Errorf("%w: direct child, parent and non-negative event sequence are required", ErrInvalidArgument)
+	}
+	const query = `WITH RECURSIVE descendants(id) AS (
+		SELECT id FROM sessions WHERE parent_session_id = ?1
+		UNION
+		SELECT child.id FROM sessions child JOIN descendants d ON child.parent_session_id = d.id
+	)
+	UPDATE sessions SET archived_at = ?2, pinned_at = NULL, updated_at = ?2
+	WHERE id = ?1 AND parent_session_id = ?3 AND last_durable_event_seq = ?4
+	  AND archived_at IS NULL AND status != ?5
+	  AND pending_input_count = 0 AND pending_permission_count = 0
+	  AND NOT EXISTS (SELECT 1 FROM sessions WHERE id IN descendants AND archived_at IS NULL)`
+	archivedAt := s.now().UTC()
+	result, err := s.db.ExecContext(ctx, query, params.ID, formatTime(archivedAt), params.ParentSessionID,
+		params.ExpectedLastEventSeq, SessionStatusRunning)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("archive direct child: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return time.Time{}, fmt.Errorf("check archived child rows: %w", err)
+	}
+	if rows == 0 {
+		return time.Time{}, fmt.Errorf("%w: direct child is no longer eligible for archive", ErrArchiveConflict)
+	}
+	return archivedAt, nil
 }
 
 func (s *Store) UpdateSessionPin(ctx context.Context, params UpdateSessionPinParams) (Session, error) {
@@ -790,10 +835,6 @@ func (s *Store) AppendEvent(ctx context.Context, params AppendEventParams) (Even
 			return Event{}, err
 		}
 		sessionTotalTokens = &sessionTotal
-		payload, err = payloadWithSessionTotalTokens(payload, sessionTotal)
-		if err != nil {
-			return Event{}, err
-		}
 	}
 
 	id, err := NewEventID()
@@ -801,15 +842,6 @@ func (s *Store) AppendEvent(ctx context.Context, params AppendEventParams) (Even
 		return Event{}, err
 	}
 
-	projectionPayload := append(json.RawMessage(nil), payload...)
-	compactPayload := payload
-	var blobs []EventBlob
-	if !goalEvent {
-		compactPayload, blobs, err = prepareEventPayload(params.Type, payload)
-		if err != nil {
-			return Event{}, err
-		}
-	}
 	event := Event{
 		ID:        id,
 		SessionID: params.SessionID,
@@ -817,8 +849,31 @@ func (s *Store) AppendEvent(ctx context.Context, params AppendEventParams) (Even
 		Type:      params.Type,
 		Role:      params.Role,
 		Status:    params.Status,
-		Payload:   compactPayload,
+		Payload:   payload,
 		CreatedAt: s.now(),
+	}
+
+	// Stamp control events with the post-event counts in the same transaction.
+	// A later snapshot cannot tell a replaying client what was pending here.
+	pending, err := updateSessionEventSummary(ctx, tx, event, sessionTotalTokens)
+	if err != nil {
+		return Event{}, err
+	}
+	if pending != nil || sessionTotalTokens != nil {
+		event.Payload, err = payloadWithSessionCounts(payload, sessionTotalTokens, pending)
+		if err != nil {
+			return Event{}, err
+		}
+	}
+
+	projectionPayload := append(json.RawMessage(nil), event.Payload...)
+	var blobs []EventBlob
+	// Control payloads have no blobs. Keep their raw provider numbers intact.
+	if !goalEvent && pending == nil {
+		event.Payload, blobs, err = prepareEventPayload(params.Type, event.Payload)
+		if err != nil {
+			return Event{}, err
+		}
 	}
 
 	if _, err := tx.ExecContext(
@@ -880,10 +935,6 @@ func (s *Store) AppendEvent(ctx context.Context, params AppendEventParams) (Even
 		}
 	}
 
-	if err := updateSessionEventSummary(ctx, tx, event, sessionTotalTokens); err != nil {
-		return Event{}, err
-	}
-
 	projectionEvent := event
 	projectionEvent.Payload = projectionPayload
 	if err := projectDashboardEvent(ctx, tx, projectionEvent); err != nil {
@@ -926,7 +977,11 @@ func IsSessionActivityEventType(eventType string) bool {
 	return eventType == "agent.run.completed" || eventType == "agent.run.failed" || eventType == "agent.run.cancelled"
 }
 
-func updateSessionEventSummary(ctx context.Context, tx *sql.Tx, event Event, sessionTotalTokens *int64) error {
+type pendingControlCounts struct {
+	inputs, permissions int64
+}
+
+func updateSessionEventSummary(ctx context.Context, tx *sql.Tx, event Event, sessionTotalTokens *int64) (*pendingControlCounts, error) {
 	durableIncrement := 1
 	if strings.HasSuffix(event.Type, ".delta") {
 		durableIncrement = 0
@@ -939,13 +994,14 @@ func updateSessionEventSummary(ctx context.Context, tx *sql.Tx, event Event, ses
 	pendingInputDelta := 0
 	pendingPermissionDelta := 0
 	resetPending := false
+	isControl := true
 	switch event.Type {
 	case "agent.input.requested":
 		pendingInputDelta = 1
 	case "agent.input.answered", "agent.input.failed", "agent.input.cancelled":
 		delta, err := controlResolutionDelta(ctx, tx, event)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		pendingInputDelta = delta
 	case "agent.permission.requested":
@@ -953,11 +1009,14 @@ func updateSessionEventSummary(ctx context.Context, tx *sql.Tx, event Event, ses
 	case "agent.permission.resolved", "agent.permission.cancelled":
 		delta, err := controlResolutionDelta(ctx, tx, event)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		pendingPermissionDelta = delta
 	case "agent.run.completed", "agent.run.failed", "agent.run.cancelled":
 		resetPending = true
+		isControl = false
+	default:
+		isControl = false
 	}
 
 	tokenCount := int64(-1)
@@ -973,9 +1032,7 @@ func updateSessionEventSummary(ctx context.Context, tx *sql.Tx, event Event, ses
 		resetPendingInt = 1
 	}
 
-	if _, err := tx.ExecContext(
-		ctx,
-		`UPDATE sessions
+	const update = `UPDATE sessions
 		 SET last_activity_at = COALESCE(?, last_activity_at),
 		     durable_event_count = durable_event_count + ?,
 		     last_durable_event_seq = CASE WHEN ? = 1 THEN MAX(last_durable_event_seq, ?) ELSE last_durable_event_seq END,
@@ -983,7 +1040,8 @@ func updateSessionEventSummary(ctx context.Context, tx *sql.Tx, event Event, ses
 		     materialized_token_count = CASE WHEN ? >= 0 THEN ? ELSE materialized_token_count END,
 		     pending_input_count = CASE WHEN ? = 1 THEN 0 ELSE MAX(0, pending_input_count + ?) END,
 		     pending_permission_count = CASE WHEN ? = 1 THEN 0 ELSE MAX(0, pending_permission_count + ?) END
-		 WHERE id = ?`,
+		 WHERE id = ?`
+	args := []any{
 		activityAt,
 		durableIncrement,
 		durableIncrement,
@@ -996,10 +1054,20 @@ func updateSessionEventSummary(ctx context.Context, tx *sql.Tx, event Event, ses
 		resetPendingInt,
 		pendingPermissionDelta,
 		event.SessionID,
-	); err != nil {
-		return fmt.Errorf("update session event summary: %w", err)
 	}
-	return nil
+	if !isControl {
+		if _, err := tx.ExecContext(ctx, update, args...); err != nil {
+			return nil, fmt.Errorf("update session event summary: %w", err)
+		}
+		return nil, nil
+	}
+
+	var pending pendingControlCounts
+	row := tx.QueryRowContext(ctx, update+` RETURNING pending_input_count, pending_permission_count`, args...)
+	if err := row.Scan(&pending.inputs, &pending.permissions); err != nil {
+		return nil, fmt.Errorf("update session control counts: %w", err)
+	}
+	return &pending, nil
 }
 
 type sessionTokenUsage struct {
@@ -1064,15 +1132,24 @@ func upsertSessionTokenUsage(
 	return sessionTotal, nil
 }
 
-func payloadWithSessionTotalTokens(payload json.RawMessage, sessionTotal int64) (json.RawMessage, error) {
-	var value map[string]any
+func payloadWithSessionCounts(payload json.RawMessage, tokens *int64, pending *pendingControlCounts) (json.RawMessage, error) {
+	var value map[string]json.RawMessage
 	if err := json.Unmarshal(payload, &value); err != nil {
-		return nil, fmt.Errorf("decode token usage payload: %w", err)
+		return nil, fmt.Errorf("decode session count payload: %w", err)
 	}
-	value["session_total_tokens"] = sessionTotal
+	if value == nil {
+		return payload, nil // Legacy JSON null.
+	}
+	if tokens != nil {
+		value["session_total_tokens"] = strconv.AppendInt(nil, *tokens, 10)
+	}
+	if pending != nil {
+		value["session_pending_input_count"] = strconv.AppendInt(nil, pending.inputs, 10)
+		value["session_pending_permission_count"] = strconv.AppendInt(nil, pending.permissions, 10)
+	}
 	updated, err := json.Marshal(value)
 	if err != nil {
-		return nil, fmt.Errorf("encode token usage payload: %w", err)
+		return nil, fmt.Errorf("encode session count payload: %w", err)
 	}
 	return updated, nil
 }
@@ -1900,6 +1977,7 @@ func scanSession(row rowScanner) (Session, error) {
 		&spawnedByRunID,
 		&lineageDepth,
 		&childCount,
+		&session.LastOutcomeSeq,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Session{}, ErrNotFound

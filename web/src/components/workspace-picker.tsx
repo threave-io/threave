@@ -12,11 +12,13 @@ export function WorkspacePicker({
   initialPath = '',
   disabled = false,
   onPathChange,
+  onReadyChange,
 }: {
   dialog?: boolean
   initialPath?: string
   disabled?: boolean
   onPathChange: (path: string) => void
+  onReadyChange?: (ready: boolean) => void
 }) {
   const [open, setOpen] = useState(false)
   const [selectedPath, setSelectedPath] = useState(initialPath)
@@ -70,6 +72,7 @@ export function WorkspacePicker({
 
     let cancelled = false
     async function loadDirectory() {
+      onReadyChange?.(false)
       setLoading(true)
       setError('')
       try {
@@ -79,6 +82,7 @@ export function WorkspacePicker({
         const nextPath = joinWorkspacePath(response.root_path, response.path)
         setWorkspacePath(nextPath)
         if (!dialog) onPathChange(nextPath)
+        onReadyChange?.(true)
       } catch (loadError) {
         if (!cancelled) {
           setEntries([])
@@ -94,7 +98,7 @@ export function WorkspacePicker({
     return () => {
       cancelled = true
     }
-  }, [browsing, currentPath, dialog, onPathChange, rootID])
+  }, [browsing, currentPath, dialog, onPathChange, onReadyChange, rootID])
 
   function handleOpenChange(next: boolean) {
     if (next) {

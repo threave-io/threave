@@ -43,11 +43,11 @@
         <a class="btn" href="/get/">Get Threave <span aria-hidden="true">→</span></a>
         <a class="watch" href="/assets/showcase-tour.mp4" data-tour>
           <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 7.6v8.8l7-4.4z" fill="currentColor"/></svg>
-          Watch the tour
+          Watch the 33s tour
         </a>
       </div>
-      <a class="product" data-zoom href="/assets/showcase-harbor-ui.png" aria-label="Enlarge the Harbor UI demo session">
-        <img fetchpriority="high" src="/assets/showcase-harbor-ui.png" width="1720" height="975" alt="Harbor UI session with two delegated tasks, a test run and workspace files">
+      <a class="product" data-zoom href="/assets/showcase-harbor-ui.png" aria-label="Enlarge the synthetic Harbor UI session">
+        <img fetchpriority="high" src="/assets/showcase-harbor-ui.png" width="1440" height="960" alt="Harbor UI session with two delegated tasks, a test run and workspace files">
       </a>
     </section>
     <div class="providers wrap" aria-label="Supported agents">
@@ -74,8 +74,8 @@
           </details>
           <details name="feature">
             <summary>Find past work</summary>
-            <p>See which projects ran this week, how long they took, and how often they succeeded. Search session history for a decision, then reopen the conversation with its tools and files.</p>
-            <a data-zoom href="/assets/showcase-overview.png"><img loading="lazy" src="/assets/showcase-overview.png" alt="Overview of nine runs with a daily activity chart"></a>
+            <p>Open Insights to compare run times and completion rates by workspace and agent. Search session history for a decision, then reopen the conversation with its tools and files.</p>
+            <a data-zoom href="/assets/showcase-overview.png"><img loading="lazy" src="/assets/showcase-overview.png" alt="Insights showing nine runs, agent runtime and tool calls"></a>
           </details>
         </div>
       </div>
@@ -84,7 +84,7 @@
       <div class="wrap remote">
         <div>
           <h2>Leave your desk.<br><em>Keep your place.</em></h2>
-          <p>Your agents keep working when you close the browser. Approve a command or queue a follow-up from your phone. A result you read there is marked read on your desktop, too.</p>
+          <p>Keep the server running and your agents can work while the browser is closed. Approve a command or queue a follow-up from your phone. A result you read there is marked read on your desktop, too.</p>
           <a class="link" href="/mobile/">Set up mobile access →</a>
           <section id="channels" aria-labelledby="channels-title">
             <h3 id="channels-title">Channels</h3>
@@ -108,9 +108,10 @@
     </section>
     <dialog aria-label="Threave demo">
       <form method="dialog"><button aria-label="Close demo">×</button></form>
-      <video hidden controls muted playsinline preload="none" aria-label="Nine-second silent tour of the Harbor UI session and its child task"></video>
+      <video aria-describedby="tour-description" hidden controls muted playsinline preload="none" aria-label="Silent tour of a delegated task, test evidence, an Atlas review decision and mobile return"></video>
+      <span hidden id="tour-description">A lead splits Harbor navigation work between two child sessions. Open a child to see its progress, inspect test and build output, then return to the lead for review. In Atlas, one shipped change is recommended for archive. Two requests still need a decision. Nothing is archived. The Harbor conversation is available again on a phone.</span>
       <img hidden alt="">
-      <p>Demo workspace with fictional projects.</p>
+      <p>Synthetic demo with fictional projects and recorded example results.</p>
     </dialog>
   </main>
   <footer>

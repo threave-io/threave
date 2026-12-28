@@ -68,6 +68,7 @@ type Session struct {
 	AgentOptions             json.RawMessage
 	EventCount               int64
 	LastEventSeq             int64
+	LastOutcomeSeq           *int64 // nil if unavailable, zero if no completed or failed run exists
 	ToolCount                int64
 	TokenCount               int64
 	PendingInputCount        int64
@@ -370,6 +371,12 @@ type ArchiveSessionParams struct {
 	// A non-nil slice requests an atomic tree archive and must match the
 	// unarchived descendants prepared by the caller.
 	DescendantIDs []string
+}
+
+type ArchiveChildSessionParams struct {
+	ID                   string
+	ParentSessionID      string
+	ExpectedLastEventSeq int64
 }
 
 type RestoreSessionParams struct {

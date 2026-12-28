@@ -38,14 +38,14 @@ export async function writeNotificationAttention(sessionID: string, seq: number)
   })
 }
 
-export async function clearNotificationAttention(sessionID: string): Promise<void> {
+export async function clearNotificationAttention(sessionID: string, through = Infinity): Promise<void> {
   const cleanSessionID = sessionID.trim()
   if (!cleanSessionID) return
 
   const db = await openAttentionDB()
   if (!db) return
 
-  await deleteRecord(db, attentionStore, cleanSessionID)
+  await deleteRecord(db, attentionStore, cleanSessionID, through)
 }
 
 export function clearNotificationAttentionCacheForTest() {
@@ -88,11 +88,15 @@ function putRecord<T>(db: IDBDatabase, storeName: string, value: T): Promise<voi
   })
 }
 
-function deleteRecord(db: IDBDatabase, storeName: string, key: string): Promise<void> {
+function deleteRecord(db: IDBDatabase, storeName: string, key: string, through: number): Promise<void> {
   return new Promise((resolve) => {
     const transaction = db.transaction(storeName, 'readwrite')
     transaction.oncomplete = () => resolve()
     transaction.onerror = () => resolve()
-    transaction.objectStore(storeName).delete(key)
+    const store = transaction.objectStore(storeName)
+    const request = store.get(key)
+    request.onsuccess = () => {
+      if (request.result?.seq <= through) store.delete(key)
+    }
   })
 }

@@ -4,7 +4,7 @@
 
 Threave is a self-hosted workspace for **Codex, Claude Code, OpenCode, Pi, and local models**. Give one agent the lead, choose its preferred workers, and open any child session to see what happened. The server keeps running when you close the browser.
 
-[Get started](#get-started) · [Use local AI](#use-local-ai) · [Watch the 9-second tour](https://threave.io/assets/showcase-tour.mp4) · [Mobile setup](https://threave.io/mobile/) · [Releases](https://github.com/threave-io/threave/releases)
+[Get started](#get-started) · [Use local AI](#use-local-ai) · [Watch the 33-second tour](site/assets/showcase-tour.mp4) · [Mobile setup](https://threave.io/mobile/) · [Releases](https://github.com/threave-io/threave/releases)
 
 ![A lead session and two child sessions in Threave, with tool activity and workspace files visible](site/assets/showcase-harbor-ui.png)
 
@@ -38,7 +38,11 @@ threave serve --open
 
 On **macOS, Linux, or Windows**, you can also [download the latest release](https://github.com/threave-io/threave/releases/latest). Extract the archive and run `./threave serve --open` or `.\threave.exe serve --open` on Windows. The web interface is built into the executable.
 
-The browser opens at [127.0.0.1:8080](http://127.0.0.1:8080). Choose **Create session**, pick an agent, and check **Workspace**. It starts in the server's working directory. Click the path to browse folders, or start the server with `--workspace` and additional `--workspace-root` flags.
+The browser opens at [127.0.0.1:8080](http://127.0.0.1:8080). Choose **New session**, pick an agent, and check **Workspace**. It starts in the server's working directory. Click the path to browse folders, or start the server with `--workspace` and additional `--workspace-root` flags.
+
+Enter a task, review the permissions offered by the agent, and select **Create and start**. For a first task, open **Guide** on Home and choose **Review a diff** or **Audit a layout**. You can edit either prompt before sending it.
+
+**Home** and **Inbox** show requests waiting for you separately from unread results. A parent session’s **Work** tab lets you open a child and return to the same selection. Reported stages link to the parent’s evidence. A completed run alone cannot tell you whether the work shipped.
 
 ### Run in the background on macOS
 

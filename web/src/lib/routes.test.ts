@@ -133,3 +133,8 @@ test.each(['sess_123', 'gorchestra-ui'])('Settings sections round-trip for %s an
   expect(isSessionSettingsView('settings')).toBe(true)
   for (const view of ['session', 'console', 'files']) expect(isSessionSettingsView(view)).toBe(false)
 })
+
+test('Work has a deep link for IDs and slugs', () => {
+  expect(sessionRouteFromPathname(sessionPath('sess_123', 'work')).view).toBe('work')
+  expect(sessionRouteFromPathname(sessionSlugPath('atlas', 'work')).view).toBe('work')
+})

@@ -1,6 +1,10 @@
+import { SessionWork } from '@/components/session-work'
+import type { PromptInsertion } from '@/components/prompt-composer'
+import { WorkspaceStatus } from '@/components/workspace-status'
+import { useWorkspaceGit, WorkspaceGitReporter } from '@/hooks/use-workspace-git'
 import { FileDirectory } from '@/lib/file-references'
 import { useReadSync, useSessionReads, withServerReads } from '@/hooks/use-session-reads'
-import { Folder, Menu, MessageSquare, MoreHorizontal, Plus, RefreshCw, Settings, Square, Terminal, WifiOff, X } from 'lucide-react'
+import { Columns3, Folder, PanelRight, Menu, MessageSquare, MoreHorizontal, Plus, RefreshCw, Settings, Square, Terminal, WifiOff, X } from 'lucide-react'
 import {
   lazy,
   Suspense,
@@ -10,8 +14,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type KeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react'
 import './App.css'
@@ -34,6 +36,8 @@ import {
   answerUserInput,
   resolvePermission,
   archiveSession,
+  archiveReviewedChild,
+  directSessionChildren,
   cancelSession,
   clearSession,
   compactSession,
@@ -63,6 +67,7 @@ import {
   isTerminalEvent,
   knownEventTypes,
   lastSeq,
+  latestTokenUsage,
   statusFromEvent,
 } from '@/lib/events'
 import { invalidateSessionEventTails, useSessionEvents, type StreamState } from '@/hooks/use-session-events'
@@ -71,7 +76,10 @@ import { useFavicon } from '@/hooks/use-favicon'
 import { usePushNotifications } from '@/hooks/use-push-notifications'
 import { useReleaseUpdate } from '@/hooks/use-release-update'
 import { useClientPerformanceTelemetry } from '@/hooks/use-client-performance-telemetry'
-import { useDesktopLayout, useRailContentPreference } from '@/hooks/use-rail-content'
+import { useWorkspaceLayout } from '@/hooks/use-workspace-layout'
+import { PaneResizeHandle } from '@/components/pane-resize-handle'
+import { ApplicationHeader, WorkspaceTarget } from '@/components/application-header'
+import { useRailContentPreference } from '@/hooks/use-rail-content'
 import { useTheme } from '@/hooks/use-theme'
 import { useWorkspaceFileRefresh } from '@/hooks/use-workspace-file-refresh'
 import { Button } from '@/components/ui/button'
@@ -86,6 +94,8 @@ import {
 import { AppMenu } from '@/components/app-menu'
 import { CreateSessionDialog } from '@/components/create-session-dialog'
 import { MoveSessionDialog } from '@/components/move-session-dialog'
+import { FirstUse } from '@/components/first-use'
+import { WorkspaceHome } from '@/components/workspace-home'
 import { DashboardOverview } from '@/components/dashboard-overview'
 import { HostConsole, type ConsoleActions } from '@/components/host-console'
 import { NotificationsPopover } from '@/components/notifications-popover'
@@ -93,9 +103,12 @@ import { RunHealthRail } from '@/components/run-health-rail'
 import { ChatSessionHeader, SessionDetail } from '@/components/session-detail'
 import { SessionList } from '@/components/session-list'
 import { SessionSettingsPage } from '@/components/session-settings-page'
+import { useAgentCatalog } from '@/hooks/use-agent-catalog'
+import { submitFirstPrompt } from '@/lib/first-prompt'
 import { SpotlightSearch } from '@/components/spotlight-search'
 import { WorkspaceFilesView } from '@/components/workspace-files'
-import { hasSessionAttention, latestSessionSeq, sessionAttention } from '@/lib/session-attention'
+import { inboxProjection } from '@/lib/inbox'
+import { latestSessionOutcomeSeq, latestSessionSeq } from '@/lib/session-attention'
 import {
   clearNotificationAttention,
   readNotificationAttentionSeqs,
@@ -126,7 +139,7 @@ import {
   type ServerConnectivityDetail,
 } from '@/lib/server-connectivity'
 import { cn } from '@/lib/utils'
-import { applySessionEvent } from '@/lib/session-events'
+import { applySessionEvent, isSessionOutcomeEvent } from '@/lib/session-events'
 import { preserveSessionActivity, sortSessions } from '@/lib/session-order'
 import { readFileDraft } from '@/lib/file-drafts'
 import { useAnchoredPopover } from '@/hooks/use-anchored-popover'
@@ -152,11 +165,6 @@ import {
 const RepositorySkills = lazy(() => import('@/components/repository-skills').then((module) => ({ default: module.RepositorySkills })))
 
 type SessionRouteHistoryMode = 'push' | 'replace' | 'none'
-type PaneSide = 'left' | 'right'
-type PaneWidths = {
-  left: number
-  right: number
-}
 type AppView = SessionRouteView
 type OpenWorkspaceFile = { workspace: string, file: WorkspaceFileContent }
 type WorkspaceFileNotice = 'changed' | 'draft-conflict' | 'deleted'
@@ -172,22 +180,12 @@ type InitialSessionState = {
 }
 
 const debugStorageKeyPrefix = 'gorchestra.session-debug.'
-const paneWidthsStorageKey = 'gorchestra.pane-widths.v1'
 const sessionSeenSeqStorageKey = 'gorchestra.session-seen-seq.v1'
 const lastSelectedSessionStorageKey = 'gorchestra.last-selected-session.v1'
 const showArchivedSessionsStorageKey = 'gorchestra.show-archived-sessions.v1'
 const dashboardActivityRefreshDelayMs = 750
 const maximumActivityReconnectDelayMs = 15_000
 const offlineReconnectDelayMs = 5_000
-const defaultPaneWidths: PaneWidths = { left: 348, right: 344 }
-const paneLimits = {
-  leftMin: 224,
-  leftMax: 560,
-  rightMin: 300,
-  rightMax: 640,
-  centerMin: 520,
-}
-
 function App() {
   const [clientDebug, setClientDebug] = useState(clientDebugEnabled)
   const debugTransportRef = useRef(createClientDebugTransport())
@@ -210,6 +208,12 @@ function App() {
   const [selectedSessionID, setSelectedSessionID] = useState<string | null>(initialSessionState.selectedSessionID)
   const [showArchivedSessions, setShowArchivedSessions] = useState(initialPreferences.showArchivedSessions)
   const [createOpen, setCreateOpen] = useState(false)
+  const [initialTask, setInitialTask] = useState('')
+  const [guideOpen, setGuideOpen] = useState<boolean | null>(() => {
+    try { return localStorage.getItem('threave.guide.hidden') === 'true' ? false : null }
+    catch { return null }
+  })
+  const guideButton = useRef<HTMLButtonElement>(null)
   const [createParentSession, setCreateParentSession] = useState<Session | null>(null)
   const [moveSessionID, setMoveSessionID] = useState<string | null>(null)
   const [mobileListOpen, setMobileListOpen] = useState(false)
@@ -225,7 +229,9 @@ function App() {
   const [confirmArchiveSessionID, setConfirmArchiveSessionID] = useState<string | null>(null)
   const [confirmSessionAction, setConfirmSessionAction] = useState<PendingSessionAction | null>(null)
   const [pendingSessionAction, setPendingSessionAction] = useState<PendingSessionAction | null>(null)
-  const [paneWidths, setPaneWidths] = useState<PaneWidths>(() => loadPaneWidths())
+  const layout = useWorkspaceLayout(selectedSessionID)
+  const [newWorkspace, setNewWorkspace] = useState('')
+  const drawerOpener = useRef<HTMLButtonElement | null>(null)
   const [openFile, setOpenFile] = useState<OpenWorkspaceFile | null>(null)
   const [workspaceFileNotice, setWorkspaceFileNotice] = useState<WorkspaceFileNotice | null>(null)
   const [workspaceFileDirty, setWorkspaceFileDirty] = useState(false)
@@ -236,23 +242,35 @@ function App() {
   const [activityCursorReady, setActivityCursorReady] = useState(false)
   const [activityStreamState, setActivityStreamState] = useState<StreamState>('loading')
   const [serverReachable, setServerReachable] = useState(() => browserIsOnline())
+  const pageHiddenRef = useRef(false)
   const [connectivityRetryKey, setConnectivityRetryKey] = useState(0)
   const sessionSyncErrorRef = useRef('')
   const [lastSeenSeqBySession, setLastSeenSeqBySession] = useState<Record<string, number>>(() => loadSessionSeenSeqs())
   const [notificationAttentionSeqBySession, setNotificationAttentionSeqBySession] = useState<Record<string, number>>({})
   const [notificationAttentionRestored, setNotificationAttentionRestored] = useState(false)
   const [dismissingNotifications, setDismissingNotifications] = useState(false)
+  const [globalMenu, setGlobalMenu] = useState<'inbox' | 'preferences' | null>(null)
   const [spotlightOpen, setSpotlightOpen] = useState(false)
   const [composerFocusRequest, setComposerFocusRequest] = useState(0)
   const [focusedEventSeq, setFocusedEventSeq] = useState(() => eventSequenceFromLocation())
   const [focusedEventRequest, setFocusedEventRequest] = useState(0)
   const [transcriptVisibleRange, setTranscriptVisibleRange] = useState<TranscriptSequenceRange | null>(null)
   const [focusedFileLine, setFocusedFileLine] = useState(() => fileLineFromLocation())
+  const [workReturnFocus, setWorkReturnFocus] = useState<{ parent: string; child: string } | null>(null)
   const [appView, setAppView] = useState<AppView>(() => selectedSessionRouteFromLocation().view)
   const [userSkillsSelected, setUserSkillsSelected] = useState(() => isUserSkillsLocation())
+  const [insightsSelected, setInsightsSelected] = useState(isInsightsLocation)
   const [overviewSelected, setOverviewSelected] = useState(
     () => !initialSessionState.restoredOfflineSessionAtRoot && !isSessionLocation() && !isUserSkillsLocation(),
   )
+  const showGuide = serverReachable && overviewSelected && !insightsSelected && !loadingSessions &&
+    (guideOpen ?? sessions.length === 0)
+  const createAgents = useAgentCatalog(createOpen || showGuide)
+  function dismissGuide() {
+    setGuideOpen(false)
+    try { localStorage.setItem('threave.guide.hidden', 'true') } catch { /* In-memory dismissal still works. */ }
+    requestAnimationFrame(() => guideButton.current?.focus())
+  }
   const selectedSessionIDRef = useRef<string | null>(selectedSessionID)
   const overviewSelectedRef = useRef(overviewSelected)
   const appViewRef = useRef<AppView>(appView)
@@ -262,7 +280,6 @@ function App() {
   const showArchivedSessionsRef = useRef(showArchivedSessions)
   const sessionListLoadedRef = useRef(initialSessionState.seededCachedSession)
   const selectedEventsRef = useRef<AgentEvent[]>([])
-  const paneWidthsRef = useRef(paneWidths)
   const dashboardRefreshTimerRef = useRef<number | null>(null)
   const activityCursorRef = useRef(0)
   const activitySnapshotReadyRef = useRef(false)
@@ -280,11 +297,11 @@ function App() {
   const openWorkspaceFile = openFile?.workspace === workspace ? openFile.file : null
   const openWorkspaceFilePath = openWorkspaceFile?.path
   const railContent = useRailContentPreference()
-  const desktop = useDesktopLayout()
-  const filesVisible = appView === 'files' || (desktop && railContent.mode === 'files')
+  const filesVisible = appView === 'files' || (layout.desktop && layout.inspectorVisible && railContent.mode === 'files')
   const { fileRefreshKey, scheduleWorkspaceFileRefresh } = useWorkspaceFileRefresh(
-    workspaceSessionID, workspace, serverReachable && filesVisible, selectedSession?.status === 'running',
+    workspaceSessionID, workspace, serverReachable, selectedSession?.status === 'running',
   )
+  const workspaceGit = useWorkspaceGit(selectedSession, fileRefreshKey, serverReachable, filesVisible)
 
   const setWorkspaceFile = useCallback((next: OpenWorkspaceFile | null) => {
     openFileRef.current = next
@@ -311,31 +328,18 @@ function App() {
     () => mergeNotificationAttentionSeqs(serverNotificationAttentionSeqBySession, notificationAttentionSeqBySession),
     [notificationAttentionSeqBySession, serverNotificationAttentionSeqBySession],
   )
-  const { positions, markRead, readAll, sync } = useSessionReads()
+  const { positions, markRead, readThrough, sync } = useSessionReads()
   const effectiveLastSeenSeqBySession = useMemo(
     () => withServerReads(applyNotificationAttentionSeqs(lastSeenSeqBySession, effectiveNotificationAttentionSeqBySession), positions, sessions),
     [effectiveNotificationAttentionSeqBySession, lastSeenSeqBySession, positions, sessions],
   )
-  const hasFaviconAttention = useMemo(
-    () => hasSessionAttention(sessions, effectiveLastSeenSeqBySession),
-    [effectiveLastSeenSeqBySession, sessions],
+  const inbox = useMemo(
+    () => inboxProjection(sessions, effectiveLastSeenSeqBySession),
+    [sessions, effectiveLastSeenSeqBySession],
   )
-  const appBadgeCount = useMemo(
-    () =>
-      sessions.reduce(
-        (count, session) => count + (sessionAttention(session, effectiveLastSeenSeqBySession) === null ? 0 : 1),
-        0,
-      ),
-    [effectiveLastSeenSeqBySession, sessions],
-  )
-  const dismissibleNotifications = useMemo(
-    () =>
-      sessions.filter(
-        (session) => sessionAttention(session, effectiveLastSeenSeqBySession) === 'unseen-idle',
-      ),
-    [effectiveLastSeenSeqBySession, sessions],
-  )
-  useReadSync(serverReachable && dismissibleNotifications.length > 0, sync)
+  const appBadgeCount = inbox.count
+  const hasFaviconAttention = appBadgeCount > 0
+  useReadSync(serverReachable && inbox.outcomes.length > 0, sync)
   const theme = useTheme()
   const release = useReleaseUpdate()
   const pushNotifications = usePushNotifications()
@@ -363,7 +367,12 @@ function App() {
       if (document.visibilityState === 'visible') handleOnline()
     }
 
+    function handlePageHide() {
+      pageHiddenRef.current = true
+    }
+
     function handlePageShow(event: PageTransitionEvent) {
+      pageHiddenRef.current = false
       if (event.persisted) handleOnline()
     }
 
@@ -371,19 +380,20 @@ function App() {
     window.addEventListener('offline', handleOffline)
     window.addEventListener('online', handleOnline)
     document.addEventListener('visibilitychange', handleVisible)
+    window.addEventListener('pagehide', handlePageHide)
     window.addEventListener('pageshow', handlePageShow)
     return () => {
       window.removeEventListener(serverConnectivityEventName, handleConnectivity)
       window.removeEventListener('offline', handleOffline)
       window.removeEventListener('online', handleOnline)
       document.removeEventListener('visibilitychange', handleVisible)
+      window.removeEventListener('pagehide', handlePageHide)
       window.removeEventListener('pageshow', handlePageShow)
     }
   }, [])
 
   useEffect(() => {
     if (!serverReachable) {
-      setCreateOpen(false)
       setSpotlightOpen(false)
     }
   }, [serverReachable])
@@ -410,23 +420,23 @@ function App() {
     }
   }, [])
 
-  const clearNotificationAttentionForSession = useCallback((sessionID: string | null) => {
+  const clearNotificationAttentionForSession = useCallback((sessionID: string | null, acknowledgedThrough?: number) => {
     if (!sessionID) {
       return
     }
     setNotificationAttentionSeqBySession((current) => {
-      if (!(sessionID in current)) {
+      if (!(sessionID in current) || current[sessionID] > (acknowledgedThrough ?? Infinity)) {
         return current
       }
       const next = { ...current }
       delete next[sessionID]
       return next
     })
-    void clearNotificationAttention(sessionID)
+    void clearNotificationAttention(sessionID, acknowledgedThrough)
     setSessions((current) => {
       let changed = false
       const next = current.map((session) => {
-        if (session.id !== sessionID || !session.notification_attention_seq) {
+        if (session.id !== sessionID || !session.notification_attention_seq || session.notification_attention_seq > (acknowledgedThrough ?? Infinity)) {
           return session
         }
         changed = true
@@ -443,7 +453,7 @@ function App() {
       return next
     })
     const session = sessionsRef.current.find(item => item.id === sessionID)
-    markRead(sessionID, latestSessionSeq(session ?? null))
+    if (acknowledgedThrough === undefined) markRead(sessionID, latestSessionSeq(session ?? null))
   }, [markRead])
 
   const applySession = useCallback((session: Session) => {
@@ -468,6 +478,7 @@ function App() {
   }, [])
 
   const selectSession = useCallback((sessionID: string | null, historyMode: SessionRouteHistoryMode = 'push') => {
+    setInsightsSelected(!sessionID && historyMode === 'none' && isInsightsLocation())
     const nextOverviewSelected = sessionID === null
     overviewSelectedRef.current = nextOverviewSelected
     setOverviewSelected(nextOverviewSelected)
@@ -492,6 +503,12 @@ function App() {
     [selectSession],
   )
 
+  const selectInsights = useCallback(() => {
+    selectOverview('none')
+    setInsightsSelected(true)
+    if (!isInsightsLocation()) window.history.pushState({}, '', clientDebugURL('/insights'))
+  }, [selectOverview])
+
   const selectUserSkills = useCallback((historyMode: SessionRouteHistoryMode = 'push') => {
     appViewRef.current = 'session'
     setAppView('session')
@@ -511,6 +528,7 @@ function App() {
       if (view === 'session') {
         setComposerFocusRequest((current) => current + 1)
       }
+      setWorkReturnFocus(null)
       appViewRef.current = view
       setAppView(view)
       setFocusedEventSeq(0)
@@ -536,7 +554,7 @@ function App() {
         setAppView('session')
         setComposerFocusRequest((current) => current + 1)
       }
-      clearNotificationAttentionForSession(sessionID)
+      if (appViewRef.current === 'session' && (historyMode !== 'none' || !eventSequenceFromLocation())) clearNotificationAttentionForSession(sessionID)
       selectSession(sessionID, historyMode)
       setMobileListOpen(false)
     },
@@ -546,7 +564,7 @@ function App() {
   const requestSessionSelection = useCallback(
     (sessionID: string | null, historyMode: SessionRouteHistoryMode = 'push') => {
       if (sessionID === selectedSessionIDRef.current) {
-        clearNotificationAttentionForSession(sessionID)
+        if (appViewRef.current === 'session' && !eventSequenceFromLocation()) clearNotificationAttentionForSession(sessionID)
         return
       }
       completeSessionSelection(sessionID, historyMode)
@@ -578,7 +596,7 @@ function App() {
   }, [])
 
   const handleComposerFocus = useCallback(() => {
-    if (document.visibilityState !== 'visible' || !document.hasFocus() || appViewRef.current !== 'session') return
+    if (document.visibilityState !== 'visible' || !document.hasFocus() || appViewRef.current !== 'session' || eventSequenceFromLocation()) return
     const sessionID = selectedSessionIDRef.current
     if (!sessionID) return
 
@@ -655,11 +673,6 @@ function App() {
   }, [showArchivedSessions])
 
   useEffect(() => {
-    paneWidthsRef.current = paneWidths
-    savePaneWidths(paneWidths)
-  }, [paneWidths])
-
-  useEffect(() => {
     function handlePopState() {
       const route = selectedSessionRouteFromLocation()
       setFocusedEventSeq(eventSequenceFromLocation())
@@ -675,7 +688,11 @@ function App() {
       }
       appViewRef.current = route.view
       setAppView(route.view)
-      requestSessionSelection(resolveSessionRouteSessionID(route, sessionsRef.current), 'none')
+      const next = resolveSessionRouteSessionID(route, sessionsRef.current)
+      const child = sessionsRef.current.find(item => item.id === selectedSessionIDRef.current)
+      setWorkReturnFocus(route.view === 'work' && next && child?.parent_session_id === next
+        ? { parent: next, child: child.id } : null)
+      requestSessionSelection(next, 'none')
     }
 
     window.addEventListener('popstate', handlePopState)
@@ -956,7 +973,15 @@ function App() {
         return
       }
       if (ingestClientEvent(event)) applyIngestedSessionEvent(event)
-      else if (event.type === 'session.action.completed') applySessionActivityEvent(event)
+      else {
+        // Transcript history can arrive ahead of the list. Advance only the
+        // older summary on replay, without repeating notifications or sounds.
+        const summary = sessionsRef.current.find(session => session.id === event.session_id)
+        if (summary && (event.seq > latestSessionSeq(summary) ||
+          (isSessionOutcomeEvent(event.type) && event.seq > latestSessionOutcomeSeq(summary)))) {
+          applySessionActivityEvent(event)
+        }
+      }
     },
     [applyIngestedSessionEvent, applySessionActivityEvent, scheduleDashboardRefresh],
   )
@@ -985,6 +1010,8 @@ function App() {
     liveStreamState: activityStreamState,
     networkAvailable: serverReachable,
   })
+
+  const contextUsage = useMemo(() => latestTokenUsage(liveEvents), [liveEvents])
 
   const readDebugSnapshot = useCallback((): ClientDebugSnapshot => {
     const debugTransport = debugTransportRef.current
@@ -1057,7 +1084,7 @@ function App() {
   const heldSeq = selectedSessionID ? effectiveNotificationAttentionSeqBySession[selectedSessionID] ?? 0 : 0
   const sharedSeq = Math.max(selectedSession?.read_seq ?? 0, positions[selectedSessionID ?? ''] ?? 0)
   useEffect(() => {
-    if (!selectedSessionID || !notificationAttentionRestored || appView !== 'session' ||
+    if (!selectedSessionID || focusedEventSeq > 0 || !notificationAttentionRestored || appView !== 'session' ||
         mobileListOpen || hasNewerEvents || detachedSession === selectedSessionID || !latestSeq) return
     const id = selectedSessionID
     function check() {
@@ -1066,7 +1093,7 @@ function App() {
       const live = liveCompletion.current
       if (heldSeq >= latestSeq && sharedSeq < heldSeq && (live?.sessionID !== id || live.seq !== heldSeq)) return
       markSessionSeen(id, latestSeq)
-      if (serverReachable && latestSeq > sharedSeq && selectedSession?.status === 'idle') markRead(id, latestSeq)
+      if (serverReachable && latestSeq > sharedSeq && (selectedSession?.status === 'idle' || selectedSession?.status === 'failed')) markRead(id, latestSeq)
     }
     check()
     window.addEventListener('focus', check)
@@ -1077,7 +1104,7 @@ function App() {
       window.removeEventListener('threave:completion-viewed', check)
       document.removeEventListener('visibilitychange', check)
     }
-  }, [appView, detachedSession, hasNewerEvents, heldSeq, latestSeq, markRead, markSessionSeen,
+  }, [appView, detachedSession, focusedEventSeq, hasNewerEvents, heldSeq, latestSeq, markRead, markSessionSeen,
     mobileListOpen, notificationAttentionRestored, selectedSessionID, selectedSession?.status, serverReachable, sharedSeq])
 
   const loadSessions = useCallback(
@@ -1136,7 +1163,7 @@ function App() {
           setOverviewSelected(false)
           setUserSkillsSelected(true)
         } else {
-          const preserveDestination = preserveSlugRoute || eventSequenceFromLocation() > 0 ||
+          const preserveDestination = preserveSlugRoute || isInsightsLocation() || eventSequenceFromLocation() > 0 ||
             (!nextSelectedID && Boolean(route.sessionSlug || route.sessionID))
           selectSession(nextSelectedID, preserveDestination ? 'none' : 'replace')
         }
@@ -1150,7 +1177,7 @@ function App() {
           if (
             !offlineRootSelectionRestoredRef.current &&
             !isSessionLocation() &&
-            !isUserSkillsLocation() &&
+            !isUserSkillsLocation() && !isInsightsLocation() &&
             sessionsRef.current.length > 0
           ) {
             offlineRootSelectionRestoredRef.current = true
@@ -1173,48 +1200,24 @@ function App() {
     [selectSession, showArchivedSessions],
   )
 
-  const handleDismissAllNotifications = useCallback(async () => {
+  const handleDismissAllNotifications = useCallback(async (outcomes: Session[]) => {
     if (dismissingNotifications) return
-
     setDismissingNotifications(true)
-    const currentSessions = sessionsRef.current
-    const notificationSessionIDs = Object.keys(effectiveNotificationAttentionSeqBySession)
-    const nextSeenSeqs = { ...lastSeenSeqBySession }
-    for (const session of currentSessions) {
-      const latestSeq = latestSessionSeq(session)
-      if (latestSeq > 0) nextSeenSeqs[session.id] = latestSeq
-    }
-    saveSessionSeenSeqs(nextSeenSeqs)
-    setLastSeenSeqBySession(nextSeenSeqs)
-    setNotificationAttentionSeqBySession({})
-
-    const clearedSessions = currentSessions.map((session) =>
-      session.notification_attention_seq
-        ? { ...session, notification_attention_seq: undefined }
-        : session,
-    )
-    sessionsRef.current = clearedSessions
-    setSessions(clearedSessions)
-    void writePersistentCachedSessions(clearedSessions)
-
     try {
-      await Promise.all([
-        readAll(),
-        ...notificationSessionIDs.map((sessionID) => clearNotificationAttention(sessionID)),
-      ])
+      // Only acknowledge displayed results. A newer run may finish during a write.
+      for (const session of outcomes) {
+        const { id } = session
+        const seq = latestSessionOutcomeSeq(session)
+        await readThrough(id, seq)
+        markSessionSeen(id, seq)
+        clearNotificationAttentionForSession(id, seq)
+      }
     } catch (dismissError) {
       setError(messageFromError(dismissError))
-      void loadSessions({ showLoading: false })
     } finally {
       setDismissingNotifications(false)
     }
-  }, [
-    dismissingNotifications,
-    readAll,
-    effectiveNotificationAttentionSeqBySession,
-    lastSeenSeqBySession,
-    loadSessions,
-  ])
+  }, [clearNotificationAttentionForSession, dismissingNotifications, markSessionSeen, readThrough])
 
   useEffect(() => {
     if (!activityCursorReady || !serverReachable) {
@@ -1383,13 +1386,16 @@ function App() {
     let cancelled = false
     let retryTimer: number | undefined
     async function retry() {
+      // WebKit cancels in-flight requests during navigation. Resume on pageshow.
+      if (pageHiddenRef.current) return
       const synchronized = await loadSessions({ showLoading: false })
       if (!cancelled && !synchronized) {
         retryTimer = window.setTimeout(() => void retry(), offlineReconnectDelayMs)
       }
     }
 
-    void retry()
+    // Cancellation can precede pagehide. Let navigation settle before probing.
+    retryTimer = window.setTimeout(() => void retry(), 100)
     return () => {
       cancelled = true
       if (retryTimer !== undefined) window.clearTimeout(retryTimer)
@@ -1447,7 +1453,10 @@ function App() {
 
   function handleCreateOpenChange(open: boolean) {
     setCreateOpen(open)
-    if (!open) setCreateParentSession(null)
+    if (!open) {
+      setInitialTask('')
+      setCreateParentSession(null)
+    }
   }
 
   async function handleMoveSession(parentSessionID: string | null) {
@@ -1815,7 +1824,7 @@ function App() {
         showWorkspaceFile(session.id, workspaceIdentity(session), file)
         setFocusedEventSeq(0)
         setFocusedFileLine(result.line_number ?? 0)
-        writeSpotlightResultRoute(session, 'files', result.path, {
+        writeSpotlightResultRoute(session, sessionsRef.current, 'files', result.path, {
           line: result.line_number,
         })
         return
@@ -1828,7 +1837,7 @@ function App() {
       setFocusedFileLine(0)
       setFocusedEventSeq(result.event_seq ?? 0)
       setFocusedEventRequest((current) => current + 1)
-      writeSpotlightResultRoute(session, 'session', null, {
+      writeSpotlightResultRoute(session, sessionsRef.current, 'session', null, {
         eventSeq: result.event_seq,
       })
     } catch (searchResultError) {
@@ -1844,64 +1853,8 @@ function App() {
     setFocusedFileLine(0)
     setFocusedEventSeq(seq)
     setFocusedEventRequest((current) => current + 1)
-    writeSpotlightResultRoute(session, 'session', null, { eventSeq: seq })
+    writeSpotlightResultRoute(session, sessionsRef.current, 'session', null, { eventSeq: seq })
   }, [])
-
-  function beginPaneResize(side: PaneSide, event: ReactPointerEvent<HTMLButtonElement>) {
-    if (event.button !== 0) {
-      return
-    }
-    event.preventDefault()
-
-    const startX = event.clientX
-    const startWidths = paneWidthsRef.current
-    const previousCursor = document.documentElement.style.cursor
-    const previousUserSelect = document.body.style.userSelect
-    document.documentElement.style.cursor = 'col-resize'
-    document.body.style.userSelect = 'none'
-
-    function handlePointerMove(moveEvent: PointerEvent) {
-      const delta = moveEvent.clientX - startX
-      const nextWidths =
-        side === 'left'
-          ? { ...startWidths, left: startWidths.left + delta }
-          : { ...startWidths, right: startWidths.right - delta }
-      setPaneWidths(clampPaneWidths(nextWidths, side))
-    }
-
-    function handlePointerUp() {
-      document.documentElement.style.cursor = previousCursor
-      document.body.style.userSelect = previousUserSelect
-      window.removeEventListener('pointermove', handlePointerMove)
-      window.removeEventListener('pointerup', handlePointerUp)
-      window.removeEventListener('pointercancel', handlePointerUp)
-    }
-
-    window.addEventListener('pointermove', handlePointerMove)
-    window.addEventListener('pointerup', handlePointerUp)
-    window.addEventListener('pointercancel', handlePointerUp)
-  }
-
-  function handlePaneResizeKey(side: PaneSide, event: KeyboardEvent<HTMLButtonElement>) {
-    const step = event.shiftKey ? 48 : 16
-    let direction = 0
-    if (event.key === 'ArrowLeft') direction = side === 'left' ? -1 : 1
-    if (event.key === 'ArrowRight') direction = side === 'left' ? 1 : -1
-    if (direction === 0) {
-      return
-    }
-
-    event.preventDefault()
-    setPaneWidths((current) =>
-      clampPaneWidths(
-        {
-          ...current,
-          [side]: current[side] + direction * step,
-        },
-        side,
-      ),
-    )
-  }
 
   const handleShowArchivedSessionsChange = useCallback(
     (showArchived: boolean) => {
@@ -1922,25 +1875,45 @@ function App() {
     [selectOverview],
   )
 
+  function openGlobalMenu(menu: 'inbox' | 'preferences') {
+    if (!layout.desktop) setMobileListOpen(true)
+    setGlobalMenu(menu)
+  }
+
   const renderAppMenu = () => (
     <AppMenu
+      open={globalMenu === 'preferences'}
+      onOpenChange={open => setGlobalMenu(open ? 'preferences' : null)}
       themePreference={theme.preference}
       onThemeChange={theme.setPreference}
+      density={theme.density}
+      onDensityChange={theme.setDensity}
       showArchived={showArchivedSessions}
       onShowArchivedChange={handleShowArchivedSessionsChange}
       release={release}
     />
   )
 
+  const [requestFocus, setRequestFocus] = useState<{ id: string } | null>(null)
+  const openInboxSession = (id: string) => {
+    const session = sessionsRef.current.find(item => item.id === id)
+    const pending = session?.pending_input || (session?.pending_permission_count ?? 0) > 0
+    setRequestFocus(pending ? { id } : null)
+    completeSessionSelection(id)
+  }
   const renderNotificationsPopover = () => (
     <NotificationsPopover
-      notifications={dismissibleNotifications}
+      open={globalMenu === 'inbox'}
+      onOpenChange={open => setGlobalMenu(open ? 'inbox' : null)}
+      notifications={inbox.outcomes}
+      requests={inbox.requests}
+      offline={!serverReachable}
       supported={pushNotifications.supported}
       status={pushNotifications.status}
       error={pushNotifications.error}
       soundEnabled={pushNotifications.soundEnabled}
       dismissing={dismissingNotifications}
-      onSelectSession={(sessionID) => requestSessionSelection(sessionID, 'push')}
+      onSelectSession={openInboxSession}
       onDismissAll={handleDismissAllNotifications}
       onEnable={() => void pushNotifications.enable()}
       onDisable={() => void pushNotifications.disable()}
@@ -1980,7 +1953,7 @@ function App() {
     onArchive: serverReachable
       ? (sessionID: string) => requestArchiveSession(sessionID)
       : undefined,
-    overviewSelected,
+    overviewSelected: overviewSelected && !insightsSelected,
     onOverview: () => selectOverview('push'),
     userSkillsSelected,
     onUserSkills: () => selectUserSkills('push'),
@@ -1998,9 +1971,85 @@ function App() {
     notificationAction: renderNotificationsPopover(),
     appMenuAction: renderAppMenu(),
   }
-  const list = <SessionList {...sessionListProps} />
+  const commands = [
+    ...(serverReachable ? [{ id: 'create', label: 'New session', run: sessionListProps.onCreate }] : []),
+    { id: 'inbox', label: 'Inbox · Notifications', run: () => openGlobalMenu('inbox') },
+    { id: 'home', label: 'Home', run: sessionListProps.onOverview },
+    { id: 'overview', label: 'Insights · Overview', run: selectInsights },
+    { id: 'skills', label: 'User skills', run: sessionListProps.onUserSkills },
+    { id: 'preferences', label: 'Preferences · Appearance and density', run: () => openGlobalMenu('preferences') },
+    { id: 'archive', label: showArchivedSessions ? 'Hide archived sessions' : 'Show archived sessions',
+      run: () => handleShowArchivedSessionsChange(!showArchivedSessions) },
+    ...(selectedSession && serverReachable ? [
+      { id: 'chat', label: 'Open chat', run: () => selectAppView('session') },
+      { id: 'files', label: 'Open files', run: () => selectAppView('files') },
+      { id: 'terminal', label: 'Open terminal', run: () => selectAppView('console') },
+      { id: 'settings', label: 'Session settings', run: () => selectAppView('settings') },
+      { id: 'inspector', label: layout.inspectorVisible ? 'Close inspector' : 'Open inspector',
+        run: () => layout.toggle('right') },
+      ...(!selectedSession.archived_at ? [{ id: 'child', label: 'New child session',
+        run: () => openCreateChildSession(selectedSession.id) }] : []),
+    ] : []),
+  ]
+  const workspaceTarget = {
+    currentWorkspace: selectedSession?.workspace_path ?? '',
+    newWorkspace,
+    onWorkspace: setNewWorkspace,
+    createDisabled: !serverReachable,
+  }
+  const list = <SessionList {...sessionListProps} variant="integrated" />
   const mobileList = <SessionList {...sessionListProps} variant="embedded" />
-  const displayedAppView: AppView = serverReachable || appView === 'files' ? appView : 'session'
+  const [externalInsertion, setExternalInsertion] = useState<PromptInsertion | null>(null)
+  const insertSkill = (sessionID: string, skill: SkillReference) => {
+    const destination = sessionsRef.current.find(item => item.id === sessionID && !item.archived_at)
+    if (!destination || !serverReachable) {
+      setError('This session is unavailable. Choose a current session to insert the skill.')
+      return
+    }
+    setExternalInsertion({ sessionID, prompt: '', skill })
+    completeSessionSelection(sessionID)
+  }
+  // Keep one return target per child so nested inspection and reloads
+  // preserve the original parent. Only honor the current server parent.
+  const workReturns = useRef(new Map<string, string>())
+  function rememberWorkParent(child: string, parent: string) {
+    workReturns.current.set(child, parent)
+    try { sessionStorage.setItem('threave.work-parent.' + child, parent) } catch { /* Memory only. */ }
+  }
+  function returnToParent(child: string, parent: string) {
+    let target = workReturns.current.get(child)
+    workReturns.current.delete(child)
+    try {
+      target ??= sessionStorage.getItem('threave.work-parent.' + child) ?? undefined
+      sessionStorage.removeItem('threave.work-parent.' + child)
+    } catch { /* Memory only. */ }
+    if (target === parent) openWork(parent, child)
+    else completeSessionSelection(parent)
+  }
+  const childrenCount = selectedSessionID ? sessions.filter(item => item.parent_session_id === selectedSessionID && !item.archived_at).length : 0
+  const expectedChildren = selectedSession?.child_count ?? 0
+  const openWork = (id: string, child?: string) => {
+    setWorkReturnFocus(child ? { parent: id, child } : null)
+    appViewRef.current = 'work'
+    setAppView('work')
+    selectSession(id)
+    setMobileListOpen(false)
+  }
+  // A deep link can select a parent outside the current root page.
+  useEffect(() => {
+    if (appView !== 'work' || !serverReachable || !selectedSessionID || childrenCount >= expectedChildren) return
+    const controller = new AbortController()
+    void directSessionChildren(selectedSessionID, controller.signal).then(children => {
+      if (controller.signal.aborted) return
+      const known = new Set(sessionsRef.current.map(session => session.id))
+      for (const child of children) if (!known.has(child.id)) applySession(child)
+    }).catch(error => {
+      if (!controller.signal.aborted) setError(messageFromError(error))
+    })
+    return () => controller.abort()
+  }, [appView, applySession, childrenCount, expectedChildren, selectedSessionID, serverReachable])
+
+  const displayedAppView: AppView = serverReachable || appView === 'files' || appView === 'work' ? appView : 'session'
   const confirmActionPending =
     pendingSessionAction !== null &&
     confirmSessionAction !== null &&
@@ -2013,9 +2062,15 @@ function App() {
   const renderViewToggle = (consoleActions?: ConsoleActions) => (
     <SessionViewNavigation
       view={displayedAppView}
+      childCount={Math.max(childrenCount, expectedChildren)}
       consoleActions={consoleActions}
+      inspectorOpen={layout.inspectorVisible}
+      onToggleInspector={trigger => {
+        drawerOpener.current = trigger
+        layout.toggle('right')
+      }}
       onSelect={(view) => {
-        if (serverReachable) selectAppView(view)
+        if (serverReachable || view === 'session' || view === 'work') selectAppView(view)
       }}
     />
   )
@@ -2041,29 +2096,95 @@ function App() {
   const resolvingChatSessionID = selectedSession ? null : (selectedSessionID ?? unresolvedRouteSessionKey)
   const isOverview = overviewSelected && selectedSessionID === null
   const isUserSkills = userSkillsSelected && selectedSessionID === null
-  const isGlobalView = isOverview || isUserSkills
+  const isInsights = isOverview && insightsSelected
   const fileDirectory = useRef({ sessionID: '', path: '' })
   const unavailableSessionRoute = !loadingSessions && isSessionLocation() && !selectedSession &&
     serverReachable
 
+  const inspector = (
+    <RunHealthRail
+      session={selectedSession}
+      resolvingSessionID={resolvingSelectedSessionID}
+      events={events}
+      activityEvents={liveEvents}
+      streamState={streamState}
+      streamError={chatErrorMessage}
+      fileRefreshKey={fileRefreshKey}
+      usage={contextUsage}
+      inspector={{
+        sessions,
+        read: effectiveLastSeenSeqBySession,
+        git: workspaceGit.summary,
+        onOpenRequest: id => {
+          layout.closeDrawer()
+          openInboxSession(id)
+        },
+        onOpenPath: path => {
+          layout.closeDrawer()
+          void handleOpenWorkspacePath(path)
+        },
+        onShowFiles: () => {
+          layout.closeDrawer()
+          selectAppView('files')
+        },
+      }}
+      contentMode={railContent.mode}
+      onContentModeChange={railContent.setMode}
+      contentActive={layout.inspectorVisible}
+      hasOlderEvents={hasOlderEvents}
+      hasNewerEvents={hasNewerEvents}
+      loadingOlderEvents={loadingOlderEvents}
+      loadingNewerEvents={loadingNewerEvents}
+      onLoadOlderEvents={loadOlderEvents}
+      onLoadNewerEvents={loadNewerEvents}
+      onJumpToLatest={handleJumpToLatest}
+      visibleSequenceRange={transcriptVisibleRange}
+      focusedEventSeq={focusedEventSeq}
+      onSelectConversationSeq={seq => { layout.closeDrawer(); handleSelectConversationSeq(seq) }}
+      onClear={() => {
+        requestSessionAction('clear')
+        return Promise.resolve()
+      }}
+      onCompact={() => {
+        requestSessionAction('compact')
+        return Promise.resolve()
+      }}
+      onToggleArchive={() => {
+        requestArchiveSession()
+        return Promise.resolve()
+      }}
+      onOpenFile={file => { layout.closeDrawer(); handleOpenWorkspaceFile(file) }}
+      clearPending={
+        selectedSession
+          ? pendingSessionAction?.sessionID === selectedSession.id && pendingSessionAction.action === 'clear'
+          : false
+      }
+      compactPending={
+        selectedSession
+          ? pendingSessionAction?.sessionID === selectedSession.id && pendingSessionAction.action === 'compact'
+          : false
+      }
+      archivePending={selectedSession ? archivingSessionID === selectedSession.id : false}
+      offline={!serverReachable}
+    />
+  )
+
   return (
     <ClientDebugContext.Provider value={clientDebug}>
+    <WorkspaceGitReporter.Provider value={workspaceGit.report}>
     <FileDirectory.Provider value={fileDirectory}>
-    <main className="app-shell">
-      <div className="hidden min-h-0 shrink-0 lg:flex" style={paneWidthStyle(paneWidths.left)}>
-        {list}
-      </div>
-
-      {!isGlobalView ? (
-        <PaneResizeHandle
-          label="Resize sessions pane"
-          value={paneWidths.left}
-          min={paneLimits.leftMin}
-          max={paneLimits.leftMax}
-          onPointerDown={(event) => beginPaneResize('left', event)}
-          onKeyDown={(event) => handlePaneResizeKey('left', event)}
-        />
-      ) : null}
+    <main className="app-shell" style={{ '--tree-size': layout.left.value + 'px' } as CSSProperties}>
+      {layout.desktop && (
+        <ApplicationHeader {...sessionListProps} {...workspaceTarget}
+          sidebar={layout.sidebar} onToggleSidebar={() => layout.toggle('left')} />
+      )}
+      <div className="workspace-panes flex min-h-0 flex-1">
+      {layout.desktop && (
+        <div className={cn('min-h-0 shrink-0', layout.sidebar ? 'flex' : 'hidden')} style={{ width: layout.left.value }}>
+          {list}
+        </div>
+      )}
+      {layout.sidebar && <PaneResizeHandle {...layout.pane('left')} />}
 
       <section className="command-workspace flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <div className="relative min-h-0 flex-1 overflow-hidden">
@@ -2075,9 +2196,26 @@ function App() {
               </p>
               <Button variant="outline" onClick={() => setMobileListOpen(true)}>Choose session</Button>
             </section>
-          ) : !serverReachable && isGlobalView ? (
+          ) : !serverReachable && (isInsights || isUserSkills) ? (
             <OfflineGlobalView onOpenSessions={() => setMobileListOpen(true)} />
-          ) : isOverview ? (
+          ) : isOverview && !isInsights ? (
+            <WorkspaceHome sessions={sessions} read={effectiveLastSeenSeqBySession}
+              offline={!serverReachable} loading={loadingSessions}
+              onOpenSession={openInboxSession} onOpenWork={openWork}
+              onNewSession={sessionListProps.onCreate} onOpenInsights={selectInsights}
+              mobileNavigation={layout.desktop ? undefined : openSessionsButton}
+              guideAction={serverReachable && !showGuide && !loadingSessions ? (
+                <Button ref={guideButton} variant="ghost" onClick={() => setGuideOpen(true)}>Guide</Button>
+              ) : null}
+              guide={showGuide ? (
+                <FirstUse agents={createAgents} hasHistory={sessions.length > 0}
+                  onStart={prompt => {
+                    setInitialTask(prompt)
+                    sessionListProps.onCreate()
+                  }}
+                  onOpenSkills={sessionListProps.onUserSkills} onDismiss={dismissGuide} />
+              ) : null} />
+          ) : isInsights ? (
             <DashboardOverview
               refreshKey={dashboardRefreshKey}
               onOpenSession={(sessionID) => requestSessionSelection(sessionID, 'push')}
@@ -2086,7 +2224,7 @@ function App() {
             />
           ) : isUserSkills ? (
             <Suspense fallback={<div role="status" className="p-6 text-sm text-muted-foreground">Loading user skills…</div>}>
-              <RepositorySkills userScope onOpenSessions={() => setMobileListOpen(true)} />
+              <RepositorySkills userScope targets={sessions} onInsert={insertSkill} onOpenSessions={() => setMobileListOpen(true)} />
             </Suspense>
           ) : isSessionSettingsView(displayedAppView) ? (
             <>
@@ -2112,7 +2250,7 @@ function App() {
               </div>
               <div
                 data-testid="floating-settings-header"
-                className="pointer-events-none absolute inset-x-0 top-0 z-20 hidden p-3 lg:block"
+                className="session-toolbar pointer-events-none absolute inset-x-0 top-0 z-20 hidden p-3 lg:block"
               >
                 <FilesWorkspaceHeader
                   session={selectedSession}
@@ -2130,6 +2268,7 @@ function App() {
                 />
               </div>
               <SessionSettingsPage
+                onInsertSkill={insertSkill}
                 section={displayedAppView}
                 onMuteChange={handleMuteSession}
                 muteDisabled={!serverReachable || mutingSessionIDs.has(selectedSessionID ?? '')}
@@ -2183,6 +2322,30 @@ function App() {
                 onShowDebugEventsChange={handleShowDebugEventsChange}
               />
             </>
+          ) : displayedAppView === 'work' && selectedSession ? (
+            <div className="flex h-full min-h-0 flex-col">
+              <ChatSessionHeader session={selectedSession} headerActions={viewToggle}
+                leadingAction={layout.desktop ? undefined : openSessionsButton} errorMessage={chatErrorMessage}
+                onSelectParent={openWork} />
+              <SessionWork session={selectedSession} sessions={sessions} events={liveEvents}
+                read={effectiveLastSeenSeqBySession} offline={!serverReachable}
+                returnFocusChildId={workReturnFocus?.parent === selectedSession.id ? workReturnFocus.child : undefined}
+                onOpenSource={handleSelectConversationSeq}
+                onOpenChild={id => {
+                  rememberWorkParent(id, selectedSession.id)
+                  completeSessionSelection(id)
+                }}
+                onDraft={prompt => {
+                  setExternalInsertion({ sessionID: selectedSession.id, prompt })
+                  selectAppView('session')
+                }}
+                onArchive={async (id, seq) => {
+                  applySession(await archiveReviewedChild(selectedSession.id, id, seq))
+                }}
+                onRefresh={async () => {
+                  if (!await loadSessions({ showLoading: false })) throw new Error('Could not refresh sessions.')
+                }} />
+            </div>
           ) : displayedAppView === 'console' ? (
             <HostConsole
               session={selectedSession}
@@ -2238,7 +2401,7 @@ function App() {
               </div>
               <div
                 data-testid="floating-files-header"
-                className="pointer-events-none absolute inset-x-0 top-0 z-20 hidden p-3 lg:block"
+                className="session-toolbar pointer-events-none absolute inset-x-0 top-0 z-20 hidden p-3 lg:block"
               >
                 <FilesWorkspaceHeader
                   session={selectedSession}
@@ -2336,75 +2499,51 @@ function App() {
               headerActions={viewToggle}
               mobileLeadingAction={openSessionsButton}
               offline={!serverReachable}
-              onSelectParent={(sessionID) => requestSessionSelection(sessionID, 'push')}
+              focusPendingRequest={requestFocus?.id === selectedSessionID}
+              onRequestFocused={() => setRequestFocus(null)}
+              externalInsertion={externalInsertion}
+              onExternalInserted={(insertion, error) => {
+                setExternalInsertion(current => current === insertion ? null : current)
+                if (error) setError(error)
+              }}
+              onSelectParent={id => selectedSessionID && returnToParent(selectedSessionID, id)}
             />
           )}
         </div>
       </section>
 
-      {!isGlobalView ? (
-        <PaneResizeHandle
-          label="Resize details pane"
-          value={paneWidths.right}
-          min={paneLimits.rightMin}
-          max={paneLimits.rightMax}
-          onPointerDown={(event) => beginPaneResize('right', event)}
-          onKeyDown={(event) => handlePaneResizeKey('right', event)}
-        />
-      ) : null}
-
-      <div
-        className={cn('min-h-0 shrink-0', isGlobalView ? 'hidden' : 'hidden lg:flex')}
-        style={paneWidthStyle(paneWidths.right)}
-      >
-        <RunHealthRail
-          session={selectedSession}
-          resolvingSessionID={resolvingSelectedSessionID}
-          events={events}
-          activityEvents={liveEvents}
-          streamState={streamState}
-          streamError={chatErrorMessage}
-          fileRefreshKey={fileRefreshKey}
-          contentMode={railContent.mode}
-          onContentModeChange={railContent.setMode}
-          contentActive={!isGlobalView}
-          hasOlderEvents={hasOlderEvents}
-          hasNewerEvents={hasNewerEvents}
-          loadingOlderEvents={loadingOlderEvents}
-          loadingNewerEvents={loadingNewerEvents}
-          onLoadOlderEvents={loadOlderEvents}
-          onLoadNewerEvents={loadNewerEvents}
-          onJumpToLatest={handleJumpToLatest}
-          visibleSequenceRange={transcriptVisibleRange}
-          focusedEventSeq={focusedEventSeq}
-          onSelectConversationSeq={handleSelectConversationSeq}
-          onClear={() => {
-            requestSessionAction('clear')
-            return Promise.resolve()
-          }}
-          onCompact={() => {
-            requestSessionAction('compact')
-            return Promise.resolve()
-          }}
-          onToggleArchive={() => {
-            requestArchiveSession()
-            return Promise.resolve()
-          }}
-          onOpenFile={handleOpenWorkspaceFile}
-          clearPending={
-            selectedSession
-              ? pendingSessionAction?.sessionID === selectedSession.id && pendingSessionAction.action === 'clear'
-              : false
-          }
-          compactPending={
-            selectedSession
-              ? pendingSessionAction?.sessionID === selectedSession.id && pendingSessionAction.action === 'compact'
-              : false
-          }
-          archivePending={selectedSession ? archivingSessionID === selectedSession.id : false}
-          offline={!serverReachable}
-        />
+      {layout.docked && <PaneResizeHandle {...layout.pane('right')} />}
+      <div className={cn('inspector-dock min-h-0 shrink-0', layout.docked ? 'flex' : 'hidden')}
+        style={{ width: layout.right.value }}>
+        {!layout.drawer && (layout.docked || railContent.mode === 'blocks') && inspector}
       </div>
+      </div>
+
+      {selectedSession && (
+        <WorkspaceStatus
+          workspace={selectedSession.workspace_path}
+          summary={workspaceGit.summary}
+          usage={contextUsage}
+          palette={theme.palette}
+          density={theme.density}
+          stream={streamState}
+          offline={!serverReachable}
+          onOpenFiles={() => selectAppView('files')}
+        />
+      )}
+
+      <Dialog open={layout.drawer} onOpenChange={open => { if (!open) layout.closeDrawer() }}>
+        <DialogContent aria-describedby={undefined} className="inspector-drawer"
+          onCloseAutoFocus={event => {
+            if (drawerOpener.current?.isConnected) {
+              event.preventDefault()
+              drawerOpener.current.focus()
+            }
+          }}>
+          <DialogTitle className="border-b px-4 py-3 text-base">Inspector</DialogTitle>
+          <div className="min-h-0 overflow-y-auto">{inspector}</div>
+        </DialogContent>
+      </Dialog>
 
       <SessionActionConfirmDialog
         request={confirmSessionAction}
@@ -2422,6 +2561,7 @@ function App() {
         onConfirm={() => void handleConfirmSessionAction()}
       />
       <SpotlightSearch
+        commands={commands}
         open={spotlightOpen}
         sessionID={selectedSessionID}
         onOpenChange={setSpotlightOpen}
@@ -2476,13 +2616,28 @@ function App() {
               </div>
             </div>
           </DialogHeader>
-          <div className="min-h-0 overflow-hidden">{mobileList}</div>
+          <div className="flex min-h-0 flex-col overflow-hidden">
+            <div className="mobile-workspace px-3 pt-1"><WorkspaceTarget {...workspaceTarget}/></div>
+            {mobileList}
+          </div>
         </DialogContent>
       </Dialog>
       <CreateSessionDialog
         open={createOpen}
+        offline={!serverReachable}
+        onReviewCreated={() => { void loadSessions({ showLoading: false }) }}
         onOpenChange={handleCreateOpenChange}
         parentSession={createParentSession}
+        initialWorkspace={newWorkspace}
+        initialTask={initialTask}
+        agents={createAgents}
+        onFirstPrompt={submitFirstPrompt}
+        onResumeCreated={async id => {
+          const created = await getSession(id)
+          applySession(created)
+          completeSessionSelection(id, 'push')
+          return created
+        }}
         onCreate={handleCreate}
       />
       <MoveSessionDialog
@@ -2497,6 +2652,7 @@ function App() {
       {clientDebug ? <ClientDebugPanel readSnapshot={readDebugSnapshot} onClose={toggleClientDebug} /> : null}
     </main>
     </FileDirectory.Provider>
+    </WorkspaceGitReporter.Provider>
     </ClientDebugContext.Provider>
   )
 }
@@ -2517,10 +2673,16 @@ function OfflineGlobalView({ onOpenSessions }: { onOpenSessions: () => void }) {
 }
 
 function SessionViewNavigation({
+  childCount,
   view,
   onSelect,
   consoleActions,
+  inspectorOpen,
+  onToggleInspector,
 }: {
+  childCount: number
+  inspectorOpen: boolean
+  onToggleInspector: (trigger: HTMLButtonElement) => void
   view: AppView
   onSelect: (view: AppView) => void
   consoleActions?: ConsoleActions
@@ -2534,8 +2696,10 @@ function SessionViewNavigation({
     { view: 'console', label: 'Show console', icon: <Terminal className="size-4" /> },
     { view: 'settings', label: 'Show session settings', icon: <Settings className="size-4" /> },
   ]
+  if (childCount || view === 'work') {
+    views.splice(1, 0, { view: 'work', label: 'Show work', icon: <Columns3 className="size-4" /> })
+  }
   const primaryView = isSessionSettingsView(view) ? 'settings' : view
-  const activeIndex = Math.max(0, views.findIndex((item) => item.view === primaryView))
 
   useEffect(() => {
     if (!open) return
@@ -2558,29 +2722,20 @@ function SessionViewNavigation({
   }
 
   return (
-    <div className="flex shrink-0 items-center gap-1">
-      <div className="relative grid shrink-0 grid-cols-4 rounded-md bg-muted p-1 shadow-inner">
-        <span
-          aria-hidden="true"
-          className="absolute bottom-1 left-1 top-1 w-8 rounded-sm bg-background shadow-sm transition-transform duration-150 ease-out"
-          style={{ transform: `translateX(${activeIndex * 2}rem)` }}
-        />
-        {views.map((item) => (
-          <button
-            key={item.view}
-            type="button"
-            aria-label={item.label}
-            aria-pressed={primaryView === item.view}
-            className={cn(
-              'relative z-10 flex h-8 w-8 items-center justify-center rounded-sm border-0 bg-transparent p-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              primaryView === item.view ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
-            )}
-            onClick={() => select(item.view)}
-          >
+    <div className="session-view-controls">
+      <nav aria-label="Session views">
+        {views.map(item => (
+          <button key={item.view} type="button" aria-label={item.label} title={item.label}
+            aria-pressed={primaryView === item.view} onClick={() => select(item.view)}>
             {item.icon}
+            {item.view !== 'settings' && <span>{item.view === 'session' ? 'Chat' : item.view === 'work' ? `Work ${childCount}` : item.view === 'files' ? 'Files' : 'Terminal'}</span>}
           </button>
         ))}
-      </div>
+      </nav>
+      <button type="button" className="inspector-toggle" aria-expanded={inspectorOpen}
+        aria-label={inspectorOpen ? 'Close inspector' : 'Open inspector'}
+        title={inspectorOpen ? 'Close inspector' : 'Open inspector'}
+        onClick={event => onToggleInspector(event.currentTarget)}><PanelRight/></button>
       {consoleActions ? <div ref={menuRef} className="relative shrink-0 lg:hidden">
         <Button
           ref={triggerRef}
@@ -2775,37 +2930,6 @@ function sessionActionDialogCopy(action: SessionContextAction, agentType?: strin
   }
 }
 
-function PaneResizeHandle({
-  label,
-  value,
-  min,
-  max,
-  onPointerDown,
-  onKeyDown,
-}: {
-  label: string
-  value: number
-  min: number
-  max: number
-  onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void
-  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void
-}) {
-  return (
-    <button
-      type="button"
-      role="separator"
-      aria-label={label}
-      aria-orientation="vertical"
-      aria-valuemin={min}
-      aria-valuemax={max}
-      aria-valuenow={Math.round(value)}
-      className="pane-resize-handle hidden shrink-0 lg:block"
-      onPointerDown={onPointerDown}
-      onKeyDown={onKeyDown}
-    />
-  )
-}
-
 async function includeSelectedSession(sessions: Session[], selectedSessionID: string | null) {
   if (!selectedSessionID || sessions.some((session) => session.id === selectedSessionID)) {
     return sessions
@@ -2841,93 +2965,6 @@ function removeSetValue(current: ReadonlySet<string>, value: string) {
   const next = new Set(current)
   next.delete(value)
   return next
-}
-
-function paneWidthStyle(width: number): CSSProperties {
-  return { width: `${Math.round(width)}px` }
-}
-
-function loadPaneWidths() {
-  if (typeof window === 'undefined') {
-    return defaultPaneWidths
-  }
-  try {
-    const raw = window.localStorage.getItem(paneWidthsStorageKey)
-    if (!raw) {
-      return defaultPaneWidths
-    }
-    const parsed = JSON.parse(raw) as Partial<PaneWidths>
-    return clampStoredPaneWidths({
-      left: Number(parsed.left) || defaultPaneWidths.left,
-      right: Number(parsed.right) || defaultPaneWidths.right,
-    })
-  } catch {
-    return defaultPaneWidths
-  }
-}
-
-function savePaneWidths(widths: PaneWidths) {
-  if (typeof window === 'undefined') {
-    return
-  }
-  try {
-    window.localStorage.setItem(paneWidthsStorageKey, JSON.stringify(widths))
-  } catch {
-    // Resizing remains functional when storage is unavailable.
-  }
-}
-
-function clampStoredPaneWidths(widths: PaneWidths): PaneWidths {
-  return {
-    left: clamp(widths.left, paneLimits.leftMin, paneLimits.leftMax),
-    right: clamp(widths.right, paneLimits.rightMin, paneLimits.rightMax),
-  }
-}
-
-function clampPaneWidths(widths: PaneWidths, changedSide?: PaneSide): PaneWidths {
-  let next = clampStoredPaneWidths(widths)
-  if (typeof window === 'undefined') {
-    return next
-  }
-
-  const maxCombinedWidth = Math.max(
-    paneLimits.leftMin + paneLimits.rightMin,
-    window.innerWidth - paneLimits.centerMin - 18,
-  )
-  let overflow = next.left + next.right - maxCombinedWidth
-  if (overflow <= 0) {
-    return next
-  }
-
-  if (changedSide === 'left') {
-    const leftReduction = Math.min(overflow, next.left - paneLimits.leftMin)
-    next = { ...next, left: next.left - leftReduction }
-    overflow -= leftReduction
-  } else {
-    const rightReduction = Math.min(overflow, next.right - paneLimits.rightMin)
-    next = { ...next, right: next.right - rightReduction }
-    overflow -= rightReduction
-  }
-
-  if (overflow > 0) {
-    if (changedSide === 'left') {
-      next = {
-        ...next,
-        right: Math.max(paneLimits.rightMin, next.right - overflow),
-      }
-    } else {
-      next = {
-        ...next,
-        left: Math.max(paneLimits.leftMin, next.left - overflow),
-      }
-    }
-  }
-
-  return next
-}
-
-function clamp(value: number, min: number, max: number) {
-  return Math.min(Math.max(value, min), max)
 }
 
 function workspaceRelativeFilePath(path: string, workspacePath: string) {
@@ -3107,7 +3144,7 @@ function loadInitialSessionStateFromLocation(includeArchived = false): InitialSe
         items.findIndex((item) => item.id === session.id) === index,
     ),
   )
-  const rootOffline = !route.sessionID && !route.sessionSlug && !isUserSkillsLocation() && !browserIsOnline()
+  const rootOffline = !route.sessionID && !route.sessionSlug && !isUserSkillsLocation() && !isInsightsLocation() && !browserIsOnline()
   const rootOfflineSessionID = rootOffline ? preferredCachedSessionID(cachedSessions) : null
 
   return {
@@ -3215,6 +3252,15 @@ function isSessionLocation() {
   return typeof window !== 'undefined' && window.location.pathname.startsWith('/sessions/')
 }
 
+function isInsightsLocation() {
+  if (typeof window === 'undefined') return false
+  if (['/insights', '/overview'].includes(window.location.pathname)) return true
+  // Existing dashboard bookmarks stored filters on the root route.
+  const params = new URLSearchParams(window.location.search)
+  return window.location.pathname === '/' &&
+    ['range', 'status', 'kind', 'outcome', 'sort', 'agent', 'workspace', 'bucket_start', 'bucket_end'].some(key => params.has(key))
+}
+
 function isUserSkillsLocation() {
   return typeof window !== 'undefined' && window.location.pathname === '/skills'
 }
@@ -3285,12 +3331,16 @@ function writeSelectedSessionRoute(
 
 function writeSpotlightResultRoute(
   session: Session,
+  sessions: Session[],
   view: AppView,
   filePath: string | null,
   target: { eventSeq?: number; line?: number },
 ) {
   if (typeof window === 'undefined') return
-  const path = sessionSlugPath(sessionTitleSlug(session.title), view, filePath)
+  const slug = sessionTitleSlug(session.title)
+  const unique = slug && sessions.some(item => item.id === session.id) &&
+    !sessions.some(item => item.id !== session.id && sessionTitleSlug(item.title) === slug)
+  const path = unique ? sessionSlugPath(slug, view, filePath) : sessionPath(session.id, view, filePath)
   const params = new URLSearchParams()
   if (target.eventSeq && target.eventSeq > 0) params.set('event_seq', String(target.eventSeq))
   if (target.line && target.line > 0) params.set('line', String(target.line))

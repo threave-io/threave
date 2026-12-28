@@ -1,4 +1,4 @@
-import { GitBranch, Loader2, WifiOff } from 'lucide-react'
+import { ArrowLeft, WifiOff } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type {
   AgentEvent,
@@ -12,7 +12,8 @@ import type {
   UserInputAnswers,
 } from '@/lib/api'
 import type { StreamState } from '@/hooks/use-session-events'
-import { SessionGoalPanel, useSessionGoal } from '@/components/session-goal'
+import { SessionGoalPanel } from '@/components/session-goal'
+import { useSessionGoal } from '@/hooks/use-session-goal'
 import { ChatTranscript } from '@/components/chat-transcript'
 import { PromptComposer, type PromptInsertion } from '@/components/prompt-composer'
 import { PermissionQueue } from '@/components/permission-queue'
@@ -35,8 +36,9 @@ import {
   type TranscriptSequenceRange,
 } from '@/lib/events'
 import { cn } from '@/lib/utils'
-import { getMessageSubmissionStatus, listEventTurnsBefore } from '@/lib/api'
+import { agentLabels, getMessageSubmissionStatus, listEventTurnsBefore } from '@/lib/api'
 import { Button } from '@/components/ui/button'
+import { PanelState } from '@/components/ui/panel-state'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { pendingSubmissionsChanged, readPendingSubmissions, removePendingSubmission, savePendingSubmission, type PendingSubmission, type SubmissionStatus } from '@/lib/pending-submissions'
 
@@ -85,6 +87,10 @@ type Props = {
   focusedEventRequest?: number
   onVisibleSequenceRangeChange?: (range: TranscriptSequenceRange | null) => void
   offline?: boolean
+  focusPendingRequest?: boolean
+  onRequestFocused?: () => void
+  externalInsertion?: PromptInsertion | null
+  onExternalInserted?: (insertion: PromptInsertion, error?: string) => void
   onSelectParent?: (sessionID: string) => void
 }
 
@@ -125,6 +131,10 @@ function SessionDetailContent({
   focusedEventRequest = 0,
   onVisibleSequenceRangeChange,
   offline = false,
+  focusPendingRequest,
+  onRequestFocused,
+  externalInsertion,
+  onExternalInserted,
   onSelectParent,
 }: Props) {
   const bottomInsetRef = useRef<HTMLDivElement>(null)
@@ -184,6 +194,11 @@ function SessionDetailContent({
     () => (session?.status === 'running' ? pendingPermissionRequests(statusEvents) : []),
     [session?.status, statusEvents],
   )
+  const controlsDisabled = offline || streamState !== 'connected'
+  const missingApproval = !offline && session?.status === 'running' && streamState === 'connected' &&
+    (session.pending_permission_count ?? 0) > permissionRequests.length
+  const missingQuestion = !offline && session?.status === 'running' && streamState === 'connected' &&
+    session.pending_input && !userInputRequest
   const blockingUserInput = Boolean(userInputRequest && userInputRequest.delivery !== 'async')
   const thinking = useMemo(
     () => session?.status === 'running' && !blockingUserInput && activeThinking(statusEvents),
@@ -381,6 +396,17 @@ function SessionDetailContent({
     } finally { setCheckingSubmission(false) }
   }
 
+  useEffect(() => {
+    if (!focusPendingRequest) return
+    const target = bottomInsetRef.current?.querySelector<HTMLElement>('[data-request-target]')
+    if (!target) return
+    const frame = requestAnimationFrame(() => {
+      target.focus({ preventScroll: true })
+      onRequestFocused?.()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [focusPendingRequest, onRequestFocused, permissionRequests.length, userInputRequest, missingApproval, missingQuestion])
+
   useLayoutEffect(() => {
     const element = bottomInsetRef.current
     if (!element) {
@@ -406,53 +432,29 @@ function SessionDetailContent({
     const observer = new ResizeObserver(() => updateHeight())
     observer.observe(target)
     return () => observer.disconnect()
-  }, [offline, session?.id, userInputRequest, permissionRequests.length])
+  }, [offline, session?.id, userInputRequest, permissionRequests.length, missingApproval, missingQuestion])
 
-  if (!session) {
-    if (resolvingSessionID) {
-      if (offline) {
-        return (
-          <section className="command-workspace flex h-full w-full min-h-0 flex-col items-center justify-center overflow-hidden p-8 text-center">
-            <WifiOff className="mb-3 size-6 text-muted-foreground" aria-hidden="true" />
-            <h2 className="text-lg font-semibold">Session unavailable offline</h2>
-            <p className="mt-2 max-w-sm text-sm text-muted-foreground">
-              This session has not been saved on this device yet. It will load when the server reconnects.
-            </p>
-          </section>
-        )
-      }
-      return (
-        <section className="command-workspace flex h-full w-full min-h-0 flex-col items-center justify-center overflow-hidden p-8 text-center">
-          <Loader2 className="mb-3 size-5 animate-spin text-muted-foreground" aria-hidden="true" />
-          <h2 className="text-lg font-semibold">Loading session...</h2>
-          <p className="mt-2 max-w-sm text-sm text-muted-foreground">Loading session details and chat history.</p>
-        </section>
-      )
-    }
-
+  if (!session && resolvingSessionID && offline) {
     return (
-      <section className="command-workspace flex h-full w-full min-h-0 flex-col items-center justify-center overflow-hidden p-8 text-center">
-        <h2 className="text-lg font-semibold">No session selected</h2>
-        {errorMessage ? (
-          <p role="alert" className="mt-2 max-w-sm text-sm text-destructive">
-            {errorMessage}
-          </p>
-        ) : (
-          <p className="mt-2 max-w-sm text-sm text-muted-foreground">
-            Create or select a session to monitor agent work.
-          </p>
-        )}
-      </section>
+      <PanelState kind="offline" title="Session unavailable offline">
+        This session has not been saved on this device yet. It will load when the server reconnects.
+      </PanelState>
     )
   }
 
-  if (resolvingSessionID && streamState === 'loading' && events.length === 0) {
+  if (resolvingSessionID && (!session || (streamState === 'loading' && events.length === 0))) {
     return (
-      <section className="command-workspace flex h-full w-full min-h-0 flex-col items-center justify-center overflow-hidden p-8 text-center">
-        <Loader2 className="mb-3 size-5 animate-spin text-muted-foreground" aria-hidden="true" />
-        <h2 className="text-lg font-semibold">Loading session...</h2>
-        <p className="mt-2 max-w-sm text-sm text-muted-foreground">Loading session details and chat history.</p>
-      </section>
+      <PanelState kind="loading" title="Loading session...">
+        Loading session details and chat history.
+      </PanelState>
+    )
+  }
+
+  if (!session) {
+    return (
+      <PanelState kind={errorMessage ? 'error' : 'empty'} title="No session selected">
+        {errorMessage || 'Create or select a session to monitor agent work.'}
+      </PanelState>
     )
   }
 
@@ -463,14 +465,16 @@ function SessionDetailContent({
   return (
     <section className="relative h-full w-full min-h-0 overflow-hidden bg-transparent">
       <div className="absolute inset-0 overflow-hidden">
+        <div className="session-transcript-area">
         <ChatTranscript
+          agentLabel={agentLabels[session.agent_type]}
+          roleLabel={session.parent_session_id ? 'Child' : (session.child_count ?? 0) > 0 ? 'Lead' : undefined}
           key={session.id}
           events={events}
           optimisticUserMessages={visibleOptimisticUserMessages}
           loading={!offline && streamState === 'loading'}
           error={errorMessage}
           emptyMessage={offline ? "This session's history hasn't been saved on this device yet." : undefined}
-          topInset="sessionHeader"
           bottomInsetHeight={bottomInsetHeight}
           pinToLatestOnMount
           autoScroll={!offline && session.status === 'running' && !blockingUserInput}
@@ -492,6 +496,7 @@ function SessionDetailContent({
           focusRequest={focusedEventRequest}
           onVisibleSequenceRangeChange={onVisibleSequenceRangeChange}
         />
+        </div>
         <div
           data-testid="mobile-floating-session-header"
           className="mobile-floating-header-shell pointer-events-none absolute inset-x-0 z-20 p-3 lg:hidden"
@@ -501,18 +506,16 @@ function SessionDetailContent({
             headerActions={headerActions}
             leadingAction={mobileLeadingAction}
             onSelectParent={onSelectParent}
-            showParentSession={false}
           />
         </div>
         <div
           data-testid="floating-session-header"
-          className="pointer-events-none absolute inset-x-0 top-0 z-20 hidden p-3 lg:block"
+          className="session-toolbar pointer-events-none absolute inset-x-0 top-0 z-20 hidden p-3 lg:block"
         >
           <ChatSessionHeader
             session={session}
             headerActions={headerActions}
             onSelectParent={onSelectParent}
-            showParentSession={false}
           />
         </div>
       </div>
@@ -531,8 +534,14 @@ function SessionDetailContent({
               <span>Offline · Showing saved history. Drafts stay on this device.</span>
             </div>
           ) : null}
-          <PermissionQueue requests={permissionRequests} onResolve={onResolvePermission} />
-          <UserInputCard key={userInputRequest?.requestID} request={userInputRequest} disabled={offline} onAnswer={onAnswerUserInput} />
+          {(missingApproval || missingQuestion) && (
+            <p role="status" data-request-target tabIndex={-1} className="mx-3 rounded-md border border-border bg-card px-3 py-2 text-sm text-warning">
+              {missingApproval && 'An approval is pending. The full request is unavailable here.'}
+              {missingQuestion && ' A question is pending. Its details are unavailable here.'}
+            </p>
+          )}
+          <PermissionQueue key={permissionRequests[0]?.seq} requests={permissionRequests} disabled={controlsDisabled} onResolve={onResolvePermission} />
+          <UserInputCard key={userInputRequest?.seq} request={userInputRequest} disabled={controlsDisabled} onAnswer={onAnswerUserInput} />
           {recoverableSubmissions.length > 0 || pendingError ? (
             <section aria-label="Pending message recovery" className="mx-3 max-h-64 overflow-auto rounded-lg border border-border bg-background p-3 text-xs">
               <p role="status">Message awaiting confirmation. It is saved on this device; nothing is automatically resent.</p>
@@ -603,8 +612,8 @@ function SessionDetailContent({
             onError={onErrorMessageChange}
             onFocus={onComposerFocus}
             focusRequest={composerFocusRequest}
-            promptInsertion={promptInsertion}
-            onPromptInserted={handlePromptInserted}
+            promptInsertion={promptInsertion ?? externalInsertion}
+            onPromptInserted={promptInsertion ? handlePromptInserted : onExternalInserted}
             offline={offline}
             submissionBlocked={!pendingLoaded || pendingSubmissions.length > 0}
             goalControl={session.archived_at ? undefined : {
@@ -690,19 +699,14 @@ export function ChatSessionHeader({
         )}
       >
         {leadingAction ? <div className="shrink-0">{leadingAction}</div> : null}
+        {showParentSession && session.parent_session_id && onSelectParent && (
+          <button type="button" className="return-parent" aria-label="Back to parent session" title="Back to parent session"
+            onClick={() => onSelectParent(session.parent_session_id!)}>
+            <ArrowLeft className="size-4"/><span>Parent</span>
+          </button>
+        )}
         <div className="min-w-0 flex-1">
           <SessionTitle title={session.title} />
-          {showParentSession && session.parent_session_id ? (
-            <button
-              type="button"
-              onClick={() => onSelectParent?.(session.parent_session_id!)}
-              disabled={!onSelectParent}
-              className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground disabled:pointer-events-none"
-            >
-              <GitBranch className="size-3" />
-              Parent session
-            </button>
-          ) : null}
         </div>
         {headerActions}
       </div>

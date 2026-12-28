@@ -1,12 +1,13 @@
 import * as ContextMenu from '@radix-ui/react-context-menu'
-import { Archive, Bell, BellOff, BookOpen, ChevronDown, ChevronRight, ChevronsDownUp, FolderInput, GitBranch, LayoutDashboard, MessageSquare, Pin, Plus, RotateCcw, Search } from 'lucide-react'
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { Archive, Bell, BellOff, BookOpen, ChevronDown, ChevronRight, ChevronsDownUp, FolderInput, GitBranch, LayoutDashboard, MessageSquare, Pin, Plus, RotateCcw, Search, SquarePen } from 'lucide-react'
+import { useEffect, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { useSessionGroupPreference } from '@/hooks/use-session-group-preference'
 import { agentLabels, type Session } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { StatusBadge } from '@/components/status-badge'
-import { sessionAttention } from '@/lib/session-attention'
+import { sessionProjection } from '@/lib/session-projection'
+import { splitSessionTitle } from '@/lib/session-title'
 import { cn } from '@/lib/utils'
 import './session-list.css'
 
@@ -35,7 +36,7 @@ type Props = {
   createDisabled?: boolean
   notificationAction?: ReactNode
   appMenuAction?: ReactNode
-  variant?: 'full' | 'embedded'
+  variant?: 'full' | 'embedded' | 'integrated'
 }
 
 export function SessionList({
@@ -80,14 +81,14 @@ export function SessionList({
       aria-label="Sessions"
       className={cn(
         'session-sidebar flex h-full w-full min-h-0 min-w-0 flex-col',
-        variant === 'full' ? 'command-sidebar border-r border-border/70' : 'bg-transparent',
+        variant !== 'embedded' ? 'command-sidebar border-r border-border/70' : 'bg-transparent',
       )}
     >
       {showHeader ? (
         <div className="flex items-center justify-between gap-3 border-b border-border/70 p-4">
           <button
             type="button"
-            aria-label="Open overview"
+            aria-label="Open home"
             onClick={onOverview}
             className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
@@ -109,10 +110,11 @@ export function SessionList({
         </div>
       ) : null}
 
-      <div className="border-b border-border/70 p-2.5">
+      {variant !== 'integrated' && <div className="border-b border-border/70 p-2.5">
         <button
           type="button"
           onClick={onOverview}
+          aria-keyshortcuts={navigationShortcuts('O')}
           aria-current={overviewSelected ? 'page' : undefined}
           className={cn(
             'group flex h-10 w-full items-center gap-2.5 rounded-md border border-transparent px-2.5 py-2 text-left text-sm font-medium transition-colors hover:border-border/70 hover:bg-background/54 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
@@ -120,12 +122,13 @@ export function SessionList({
           )}
         >
           <LayoutDashboard className="size-4 text-muted-foreground" />
-          <span className="flex-1">Overview</span>
+          <span className="flex-1">Home</span>
           <ShortcutReveal shortcut="O" />
         </button>
         <button
           type="button"
           onClick={onUserSkills}
+          aria-keyshortcuts={navigationShortcuts('S')}
           aria-current={userSkillsSelected ? 'page' : undefined}
           className={cn(
             'group mt-0.5 flex h-10 w-full items-center gap-2.5 rounded-md border border-transparent px-2.5 py-2 text-left text-sm font-medium transition-colors hover:border-border/70 hover:bg-background/54 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
@@ -138,6 +141,7 @@ export function SessionList({
         </button>
         <button
           type="button"
+          aria-keyshortcuts={navigationShortcuts('K')}
           aria-label="Search"
           disabled={!onSearch}
           onClick={onSearch}
@@ -147,10 +151,10 @@ export function SessionList({
           <span className="flex-1">Search</span>
           <ShortcutReveal shortcut="K" />
         </button>
-      </div>
+      </div>}
 
-      <div className="flex h-10 shrink-0 items-center justify-between pl-5 pr-4 text-muted-foreground">
-        <h2 className="text-[11px] font-semibold uppercase tracking-widest">Sessions</h2>
+      <div className="flex h-10 shrink-0 items-center gap-1 px-3 text-muted-foreground">
+        <h2 className="mr-auto pl-1 text-[11px] font-semibold uppercase tracking-widest">Sessions</h2>
         {parents.length > 0 && (
           <button
             type="button"
@@ -160,7 +164,13 @@ export function SessionList({
             disabled={!treeRows.some(row => row.hasChildren && !collapsedSessionIDs.has(row.session.id))}
             onClick={() => collapseSessionGroups(parents)}
           >
-            <ChevronsDownUp className="size-4" />
+            <ChevronsDownUp className="size-4" aria-hidden="true" />
+          </button>
+        )}
+        {variant === 'integrated' && (
+          <button type="button" aria-label="Create session" title="New session" disabled={createDisabled} onClick={onCreate}
+            className="grid size-7 place-items-center rounded hover:bg-muted hover:text-foreground disabled:opacity-40">
+            <SquarePen className="size-4" aria-hidden="true" />
           </button>
         )}
       </div>
@@ -172,8 +182,8 @@ export function SessionList({
         ) : sessions.length === 0 ? (
           <div className="p-4 text-sm text-muted-foreground">No sessions yet.</div>
         ) : (
-          <div className="session-list-rows px-2.5 pb-2.5">
-            {treeRows.map(({ session, depth, hasChildren, branches, summary }) => (
+          <div className="session-list-rows px-2 pb-2">
+            {treeRows.map(({ session, depth, hasChildren, childCount, branches, summary }) => (
               <SessionRow
                 key={session.id}
                 session={session}
@@ -182,7 +192,7 @@ export function SessionList({
                 summary={summary}
                 selected={selectedSessionID === session.id}
                 hasError={errorSessionIDs.has(session.id)}
-                attention={sessionAttention(session, lastSeenSeqBySession)}
+                attention={sessionProjection(session, lastSeenSeqBySession).attention}
                 mutePending={mutingSessionIDs.has(session.id)}
                 onMuteChange={onMuteChange ? () => onMuteChange(session.id, !session.muted) : undefined}
                 pinPending={pinningSessionIDs.has(session.id)}
@@ -195,6 +205,7 @@ export function SessionList({
                 onArchive={onArchive ? () => onArchive(session.id) : undefined}
                 depth={depth}
                 hasChildren={hasChildren}
+                childCount={childCount}
                 expanded={!collapsedSessionIDs.has(session.id)}
                 onToggle={() => toggleSessionGroup(session.id)}
               />
@@ -226,6 +237,7 @@ function SessionRow({
   branches,
   summary,
   hasChildren,
+  childCount,
   expanded,
   onToggle,
 }: {
@@ -233,7 +245,7 @@ function SessionRow({
   shortcut?: string
   selected: boolean
   hasError: boolean
-  attention: ReturnType<typeof sessionAttention>
+  attention: ReturnType<typeof sessionProjection>['attention']
   mutePending: boolean
   onMuteChange?: () => void
   pinPending: boolean
@@ -248,12 +260,36 @@ function SessionRow({
   branches: boolean[]
   summary?: ReturnType<typeof summarizeHiddenSessions>
   hasChildren: boolean
+  childCount: number
   expanded: boolean
   onToggle: () => void
 }) {
   const title = session.title || 'Untitled session'
+  const { ticket, label } = splitSessionTitle(title)
+  const exception = attention === 'pending-permission' ? 'Needs approval'
+    : attention === 'pending-input' ? 'Needs input'
+      : session.status === 'failed' ? 'Run failed' : hasError ? 'Session error' : ''
   const pinned = Boolean(session.pinned_at)
   const archived = Boolean(session.archived_at)
+  const provider = agentLabels[session.agent_type]
+  const timestamp = session.last_activity_at || session.updated_at
+  const recency = timestamp && Number.isFinite(Date.parse(timestamp))
+    ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(timestamp))
+    : ''
+  const recencyLabel = session.last_activity_at ? 'Last activity' : 'Last updated'
+
+  function openMenuAtRow(event: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+    event.preventDefault()
+    const { left, bottom } = event.currentTarget.getBoundingClientRect()
+    event.currentTarget.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: left,
+      clientY: bottom,
+    }))
+  }
+
 
   const row = (
     <div
@@ -263,6 +299,7 @@ function SessionRow({
       data-pinned={pinned ? 'true' : undefined}
       className="session-row"
       data-archived={archived || undefined}
+      data-exception={exception ? (exception.startsWith('Needs') ? 'waiting' : 'error') : undefined}
       style={{ '--depth': depth } as CSSProperties}
     >
       {branches.map((continues, level) => {
@@ -297,21 +334,28 @@ function SessionRow({
         onClick={onSelect}
         aria-current={selected ? 'true' : undefined}
         aria-label={archived ? `${title} archived` : title}
+        aria-description={[exception, provider, session.muted && 'Muted', childCount && (childCount + ' children'), 'Session menu: Shift+F10'].filter(Boolean).join(' · ')}
+        aria-keyshortcuts={[shortcut && navigationShortcuts(shortcut), 'Shift+F10'].filter(Boolean).join(' ')}
+        onKeyDown={openMenuAtRow}
         className="session-select"
-        title={`${title} · ${agentLabels[session.agent_type]}`}
+        title={[title, provider, recency && `${recencyLabel}: ${recency}`].filter(Boolean).join(' · ')}
       >
         <span className="session-status" title={summary?.label}>
           <StatusBadge className="size-full" status={session.status} attention={attention} hasError={hasError} />
           {summary && <span aria-hidden="true" className="session-child-status" data-state={summary.state} />}
         </span>
         <span className="session-identity">
-          <span className="truncate">{title}</span>
+          {ticket && <span className="session-ticket">{ticket}</span>}
+          <span className="session-name">
+            <span className="truncate">{label}</span>
+            {exception && <span className="session-exception">{exception}</span>}
+          </span>
+          {childCount > 0 && <span className="session-child-count">{childCount}</span>}
           {session.muted && (
             <span title="Session muted" aria-label="Session muted" role="img" className="shrink-0">
               <BellOff className="size-3.5 text-muted-foreground" aria-hidden="true" />
             </span>
           )}
-          <span aria-hidden="true" className="session-host">{agentLabels[session.agent_type]}</span>
         </span>
         {shortcut && <ShortcutReveal shortcut={shortcut} />}
       </button>
@@ -331,32 +375,38 @@ function SessionRow({
     </div>
   )
 
-  if (!onCreateChild && !onMove && !onArchive && !onPinChange && !onMuteChange) return row
-
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger asChild>{row}</ContextMenu.Trigger>
       <ContextMenu.Portal>
         <ContextMenu.Content
           collisionPadding={12}
-          className="z-50 min-w-52 overflow-hidden rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
+          aria-label="Session menu"
+          className="z-50 max-h-(--radix-context-menu-content-available-height) w-64 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
         >
+          <ContextMenu.Label className="space-y-0.5 px-2.5 py-2 text-xs text-muted-foreground">
+            <div className="wrap-anywhere text-sm font-medium text-popover-foreground">{title}</div>
+            <div className="session-host">{provider}{session.muted ? ' · Muted' : ''}</div>
+            {recency && <div>{recencyLabel} <time dateTime={timestamp}>{recency}</time></div>}
+            {shortcut && <div>Open session <kbd>{isMac() ? '⌘' : 'Ctrl '}{shortcut}</kbd></div>}
+          </ContextMenu.Label>
+          <ContextMenu.Separator className="my-1 h-px bg-border/70" />
           <ContextMenu.Item onSelect={onSelect} className={contextMenuItemClass}>
             <MessageSquare className="size-4 text-muted-foreground" aria-hidden="true" />
             Open
           </ContextMenu.Item>
-          <ContextMenu.Item
-            disabled={archived || childCreatePending || !onCreateChild}
+          {onCreateChild && <ContextMenu.Item
+            disabled={archived || childCreatePending}
             onSelect={onCreateChild}
             className={contextMenuItemClass}
           >
             <GitBranch className="size-4 text-muted-foreground" aria-hidden="true" />
             {childCreatePending ? 'Creating child…' : 'New child session'}
-          </ContextMenu.Item>
-          <ContextMenu.Item onSelect={onMove} disabled={!onMove} className={contextMenuItemClass}>
+          </ContextMenu.Item>}
+          {onMove && <ContextMenu.Item onSelect={onMove} className={contextMenuItemClass}>
             <FolderInput className="size-4 text-muted-foreground" aria-hidden="true" />
             Move under parent…
-          </ContextMenu.Item>
+          </ContextMenu.Item>}
           {onMuteChange && !archived ? (
             <ContextMenu.Item disabled={mutePending} onSelect={onMuteChange} className={contextMenuItemClass}>
               {session.muted
@@ -407,6 +457,7 @@ type SessionTreeRow = {
   branches: boolean[]
   summary?: ReturnType<typeof summarizeHiddenSessions>
   hasChildren: boolean
+  childCount: number
 }
 
 function buildSessionTreeRows(
@@ -436,7 +487,7 @@ function buildSessionTreeRows(
     const summary = collapsed.has(session.id) && descendants.length
       ? summarizeHiddenSessions(descendants, children, errors, lastSeen)
       : undefined
-    rows.push({ session, branches, depth: branches.length, hasChildren: descendants.length > 0, summary })
+    rows.push({ session, branches, depth: branches.length, hasChildren: descendants.length > 0, childCount: descendants.length, summary })
     if (!collapsed.has(session.id)) {
       descendants.forEach((child, index) => visit(child, [...branches, index < descendants.length - 1]))
     }
@@ -458,7 +509,7 @@ function summarizeHiddenSessions(
     pending.push(...(children.get(child.id) ?? []))
     if (child.muted || child.archived_at) continue
 
-    const attention = sessionAttention(child, lastSeen)
+    const attention = sessionProjection(child, lastSeen).attention
     if (errors.has(child.id) || child.status === 'failed') counts.error++
     else if (attention === 'pending-input' || attention === 'pending-permission') counts.waiting++
     else if (attention === 'unseen-idle') counts.unseen++
@@ -478,6 +529,10 @@ function summarizeHiddenSessions(
 
 function isMac() {
   return navigator.platform.toLowerCase().includes('mac')
+}
+
+function navigationShortcuts(shortcut: string) {
+  return `Meta+${shortcut} Control+${shortcut}`
 }
 
 function useShortcutModifier() {

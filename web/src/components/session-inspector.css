@@ -1,0 +1,102 @@
+.session-inspector {
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: hsl(var(--secondary-foreground));
+  font-size: var(--control-text);
+}
+
+.session-inspector > * { flex: none; }
+.inspector-section {
+  padding: var(--panel-inset);
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+.inspector-section h3, .inspector-heading {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  color: hsl(var(--foreground));
+  font-weight: 650;
+  font-size: .875rem;
+}
+.inspector-heading { justify-content: space-between; margin-block: -.25rem 0; }
+.inspector-section .request-count, .inspector-section .file-count {
+  background: hsl(var(--foreground) / .08);
+  font-size: var(--text-meta);
+  font-weight: 500;
+  line-height: 1.125rem;
+  padding-inline: .3rem;
+  border-radius: .3rem;
+}
+
+.inspector-section .request-count, .request-list small, .request-list svg:first-child {
+  color: hsl(var(--warning));
+}
+.inspector-section .request-count { background: hsl(var(--warning) / .12); }
+.inspector-note, .request-list small, .recent-activity time {
+  font-size: var(--text-meta);
+  line-height: 1rem;
+}
+.inspector-note, .recent-activity time { color: hsl(var(--muted-foreground)); }
+.inspector-note { margin-top: .5rem; }
+.inspector-section svg { width: .875rem; height: .875rem; flex: none; }
+.inspector-section :is(.request-list, .recent-activity, .inspector-files) { margin: .5rem -.35rem 0; }
+.inspector-section :is(.request-list, .recent-activity, .inspector-files) button {
+  display: grid;
+  grid-template-columns: .875rem minmax(0, 1fr) auto;
+  width: 100%;
+  min-height: calc(var(--session-row) - 3px);
+  align-items: center;
+  text-align: left;
+  padding: .2rem .35rem;
+  gap: .55rem;
+  border-radius: .35rem;
+  font-variant-numeric: tabular-nums;
+}
+.inspector-section button:not(:disabled) { cursor: pointer; }
+.inspector-section button:not(:disabled):hover { background: hsl(var(--hover)); }
+.inspector-section .request-list button { min-height: var(--session-exception-row); }
+.request-list button > span { display: grid; min-width: 0; line-height: 1.1rem; font-weight: 500; }
+.request-list small { font-weight: 400; }
+.recent-activity .lucide-circle-check { color: hsl(var(--link)); }
+.recent-activity button[data-failed], .inspector-files b:is([data-status=conflicted],[data-status=deleted]) { color: hsl(var(--destructive)); }
+.inspector-files b { color: hsl(var(--warning)); font-weight: 600; }
+.inspector-files b:is([data-status=untracked],[data-status=added]) { color: hsl(var(--link)); }
+.recent-activity time, .inspector-files { font-family: var(--font-code); font-size: var(--text-meta); }
+.inspector-link {
+  display: inline-flex;
+  align-items: center;
+  margin: .4rem 0 -.15rem -.25rem;
+  padding: .25rem;
+  gap: .3rem;
+  color: hsl(var(--link));
+  border-radius: .25rem;
+  font-weight: 500;
+}
+.inspector-usage > div:first-child span { font-size: var(--text-meta); }
+.inspector-usage > div:first-child > div:first-child > span:first-child {
+  color: hsl(var(--foreground));
+  font-weight: 650;
+  font-size: .875rem;
+}
+.inspector-usage > div:first-child > div:first-child > div > span:last-child { display: none; }
+.inspector-usage [role=meter] { margin-top: .625rem; background: hsl(var(--border)); }
+.inspector-metrics > div { background: transparent; text-align: left; padding: 0; }
+.inspector-metrics > div > p:first-child { font-size: .9375rem; color: hsl(var(--foreground)); }
+.inspector-metrics > div > p + p { text-transform: none; letter-spacing: 0; font-size: var(--text-meta); }
+.inspector-utility { margin: 0; padding: var(--panel-inset); height: clamp(17rem, 40dvh, 26rem); }
+.inspector-utility[data-content=blank] { display: none; }
+.inspector-utility[data-content=files] { order: 2; border-top: 1px solid hsl(var(--border)); }
+.inspector-utility[data-content=files] > section, .inspector-management > section {
+  border: none;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.inspector-management { padding: var(--panel-inset); }
+.inspector-management button { font-size: var(--control-text); }
+@media (pointer: coarse) {
+  .inspector-section :is(.request-list, .recent-activity, .inspector-files) button { min-height: var(--session-row); }
+  .inspector-link { min-height: var(--control-small); }
+}

@@ -103,21 +103,11 @@ test('session rows are keyboard selectable', async () => {
   expect(onSelect).toHaveBeenCalledWith('sess_running')
 })
 
-test('session rows show status as a dot indicator', () => {
+test('session rows show a named activity indicator', () => {
   render(<SessionListHarness />)
 
-  expect(screen.getByRole('img', { name: 'Session status: running' })).toHaveClass(
-    'animate-pulse',
-    'bg-[hsl(var(--success))]',
-  )
+  expect(screen.getByRole('img', { name: 'Session status: running' })).toHaveAttribute('data-state', 'running')
   expect(screen.queryByText('running')).not.toBeInTheDocument()
-})
-
-test('session rows show the agent only as a lightweight hover badge and omit update time metadata', () => {
-  const { container } = render(<SessionListHarness sessions={[sessions[0]]} />)
-
-  expect(screen.getByText('Fake')).toHaveClass('session-host')
-  expect(container.querySelector('.session-row-meta')).not.toBeInTheDocument()
 })
 
 test.each([
@@ -125,22 +115,87 @@ test.each([
   ['claude', 'Claude'],
   ['opencode', 'OpenCode'],
   ['pi', 'Pi'],
-] as const)('session rows label the %s agent badge as %s', (agentType, label) => {
-  render(<SessionListHarness sessions={[{ ...sessions[0], agent_type: agentType }]} />)
+] as const)('session menu exposes %s and recency on demand', async (agentType, label) => {
+  const user = userEvent.setup()
+  const onSelect = vi.fn()
+  const activity = '2026-06-12T16:02:00Z'
+  render(<SessionListHarness sessions={[{ ...sessions[0], agent_type: agentType, last_activity_at: activity }]} onSelect={onSelect} />)
 
-  expect(screen.getByText(label)).toHaveClass('session-host')
+  const row = screen.getByRole('button', { name: 'Running work' })
+  expect(row).toHaveAccessibleDescription(new RegExp(label))
+  expect(screen.queryByText('Last activity')).not.toBeInTheDocument()
+  row.focus()
+  await user.keyboard('{Shift>}{F10}{/Shift}')
+
+  const menu = await screen.findByRole('menu', { name: 'Session menu' })
+  expect(within(menu).getByText(label)).toBeInTheDocument()
+  expect(menu.querySelector('time')).toHaveAttribute('datetime', activity)
+  expect(onSelect).not.toHaveBeenCalled()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  expect(row).toHaveFocus()
+})
+
+test('touch hold exposes muted session details and actions without opening the session', async () => {
+  const onSelect = vi.fn()
+  const onMuteChange = vi.fn()
+  render(<SessionListHarness sessions={[{ ...sessions[0], muted: true }]} onSelect={onSelect} onMuteChange={onMuteChange} />)
+
+  const row = screen.getByRole('button', { name: 'Running work' })
+  fireEvent.pointerDown(row, { pointerType: 'touch', clientX: 60, clientY: 25 })
+  const unmute = await screen.findByRole('menuitem', { name: 'Unmute session' })
+  fireEvent.pointerUp(row, { pointerType: 'touch' })
+  expect(screen.getByText('Fake · Muted')).toBeInTheDocument()
+  fireEvent.click(unmute)
+  expect(onMuteChange).toHaveBeenCalledWith('sess_running', false)
+  expect(onSelect).not.toHaveBeenCalled()
+})
+
+test('keeps short ticket labels and full titles distinct in a dense tree through live changes', () => {
+  const parent = { ...sessions[0], pinned_at: sessions[0].created_at }
+  const approval = {
+    ...sessionFixture('atl_291', 'ATL-291 · Mobile navigation — Refresh drawer snapshots'),
+    parent_session_id: parent.id,
+    pending_permission_count: 1,
+  }
+  const sibling = {
+    ...sessionFixture('atl_278', 'ATL-278 · Mobile navigation — Confirm back gesture'),
+    parent_session_id: parent.id,
+  }
+  const { rerender } = render(<SessionListHarness sessions={[parent, approval, sibling]} />)
+  const approvalButton = screen.getByRole('button', { name: approval.title })
+  const siblingButton = screen.getByRole('button', { name: sibling.title })
+  expect(approvalButton).toHaveTextContent('ATL-291Mobile navigationNeeds approval')
+  expect(siblingButton).toHaveTextContent('ATL-278Mobile navigation')
+  const approvalRow = approvalButton.closest('.session-row')
+  expect(approvalRow).toHaveAttribute('data-exception', 'waiting')
+  expect(approvalRow?.querySelector('.session-guide')).toBeInTheDocument()
+  siblingButton.focus()
+
+  rerender(<SessionListHarness sessions={[parent, { ...approval, pending_permission_count: 0 }, sibling]} />)
+  expect(screen.getByRole('button', { name: approval.title })).toBe(approvalButton)
+  expect(approvalRow).not.toHaveAttribute('data-exception')
+  expect(siblingButton).toHaveFocus()
+  expect(siblingButton).toHaveAttribute('aria-keyshortcuts', expect.stringContaining('+3'))
+  const modifier = navigator.platform.toLowerCase().includes('mac') ? 'Meta' : 'Control'
+  fireEvent.keyDown(window, { key: modifier })
+  expect(screen.getByRole('complementary', { name: 'Sessions' })).toHaveAttribute('data-shortcuts')
+  fireEvent.keyUp(window, { key: modifier })
+  expect(screen.getByRole('complementary', { name: 'Sessions' })).not.toHaveAttribute('data-shortcuts')
+
+  fireEvent.contextMenu(siblingButton)
+  const menu = screen.getByRole('menu', { name: 'Session menu' })
+  expect(within(menu).getByText(sibling.title)).toBeInTheDocument()
+  expect(menu.querySelector('time')).toHaveAttribute('datetime', sibling.updated_at)
 })
 
 test('selected session row still shows the session status indicator', () => {
   render(<SessionListHarness selectedSessionID="sess_running" />)
 
-  expect(screen.getByRole('img', { name: 'Session status: running' })).toHaveClass(
-    'animate-pulse',
-    'bg-[hsl(var(--success))]',
-  )
+  expect(screen.getByRole('img', { name: 'Session status: running' })).toHaveAttribute('data-state', 'running')
 })
 
-test('session row keeps a red dot for a transient chat error when it is not selected', () => {
+test('session row keeps an error indicator for a transient chat error when it is not selected', () => {
   render(
     <SessionListHarness
       selectedSessionID="sess_failed"
@@ -149,20 +204,18 @@ test('session row keeps a red dot for a transient chat error when it is not sele
   )
 
   const status = screen.getByRole('img', { name: 'Session has an error' })
-  expect(status).toHaveClass('bg-destructive')
+  expect(status).toHaveAttribute('data-state', 'error')
   expect(status).not.toHaveClass('animate-pulse', 'bg-[hsl(var(--success))]')
 })
 
-test('session rows show pending input with a pulsing yellow indicator', () => {
+test('session rows show pending input with a named exception', () => {
   render(<SessionListHarness sessions={[{ ...sessions[0], pending_input: true }]} />)
 
-  expect(screen.getByRole('img', { name: 'Session pending user input' })).toHaveClass(
-    'animate-pulse',
-    'bg-[hsl(var(--warning))]',
-  )
+  expect(screen.getByRole('img', { name: 'Session pending user input' })).toHaveAttribute('data-state', 'pending-input')
+  expect(screen.getByText('Needs input')).toBeInTheDocument()
 })
 
-test('idle session rows show unseen results with a solid yellow indicator', () => {
+test('idle session rows show unseen results with a separate unread indicator', () => {
   render(
     <SessionListHarness
       sessions={[{ ...sessions[0], status: 'idle', event_count: 8, last_event_seq: 8 }]}
@@ -170,7 +223,7 @@ test('idle session rows show unseen results with a solid yellow indicator', () =
     />,
   )
 
-  expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveClass('bg-[hsl(var(--warning))]')
+  expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveAttribute('data-state', 'unseen-idle')
   expect(screen.getByRole('img', { name: 'Session has unseen results' })).not.toHaveClass('animate-pulse')
 })
 
@@ -515,4 +568,18 @@ test('hidden descendants prioritize errors, requests, unseen results and running
   expect(indicator()).toHaveAttribute('data-state', 'error')
   rerender(<SessionListHarness sessions={[root, child]} />)
   expect(indicator()).toBeNull()
+})
+
+test('compact issue names preserve the entire accessible source and show only exceptional second lines', () => {
+  const title = 'ABC-183 · Account settings — Replace button'
+  const item = { ...sessions[0], title, pending_permission_count: 1 }
+  const view = render(<SessionListHarness sessions={[item, sessions[1]]} />)
+  const row = screen.getByRole('button', { name: title })
+  expect(within(row).getByText('ABC-183')).toBeInTheDocument()
+  expect(within(row).getByText('Account settings')).toBeInTheDocument()
+  expect(within(row).getByText('Needs approval')).toBeInTheDocument()
+  expect(screen.getByText('Run failed')).toBeInTheDocument()
+  view.rerender(<SessionListHarness sessions={[{ ...item, muted: true }, { ...sessions[1], status: 'idle' }]} />)
+  expect(screen.queryByText('Needs approval')).toBeNull()
+  expect(view.container.querySelectorAll('.session-exception')).toHaveLength(0)
 })

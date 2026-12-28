@@ -42,6 +42,7 @@ export function ThemeToggle({ preference, resolvedTheme, onToggle, showTooltip =
 
 function themeLabel(preference: ThemePreference) {
   if (preference === 'system') return 'System'
-  if (preference === 'dark') return 'Dark'
-  return 'Light'
+  if (preference === 'dark') return 'Midnight'
+  if (preference === 'forest') return 'Forest'
+  return 'Paper'
 }

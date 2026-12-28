@@ -29,6 +29,7 @@ import { SignalField } from '@/components/signal-field'
 import { WorkspaceFileBrowser } from '@/components/workspace-files'
 import { cn } from '@/lib/utils'
 import { ContextTokenMeter } from '@/components/context-token-meter'
+import { SessionInspector, type InspectorContext } from '@/components/session-inspector'
 import { formatTokenCount } from '@/lib/token-count'
 
 type Props = {
@@ -63,6 +64,8 @@ type Props = {
   offline?: boolean
   debugEnabled?: boolean
   onToggleDebug?: () => void
+  inspector?: InspectorContext
+  usage?: TokenUsageSummary | null
 }
 
 export function RunHealthRail({
@@ -97,6 +100,8 @@ export function RunHealthRail({
   offline = false,
   debugEnabled = false,
   onToggleDebug,
+  inspector,
+  usage,
 }: Props) {
   const desktopLayout = useDesktopLayout()
   const [blocksMounted, setBlocksMounted] = useState(contentMode === 'blocks')
@@ -106,7 +111,7 @@ export function RunHealthRail({
     if (contentMode === 'blocks') setBlocksMounted(true)
   }, [contentMode])
   const latestEvent = events.at(-1)
-  const tokenUsage = latestTokenUsage(activityEvents)
+  const tokenUsage = usage === undefined ? latestTokenUsage(activityEvents) : usage
   const providerCumulativeTokenCount = tokenUsage?.kind === 'context' ? 0 : (tokenUsage?.total.totalTokens ?? 0)
   const cumulativeTokenCount = Math.max(
     session?.token_count ?? 0,
@@ -129,29 +134,35 @@ export function RunHealthRail({
   const compacting = session?.status === 'running' && Boolean(activeRunActivity(activityEvents)?.compactingSince)
   const thinkingActive = session?.status === 'running' && !compacting && activeThinking(activityEvents)
 
+  const integrated = inspector && session
+  const menu = (
+    <div className="flex items-center gap-1">
+      {showContentSlot && <RailContentPicker mode={contentMode} onChange={onContentModeChange} />}
+      <ActiveChatDot active={Boolean(session)} running={session?.status === 'running'} state={streamState} error={streamError} />
+    </div>
+  )
+  const metrics = (
+    <div className="inspector-metrics mt-3 grid grid-cols-3 gap-2">
+      <Metric label="Events" value={totalEventCount} />
+      <Metric label="Tools" value={totalToolCount} />
+      <Metric label="Tokens" value={cumulativeTokenCount} />
+    </div>
+  )
+
   return (
-    <aside className="command-rail flex h-full w-full shrink-0 flex-col px-3 py-4">
+    <aside aria-label={integrated ? 'Inspector' : undefined}
+      className={cn('command-rail flex h-full w-full shrink-0 flex-col', integrated ? 'session-inspector subtle-scrollbar' : 'px-3 py-4')}>
+      {inspector && session ? (
+        <SessionInspector key={session.id} context={inspector} session={session} offline={offline}
+          events={activityEvents} visibleEvents={events} onSelectSeq={onSelectConversationSeq} actions={menu} />
+      ) : (
       <div className="space-y-3">
         <RailPanel>
           <div className="flex items-center justify-between gap-2">
             <RailSectionTitle icon={Activity} label="Activity" />
-            <div className="flex items-center gap-1">
-              {showContentSlot ? (
-                <RailContentPicker mode={contentMode} onChange={onContentModeChange} />
-              ) : null}
-              <ActiveChatDot
-                active={Boolean(session)}
-                running={session?.status === 'running'}
-                state={streamState}
-                error={streamError}
-              />
-            </div>
+            {menu}
           </div>
-          <div className="mt-3 grid grid-cols-3 gap-2">
-            <Metric label="Events" value={totalEventCount} />
-            <Metric label="Tools" value={totalToolCount} />
-            <Metric label="Tokens" value={cumulativeTokenCount} />
-          </div>
+          {metrics}
           <div className="mt-3 border-t border-border/60 pt-3">
             <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
               <Clock3 className="size-3" aria-hidden="true" />
@@ -168,9 +179,18 @@ export function RunHealthRail({
           </div>
         </RailPanel>
       </div>
+      )}
+
+      {integrated && (
+        <section className="inspector-section inspector-usage" aria-label="Resource usage">
+          <ContextTokenMeter compact usage={tokenUsage}/>
+          {metrics}
+        </section>
+      )}
 
       {showUtilityContent ? (
-        <div className={cn('mt-3 min-h-0 flex-1', !desktopLayout && 'hidden')}>
+        <div className={cn('mt-3 min-h-0 flex-1', !desktopLayout && 'hidden', integrated && 'inspector-utility')}
+          data-content={contentMode}>
           {desktopLayout && contentMode === 'files' ? (
             <WorkspaceFileBrowser
               session={session}
@@ -214,14 +234,14 @@ export function RunHealthRail({
         </div>
       ) : null}
 
-      <div className={cn('space-y-3 pt-3', showUtilityContent && 'mt-auto')}>
+      <div className={cn('space-y-3 pt-3', showUtilityContent && 'mt-auto', integrated && 'inspector-management')}>
         {showTokenPanel ? (
           <RailPanel>
-            <RailSectionTitle icon={Gauge} label="Tokens" />
+            <RailSectionTitle icon={Gauge} label={integrated ? 'Token details' : 'Tokens'} />
             {tokenUsage ? (
-              <TokenUsageView usage={tokenUsage} cumulativeTokenCount={cumulativeTokenCount} />
+              <TokenUsageView usage={tokenUsage} cumulativeTokenCount={cumulativeTokenCount} hideContext={!!integrated} />
             ) : (
-              <TokenUsageEmptyState />
+              !integrated && <TokenUsageEmptyState />
             )}
             {supportsClear ? (
               <ContextActions
@@ -389,13 +409,13 @@ function Metric({ label, value }: { label: string; value: number }) {
   )
 }
 
-function TokenUsageView({ usage, cumulativeTokenCount }: { usage: TokenUsageSummary; cumulativeTokenCount: number }) {
+function TokenUsageView({ usage, cumulativeTokenCount, hideContext }: { usage: TokenUsageSummary; cumulativeTokenCount: number; hideContext: boolean }) {
   const contextOnly = usage.kind === 'context'
   const cachedPercent = usage.total.inputTokens > 0 ? usage.total.cachedInputTokens / usage.total.inputTokens : 0
 
   return (
     <div className="mt-3">
-      <ContextTokenMeter usage={usage} />
+      {!hideContext && <ContextTokenMeter usage={usage} />}
       {contextOnly ? (
         usage.cost ? (
           <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{formatCost(usage.cost)} cost</p>

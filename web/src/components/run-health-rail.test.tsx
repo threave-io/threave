@@ -1019,3 +1019,33 @@ function jsonResponse(body: unknown, status = 200) {
     headers: { 'Content-Type': 'application/json' },
   })
 }
+
+test('inspector scopes requests to the current family and opens only usable workspace paths', async () => {
+  const user = userEvent.setup()
+  const child = { ...session, id: 'child', parent_session_id: session.id, pending_input: true, title: 'Cart' }
+  const context = {
+    sessions: [session, child, { ...child, id: 'other', parent_session_id: 'unrelated', title: 'Other project' }],
+    read: {}, onOpenRequest: vi.fn(), onOpenPath: vi.fn(), onShowFiles: vi.fn(),
+    git: { modified: 1, added: 1, deleted: 1, changes: [
+      { path: 'cart.ts', status: 'modified' },
+      { path: 'temp', status: 'untracked', directory: true },
+      { path: 'old.ts', status: 'deleted' },
+    ] },
+  }
+  const props = { session, events: [], streamState: 'connected' as const, streamError: '',
+    inspector: context, showUtilityContent: false, onToggleArchive: vi.fn() }
+  const { rerender } = render(<RunHealthRail {...props} />)
+  expect(screen.queryByText('Other project')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Needs input · Cart' }))
+  expect(context.onOpenRequest).toHaveBeenCalledWith('child')
+  await user.click(screen.getByRole('button', { name: 'cart.ts · modified' }))
+  expect(context.onOpenPath).toHaveBeenCalledWith('cart.ts')
+  expect(screen.getByRole('button', { name: 'old.ts · deleted' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'temp · untracked' })).toBeDisabled()
+  rerender(<RunHealthRail {...props} offline />)
+  expect(screen.getByRole('button', { name: 'Needs input · Cart' })).toBeDisabled()
+  expect(screen.queryByText('cart.ts')).toBeNull()
+  rerender(<RunHealthRail {...props} inspector={{ ...context, sessions: [session], git: null }} />)
+  expect(screen.queryByRole('region', { name: 'Waiting for you' })).toBeNull()
+  expect(screen.getByText('Git status unavailable')).toBeInTheDocument()
+})

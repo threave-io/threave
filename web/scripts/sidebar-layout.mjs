@@ -63,6 +63,7 @@ try {
     return {
       depth: Number(row.dataset.lineageDepth),
       height: row.offsetHeight,
+      exception: !!row.dataset.exception,
       center: dot.left + dot.width / 2,
       name: box('.truncate').left,
       pin: box('.session-pin').left,
@@ -125,10 +126,11 @@ try {
     await page.locator('#root').evaluate((root, width) => root.style.width = width + 'px', width)
     const resting = await measure()
     for (const [id, item] of resting.entries()) {
-      assert.equal(item.center, resting[0].center + item.depth * 24)
-      assert.equal(item.name, resting[0].name + item.depth * 24)
+      assert.equal(item.center, resting[0].center + item.depth * 18)
+      assert.equal(item.name, resting[0].name + item.depth * 18)
       assert.equal(item.name - item.center, 13)
-      assert.equal(item.height, item.depth ? 36 : 42)
+      const touch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches)
+      assert.equal(item.height, item.exception ? (touch ? 56 : 45) : (touch ? 44 : 29) + (item.depth ? 0 : 5))
       assert.equal(item.pin, resting[0].pin)
       assert.equal(item.shortcut, id < 5 ? resting[0].shortcut : undefined)
       await row(id).hover()

@@ -1,0 +1,154 @@
+.prompt-composer-shell.prompt-editor {
+  width: calc(100% - 2.75rem);
+  max-width: var(--reading-width);
+  margin-inline: auto;
+}
+
+.prompt-editor .prompt-surface {
+  border-color: hsl(var(--input) / 0.55);
+  box-shadow: 0 2px 8px hsl(var(--foreground) / 0.08);
+}
+
+:root[data-theme="dark"] .prompt-editor .prompt-surface {
+  box-shadow: none;
+}
+
+.prompt-toolbar,
+.prompt-actions {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.prompt-toolbar {
+  position: relative;
+  margin-top: 0.5rem;
+  min-height: var(--control-small);
+}
+
+.prompt-actions {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+
+.prompt-toolbar button {
+  font-size: var(--control-text);
+}
+
+.prompt-toolbar :is(.prompt-add, .prompt-send, .running-stop-button) {
+  min-height: var(--control-small);
+  min-width: var(--control-small);
+  border-radius: 0.5rem;
+}
+
+.prompt-toolbar .prompt-send {
+  background: hsl(var(--selected));
+  color: hsl(var(--accent-foreground));
+}
+
+.prompt-toolbar .prompt-send:hover:not(:disabled) {
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+.prompt-toolbar .prompt-provider {
+  position: relative;
+}
+
+.prompt-toolbar .prompt-provider-trigger {
+  gap: 0.25rem;
+  padding-inline: 0.4rem;
+  color: hsl(var(--secondary-foreground));
+}
+
+.prompt-provider-trigger svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.prompt-provider-static,
+.prompt-running {
+  padding-inline: 0.375rem;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--text-meta);
+}
+
+.prompt-running {
+  font-weight: 600;
+}
+
+.prompt-goal-label,
+.prompt-queue-label {
+  display: none;
+}
+
+@container (min-width: 34rem) {
+  .prompt-goal-label,
+  .prompt-queue-label {
+    display: inline;
+  }
+}
+
+.prompt-add-menu {
+  z-index: 60;
+  min-width: 11rem;
+  padding: 0.25rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 0.5rem;
+  background: hsl(var(--popover));
+  color: hsl(var(--popover-foreground));
+  font-size: var(--control-text);
+  box-shadow: 0 4px 16px hsl(var(--foreground) / 0.12);
+}
+
+.prompt-add-menu [role="menuitem"],
+.prompt-slash-discovery {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: var(--control-small);
+  padding-inline: 0.5rem;
+  border-radius: 0.25rem;
+  cursor: pointer;
+}
+
+.prompt-add-menu [data-highlighted],
+.prompt-slash-discovery:hover {
+  background: hsl(var(--hover));
+}
+
+.prompt-add-menu svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.prompt-slash-discovery {
+  margin-bottom: 0.25rem;
+  color: hsl(var(--accent-foreground));
+  font-size: var(--control-text);
+}
+
+@media (max-width: 640px) {
+  .prompt-composer-shell.prompt-editor {
+    width: calc(100% - 1.5rem);
+  }
+
+  .prompt-toolbar :is(.prompt-provider, .prompt-skills) {
+    position: static;
+  }
+
+  .prompt-toolbar .prompt-provider [role="dialog"],
+  .prompt-toolbar [aria-label="Available skills"] {
+    inset-inline: 0;
+    width: auto;
+    max-width: 100%;
+  }
+}
+
+@container (max-width: 24rem) {
+  .prompt-skills-label {
+    display: none;
+  }
+}

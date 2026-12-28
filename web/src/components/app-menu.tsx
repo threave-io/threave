@@ -4,27 +4,34 @@ import {
   Check,
   ExternalLink,
   Info,
+  List,
   Monitor,
   Moon,
+  Rows3,
   Settings2,
   Sun,
+  Trees,
 } from 'lucide-react'
-import type { ThemePreference } from '@/hooks/use-theme'
+import type { DensityPreference, ThemePreference } from '@/hooks/use-theme'
 import type { ReleaseUpdate } from '@/lib/releases'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 type Props = {
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
   themePreference: ThemePreference
   onThemeChange: (preference: ThemePreference) => void
+  density: DensityPreference
+  onDensityChange: (density: DensityPreference) => void
   showArchived: boolean
   onShowArchivedChange: (showArchived: boolean) => void
   release: ReleaseUpdate & { checking: boolean }
 }
 
 const menuItemClass =
-  'flex min-h-10 cursor-default select-none items-center gap-3 rounded-md px-2.5 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground'
+  'flex min-h-(--control-size) cursor-pointer select-none items-center gap-3 rounded-md px-2.5 py-1.5 text-(length:--control-text) outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground'
 
 const themes: Array<{
   value: ThemePreference
@@ -32,13 +39,49 @@ const themes: Array<{
   icon: typeof Monitor
 }> = [
   { value: 'system', label: 'System', icon: Monitor },
-  { value: 'light', label: 'Light', icon: Sun },
-  { value: 'dark', label: 'Dark', icon: Moon },
+  { value: 'light', label: 'Paper', icon: Sun },
+  { value: 'dark', label: 'Midnight', icon: Moon },
+  { value: 'forest', label: 'Forest', icon: Trees },
 ]
 
+const densities = [
+  { value: 'compact', label: 'Compact', icon: List },
+  { value: 'comfortable', label: 'Comfortable', icon: Rows3 },
+] as const
+
+function PreferenceGroup<T extends string>({ label, options, value, onChange }: {
+  label: string
+  options: readonly { value: T; label: string; icon: typeof Monitor }[]
+  value: T
+  onChange: (value: T) => void
+}) {
+  return (
+    <>
+      <DropdownMenu.Label className="px-2.5 py-1.5 text-xs font-semibold text-muted-foreground">
+        {label}
+      </DropdownMenu.Label>
+      <DropdownMenu.RadioGroup aria-label={label} value={value} onValueChange={(next) => onChange(next as T)}>
+        {options.map(({ value, label, icon: Icon }) => (
+          <DropdownMenu.RadioItem key={value} value={value} className={menuItemClass}>
+            <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+            <span className="flex-1">{label}</span>
+            <DropdownMenu.ItemIndicator>
+              <Check className="size-4" aria-hidden="true" />
+            </DropdownMenu.ItemIndicator>
+          </DropdownMenu.RadioItem>
+        ))}
+      </DropdownMenu.RadioGroup>
+    </>
+  )
+}
+
 export function AppMenu({
+  open,
+  onOpenChange,
   themePreference,
   onThemeChange,
+  density,
+  onDensityChange,
   showArchived,
   onShowArchivedChange,
   release,
@@ -46,7 +89,7 @@ export function AppMenu({
   const versionLabel = release.currentVersion === 'dev' ? 'Development build' : `Version ${release.currentVersion}`
 
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root open={open} onOpenChange={onOpenChange}>
       <DropdownMenu.Trigger asChild>
         <Button
           type="button"
@@ -70,9 +113,9 @@ export function AppMenu({
           align="end"
           sideOffset={8}
           collisionPadding={12}
-          className="z-50 w-72 overflow-hidden rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
+          className="z-50 max-h-(--radix-dropdown-menu-content-available-height) w-64 overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
         >
-          <div className="mb-1 rounded-md border border-border/70 bg-background/55 p-3">
+          <div className="mb-1 flex flex-col border-b border-border px-2.5 py-3">
             <div className="flex items-start gap-3">
               <img src="/icon.svg" alt="" className="sidebar-logo-mark mt-0.5 size-9 shrink-0" />
               <div className="min-w-0 flex-1">
@@ -92,23 +135,9 @@ export function AppMenu({
             </div>
           </div>
 
-          <DropdownMenu.Label className="px-2.5 pb-1 pt-2 text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-            Appearance
-          </DropdownMenu.Label>
-          <DropdownMenu.RadioGroup
-            value={themePreference}
-            onValueChange={(value) => onThemeChange(value as ThemePreference)}
-          >
-            {themes.map(({ value, label, icon: Icon }) => (
-              <DropdownMenu.RadioItem key={value} value={value} className={menuItemClass}>
-                <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
-                <span className="flex-1">{label}</span>
-                <DropdownMenu.ItemIndicator>
-                  <Check className="size-4" aria-hidden="true" />
-                </DropdownMenu.ItemIndicator>
-              </DropdownMenu.RadioItem>
-            ))}
-          </DropdownMenu.RadioGroup>
+          <PreferenceGroup label="Appearance" options={themes} value={themePreference} onChange={onThemeChange} />
+          <PreferenceGroup label="Density" options={densities} value={density} onChange={onDensityChange} />
+          <DropdownMenu.Separator className="my-1.5 h-px bg-border" />
           <DropdownMenu.CheckboxItem
             checked={showArchived}
             onCheckedChange={(checked) => onShowArchivedChange(checked === true)}

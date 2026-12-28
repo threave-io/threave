@@ -1,16 +1,19 @@
+import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rm, writeFile, mkdtemp } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
-const stateDir = join(repoRoot, '.tmp', 'showcase')
+const args = new Set(Bun.argv.slice(2))
+if (args.has('--capture') && (args.has('--reset') || args.has('--seed-only'))) throw new Error('Use a fresh capture by itself')
+const capture = args.has('--capture') ? await mkdtemp('/tmp/threave-photos-') : null
+const stateDir = capture ?? join(repoRoot, '.tmp', 'showcase')
 const dbPath = join(stateDir, 'sessions.db')
 const binaryPath = join(stateDir, 'threave')
-const workspace = '/tmp/threave-showcase-workspace'
-const home = '/tmp/threave-showcase-home'
+const workspace = capture ? join(capture, 'harbor') : '/tmp/threave-showcase-workspace'
+const home = capture ? join(capture, 'home') : '/tmp/threave-showcase-home'
 const homeMarker = join(home, '.threave-showcase')
-const args = new Set(Bun.argv.slice(2))
 
 if (args.has('--reset')) {
   let serverIsRunning = false
@@ -58,6 +61,16 @@ const baseEnv = {
   TMPDIR: process.env.TMPDIR ?? '/tmp',
   LANG: process.env.LANG ?? 'en_US.UTF-8',
 }
+if (capture) {
+  // Initialize only inside the fresh one-shot fixture. Never touch a reused checkout.
+  const git = (...command: string[]) => execFileSync('git', command, {
+    cwd: workspace, env: { ...baseEnv, GIT_CONFIG_NOSYSTEM: '1' },
+  })
+  git('init', '-q', '-b', 'feature/dashboard')
+  git('add', '.', ':!harbor-ui/src')
+  git('-c', 'user.name=Harbor', '-c', 'user.email=demo@example.invalid', 'commit', '-qm', 'Harbor baseline')
+  git('add', 'harbor-ui/src')
+}
 const unavailableAgent = '/usr/bin/false'
 const backend = Bun.spawn([binaryPath, 'serve', '--db', dbPath, '--workspace', workspace], {
   cwd: repoRoot,
@@ -100,6 +113,8 @@ process.on('SIGINT', stop)
 process.on('SIGTERM', stop)
 await Promise.race([backend.exited, frontend.exited])
 stop()
+await Promise.all([backend.exited, frontend.exited])
+if (capture) await rm(capture, {recursive:true,force:true})
 
 async function run(command: string[]) {
   const child = Bun.spawn(command, { cwd: repoRoot, stdout: 'inherit', stderr: 'inherit' })

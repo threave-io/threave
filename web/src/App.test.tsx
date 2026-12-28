@@ -48,7 +48,7 @@ const secondSession = session('sess_2', 'Write docs', '2026-06-12T16:01:00Z')
 beforeEach(() => {
   vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
-  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 })
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
   window.history.replaceState({}, '', '/sessions/sess_1')
   window.localStorage.clear()
   clearSessionEventCacheForTest()
@@ -244,6 +244,24 @@ test('initial gateway failure recovers automatically without an online event or 
   expect(screen.queryByTestId('offline-session-status')).not.toBeInTheDocument()
   expect(screen.queryByText('HTTP 502')).not.toBeInTheDocument()
 }, 10000)
+
+test('a navigation disconnect waits for pageshow before reconnecting', async () => {
+  const fetch = fetchMock()
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  await findEventSource('/api/sessions/activity/stream')
+  const snapshots = () => fetch.mock.calls.filter(([url]) => String(url) === '/api/sessions?limit=50').length
+  const before = snapshots()
+  act(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+    window.dispatchEvent(new Event('offline'))
+  })
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)) })
+  expect(snapshots()).toBe(before)
+  act(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+  await waitFor(() => expect(snapshots()).toBeGreaterThan(before))
+  await waitFor(() => expect(screen.queryByTestId('offline-session-status')).not.toBeInTheDocument())
+})
 
 test('offline transition keeps the dirty file editor mounted', async () => {
   vi.stubGlobal('fetch', fetchMock({ fileEntry: true }))
@@ -553,7 +571,7 @@ test('known terminal activity does not refetch session details', async () => {
 })
 
 test('overview coalesces an activity burst into one dashboard refresh', async () => {
-  window.history.replaceState({}, '', '/')
+  window.history.replaceState({}, '', '/overview')
   const fetch = fetchMock()
   vi.stubGlobal('fetch', fetch)
 
@@ -714,7 +732,7 @@ test('notification launch keeps the selected finished session unseen until delib
   render(<App />)
 
   await waitFor(() =>
-    expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveClass('bg-[hsl(var(--warning))]'),
+    expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveAttribute('data-state', 'unseen-idle'),
   )
   await waitFor(() => expect(setAppBadge).toHaveBeenCalledWith(1))
   expect(window.location.search).not.toContain('notification_seq')
@@ -739,7 +757,7 @@ test('background notification attention survives app launch for the selected ses
   render(<App />)
 
   await waitFor(() =>
-    expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveClass('bg-[hsl(var(--warning))]'),
+    expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveAttribute('data-state', 'unseen-idle'),
   )
   await waitFor(() => expect(setAppBadge).toHaveBeenCalledWith(1))
 })
@@ -758,7 +776,7 @@ test('server notification attention survives app launch for the selected session
   render(<App />)
 
   await waitFor(() =>
-    expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveClass('bg-[hsl(var(--warning))]'),
+    expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveAttribute('data-state', 'unseen-idle'),
   )
   await waitFor(() => expect(setAppBadge).toHaveBeenCalledWith(1))
 
@@ -788,7 +806,7 @@ test('focusing the composer clears finished-turn notification attention', async 
   render(<App />)
 
   await waitFor(() =>
-    expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveClass('bg-[hsl(var(--warning))]'),
+    expect(screen.getByRole('img', { name: 'Session has unseen results' })).toHaveAttribute('data-state', 'unseen-idle'),
   )
 
   await user.click(screen.getByRole('textbox', { name: 'Prompt' }))
@@ -803,7 +821,7 @@ test('focusing the composer clears finished-turn notification attention', async 
   await waitFor(() => expect(setAppBadge).toHaveBeenCalledWith(0))
 })
 
-test('dismiss all notifications clears every unseen session without opening them', async () => {
+test('Inbox dismisses only displayed outcome sequences without opening sessions', async () => {
   const user = userEvent.setup()
   const setAppBadge = vi.fn(() => Promise.resolve())
   Object.defineProperty(navigator, 'setAppBadge', { configurable: true, value: setAppBadge })
@@ -819,17 +837,19 @@ test('dismiss all notifications clears every unseen session without opening them
   render(<App />)
 
   await waitFor(() => expect(screen.getAllByRole('img', { name: 'Session has unseen results' })).toHaveLength(2))
-  await user.click(screen.getByRole('button', { name: 'Notifications, 2 unread' }))
-  await user.click(screen.getByRole('menuitem', { name: 'Dismiss all notifications' }))
+  await user.click(screen.getByRole('button', { name: 'Inbox, 2 unread outcomes' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Dismiss unread outcomes' }))
 
-  await waitFor(() =>
-    expect(fetch).toHaveBeenCalledWith(
-      '/api/sessions/read',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify({ all: true }), headers: expect.objectContaining({ Accept: 'application/json' }) }),
-    ),
-  )
+  await waitFor(() => {
+    for (const [session_id, seq] of [[firstSession.id, 5], [secondSession.id, 7]]) {
+      expect(fetch).toHaveBeenCalledWith('/api/sessions/read',
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ session_id, seq }) }))
+    }
+  })
+  expect(fetch).not.toHaveBeenCalledWith('/api/sessions/read',
+    expect.objectContaining({ body: JSON.stringify({ all: true }) }))
   expect(screen.queryByRole('img', { name: 'Session has unseen results' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('menuitem', { name: 'Dismiss all notifications' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: 'Dismiss unread outcomes' })).not.toBeInTheDocument()
   await waitFor(() => expect(setAppBadge).toHaveBeenCalledWith(0))
 })
 
@@ -844,7 +864,7 @@ test('selecting a session updates the browser route', async () => {
 
   render(<App />)
 
-  expect(await screen.findByRole('heading', { name: 'Your work at a glance' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
   expect(window.location.pathname).toBe('/')
 
   await user.click(screen.getAllByRole('button', { name: /Write docs/ })[0])
@@ -920,23 +940,24 @@ test('the desktop rail picker persists its selected utility', async () => {
   const user = userEvent.setup()
   render(<App />)
 
-  await user.click(await screen.findByRole('button', { name: 'Rail content: Files' }))
+  const inspector = within(await screen.findByRole('complementary', { name: 'Inspector' }))
+  await user.click(inspector.getByRole('button', { name: 'Rail content: Files' }))
   await user.click(screen.getByRole('menuitemradio', { name: 'Blocks' }))
 
   await waitFor(() => expect(window.localStorage.getItem('gorchestra.rail-content.v1')).toBe('blocks'))
   expect(screen.getByRole('region', { name: 'Blocks game' })).toBeInTheDocument()
-  expect(screen.getByText('Activity')).toBeInTheDocument()
+  expect(inspector.getByRole('region', { name: 'Recent activity' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Archive selected session' })).toBeInTheDocument()
 })
 
-test('a conversation map segment opens chat at its event sequence', async () => {
+test.each([false, true])('a conversation map segment opens its exact event with duplicate titles: %s', async duplicate => {
   const user = userEvent.setup()
   const events = [
     { ...event(1, 'user.message.completed', { text: 'Inspect the build' }), role: 'user' },
     event(2, 'agent.message.completed', { text: 'The build passes.' }),
   ]
   window.localStorage.setItem('gorchestra.rail-content.v1', 'conversation-map')
-  const baseFetch = fetchMock({ events })
+  const baseFetch = fetchMock({ events, sessions: duplicate ? [firstSession, { ...secondSession, title: firstSession.title }] : [firstSession, secondSession] })
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
@@ -961,10 +982,10 @@ test('a conversation map segment opens chat at its event sequence', async () => 
   render(<App />)
   await user.click(await screen.findByRole('button', { name: /Open Agent response · #2/ }))
 
-  await waitFor(() => expect(window.location.pathname).toBe('/sessions/inspect-repo'))
+  await waitFor(() => expect(window.location.pathname).toBe(duplicate ? '/sessions/sess_1' : '/sessions/inspect-repo'))
   expect(window.location.search).toBe('?event_seq=2')
   expect(screen.getByText('The build passes.').closest('[data-transcript-row]')).toHaveClass(
-    'mx-2',
+    'chat-reading-width',
     'ring-2',
     'ring-inset',
   )
@@ -1083,6 +1104,7 @@ test('mobile debug toggle reflects URL, keyboard, and panel close state', async 
 })
 
 test('mobile Activity settings show live context usage without fetching more data', async () => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
   const user = userEvent.setup()
   const fetch = fetchMock({
     sessions: [{ ...firstSession, agent_type: 'codex', provider_session_id: 'thread_1' }, secondSession],
@@ -1101,7 +1123,7 @@ test('mobile Activity settings show live context usage without fetching more dat
     } },
   })
   act(() => source.emit(usageEvent(5, 128_000)))
-  await waitFor(() => expect(screen.getByText('128k / 256k current')).toBeInTheDocument())
+  await waitFor(() => expect(screen.getByText('50% context')).toHaveAttribute('title', '128,000 / 256,000 context tokens'))
   const requestCount = fetch.mock.calls.length
   await user.click(header.getByRole('button', { name: 'Show session settings' }))
   await user.click(screen.getByRole('tab', { name: 'Activity' }))
@@ -1379,11 +1401,11 @@ test.each([
   expect(within(screen.getByTestId('floating-settings-header')).getByRole('button', { name: 'Show session settings' })).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('user skills appears beneath Overview and opens the global management route', async () => {
+test('user skills is available from global navigation and opens the management route', async () => {
   const user = userEvent.setup()
   render(<App />)
-  const navigation = await screen.findByRole('complementary', { name: 'Sessions' })
-  const overview = within(navigation).getByRole('button', { name: 'Overview' })
+  const navigation = await screen.findByRole('navigation', { name: 'Global' })
+  const overview = screen.getByRole('button', { name: 'Home' })
   const userSkills = within(navigation).getByRole('button', { name: 'User skills' })
   expect(overview.compareDocumentPosition(userSkills) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   await user.click(userSkills)
@@ -1405,6 +1427,42 @@ test('loading with a session route selects that session', async () => {
       .getAllByRole('button', { name: /Write docs/ })
       .some((button) => button.getAttribute('aria-current') === 'true'),
   ).toBe(true)
+})
+
+test('returning to Work with browser Back leaves the unseen parent result unread', async () => {
+  const parent = { ...firstSession, child_count: 1, last_event_seq: 8, event_count: 8, notification_attention_seq: 8 }
+  const child = { ...secondSession, parent_session_id: parent.id, lineage_depth: 1 }
+  window.history.replaceState({}, '', '/sessions/sess_2')
+  const fetch = fetchMock({ sessions: [parent, child] })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  await screen.findAllByRole('button', { name: 'Back to parent session' })
+  act(() => {
+    window.history.replaceState({}, '', '/sessions/sess_1/work')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
+  await screen.findByRole('region', { name: 'Session work' })
+  expect(fetch).not.toHaveBeenCalledWith('/api/sessions/read',
+    expect.objectContaining({ body: JSON.stringify({ session_id: parent.id, seq: 8 }) }))
+  expect(screen.getByRole('button', { name: /Inbox, .*unread/ })).toBeInTheDocument()
+})
+
+test('returning to older evidence with browser Back leaves the unseen parent result unread', async () => {
+  const parent = { ...firstSession, child_count: 1, last_event_seq: 8, event_count: 8, notification_attention_seq: 8 }
+  const child = { ...secondSession, parent_session_id: parent.id, lineage_depth: 1 }
+  window.history.replaceState({}, '', '/sessions/sess_2')
+  const fetch = fetchMock({ sessions: [parent, child] })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  await screen.findAllByRole('button', { name: 'Back to parent session' })
+  act(() => {
+    window.history.replaceState({}, '', '/sessions/sess_1?event_seq=2')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
+  await waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes('/sess_1/events?around_seq=2'))).toBe(true))
+  expect(fetch).not.toHaveBeenCalledWith('/api/sessions/read',
+    expect.objectContaining({ body: JSON.stringify({ session_id: parent.id, seq: 8 }) }))
+  expect(screen.getByRole('button', { name: /Inbox, .*unread/ })).toBeInTheDocument()
 })
 
 test('duplicate child title keeps an unambiguous route across foreground resync', async () => {
@@ -1576,12 +1634,12 @@ test('session route shows loading instead of no selection while sessions load', 
   await waitFor(() => expect(screen.getAllByText('Inspect repo').length).toBeGreaterThan(0))
 })
 
-test('cold start keeps the root route on Overview while sessions load', async () => {
+test('cold start keeps the root route on Home while sessions load', async () => {
   window.history.replaceState({}, '', '/')
 
   render(<App />)
 
-  expect(await screen.findByRole('heading', { name: 'Your work at a glance' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
   await waitFor(() => expect(screen.getAllByText('Inspect repo').length).toBeGreaterThan(0))
   expect(window.location.pathname).toBe('/')
 })
@@ -1853,12 +1911,30 @@ test('search button opens global spotlight search', async () => {
   render(<App />)
 
   await user.click(await screen.findByRole('button', { name: 'Search' }))
-  await user.type(screen.getByRole('textbox', { name: 'Search Threave' }), 'Inspect')
+  await user.type(screen.getByRole('combobox', { name: 'Search Threave' }), 'Inspect')
   expect(await screen.findByRole('option', { name: /Inspect repo/ })).toBeInTheDocument()
   expect(fetch).toHaveBeenCalledWith(
     '/api/search/stream?q=Inspect&session_id=sess_1',
     expect.objectContaining({ signal: expect.any(AbortSignal) }),
   )
+})
+
+test('command search switches session views and opens preferences without a search request', async () => {
+  const user = userEvent.setup()
+  const fetch = fetchMock()
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  await findEventSource('/api/sessions/activity/stream')
+  async function command(query: string) {
+    await user.keyboard('{Control>}k{/Control}')
+    const input = await screen.findByRole('combobox', { name: 'Search Threave' })
+    await user.type(input, '>' + query + '{Enter}')
+  }
+  await command('open files')
+  await waitFor(() => expect(window.location.pathname).toMatch(/\/files$/))
+  await command('preferences')
+  expect(await screen.findByRole('menuitemradio', { name: 'Paper' })).toBeInTheDocument()
+  expect(fetch.mock.calls.some(([url]) => String(url).startsWith('/api/search'))).toBe(false)
 })
 
 test('global navigation shortcuts open overview, user skills, and recent sessions', async () => {
@@ -1970,7 +2046,7 @@ test('successful prompt submit renders immediately and reconciles with the live 
   expect(screen.queryByText('Fresh prompt')).not.toBeInTheDocument()
   const source = await findEventSource('/api/sessions/activity/stream')
 
-  await user.type(screen.getByPlaceholderText('Ask the agent to work on this repository...'), 'Fresh prompt{Enter}')
+  await user.type(screen.getByRole('textbox', { name: 'Prompt' }), 'Fresh prompt{Enter}')
 
   await waitFor(() =>
     expect(fetch).toHaveBeenCalledWith(
@@ -2027,7 +2103,7 @@ test('successful prompt submit keeps the current transcript visible while awaiti
   await waitFor(() => expect(screen.getByText('Previous prompt')).toBeInTheDocument())
   const source = await findEventSource('/api/sessions/activity/stream')
 
-  await user.type(screen.getByPlaceholderText('Ask the agent to work on this repository...'), 'Fresh prompt{Enter}')
+  await user.type(screen.getByRole('textbox', { name: 'Prompt' }), 'Fresh prompt{Enter}')
 
   await waitFor(() => expect(fetch).toHaveBeenCalledWith(
     '/api/sessions/sess_1/messages',
@@ -2139,10 +2215,7 @@ test('global activity stream marks another session pending input', async () => {
     )
   })
 
-  expect(await screen.findByRole('img', { name: 'Session pending user input' })).toHaveClass(
-    'animate-pulse',
-    'bg-[hsl(var(--warning))]',
-  )
+  expect(await screen.findByRole('img', { name: 'Session pending user input' })).toHaveAttribute('data-state', 'pending-input')
   await waitFor(() => expect(faviconPath()).toBe('/favicon-notify.svg'))
 })
 
@@ -2305,7 +2378,7 @@ test('global archive activity removes the selected session and returns to the da
   })
 
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Inspect repo archived' })).not.toBeInTheDocument())
-  expect(await screen.findByRole('heading', { name: 'Your work at a glance' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
   expect(window.location.pathname).toBe('/')
 })
 
@@ -2387,7 +2460,7 @@ test.each(['hidden', 'blurred'])('a %s session stays unread until returning to t
     if (reason === 'hidden') visibility.mockReturnValue('hidden')
     else vi.mocked(document.hasFocus).mockReturnValue(false)
     act(() => source.emit(event(1, 'agent.run.completed', {})))
-    expect(await screen.findByRole('button', { name: 'Notifications, 1 unread' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Inbox, 1 unread outcome' })).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Session has unseen results' })).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalledWith('/api/sessions/read', expect.objectContaining({ method: 'POST' }))
     visibility.mockReturnValue('visible')
@@ -2399,6 +2472,26 @@ test.each(['hidden', 'blurred'])('a %s session stays unread until returning to t
   } finally {
     visibility.mockRestore()
   }
+})
+
+test('Inbox preserves a completion arriving while dismissal is pending', async () => {
+  const user = userEvent.setup()
+  const fetch = fetchMock({ sessions: [firstSession, { ...secondSession, last_event_seq: 2, notification_attention_seq: 2 }] })
+  const original = fetch.getMockImplementation()!
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  fetch.mockImplementation(async (url, init) => {
+    if (String(url) === '/api/sessions/read' && init?.body === JSON.stringify({ session_id: 'sess_2', seq: 2 })) await pending
+    return original(url, init)
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  const source = await findEventSource('/api/sessions/activity/stream')
+  await user.click(await screen.findByRole('button', { name: 'Inbox, 1 unread outcome' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Dismiss unread outcomes' }))
+  act(() => source.emit(event(3, 'agent.run.completed', {}, 'sess_2')))
+  await act(async () => { release(); await pending })
+  expect(screen.getByRole('button', { name: 'Inbox, 1 unread outcome' })).toBeInTheDocument()
 })
 
 test('a shared cursor clears stale attention but leaves the next result unread', async () => {
@@ -2431,7 +2524,7 @@ test('global activity stream marks finished unselected sessions as unseen until 
     )
   })
 
-  expect(await screen.findByRole('img', { name: 'Session has unseen results' })).toHaveClass('bg-[hsl(var(--warning))]')
+  expect(await screen.findByRole('img', { name: 'Session has unseen results' })).toHaveAttribute('data-state', 'unseen-idle')
   await waitFor(() => expect(faviconPath()).toBe('/favicon-notify.svg'))
 
   await user.click(screen.getAllByRole('button', { name: /Write docs/ })[0])
@@ -2454,7 +2547,7 @@ test('global terminal events mark unselected sessions unseen even when seen stat
     )
   })
 
-  expect(await screen.findByRole('img', { name: 'Session has unseen results' })).toHaveClass('bg-[hsl(var(--warning))]')
+  expect(await screen.findByRole('img', { name: 'Session has unseen results' })).toHaveAttribute('data-state', 'unseen-idle')
   await waitFor(() => expect(faviconPath()).toBe('/favicon-notify.svg'))
 })
 
@@ -2573,7 +2666,7 @@ test('submitting a new prompt resumes the tail without discarding loaded older t
   await waitFor(() => expect(screen.getByText('Prompt one')).toBeInTheDocument())
   const source = await findEventSource('/api/sessions/activity/stream')
 
-  await user.type(screen.getByPlaceholderText('Ask the agent to work on this repository...'), 'Fresh prompt{Enter}')
+  await user.type(screen.getByRole('textbox', { name: 'Prompt' }), 'Fresh prompt{Enter}')
 
   expect(fetch.mock.calls.filter(([url]) => String(url) === '/api/sessions/sess_1/events?tail=true&turns=50&max_bytes=2097152')).toHaveLength(1)
   expect(screen.getAllByText('Fresh prompt')).toHaveLength(1)
@@ -2606,7 +2699,7 @@ test('desktop pane resize handles update persisted widths', async () => {
   fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize sessions pane', hidden: true }), {
     key: 'ArrowRight',
   })
-  fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize details pane', hidden: true }), {
+  fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize inspector', hidden: true }), {
     key: 'ArrowLeft',
   })
 
@@ -2615,8 +2708,8 @@ test('desktop pane resize handles update persisted widths', async () => {
       left?: number
       right?: number
     }
-    expect(stored.left).toBe(364)
-    expect(stored.right).toBe(360)
+    expect(stored.left).toBe(276)
+    expect(stored.right).toBe(298)
   })
 })
 
@@ -2930,7 +3023,7 @@ test('archive requires dialog confirmation and warns about nested subagents', as
       expect.objectContaining({ method: 'POST', headers: expect.objectContaining({ Accept: 'application/json' }) }),
     ),
   )
-  expect(await screen.findByRole('heading', { name: 'Your work at a glance' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
   expect(window.location.pathname).toBe('/')
 })
 
@@ -2951,7 +3044,7 @@ test('archiving a newly created session releases the dialog and keeps session na
   const archiveDialog = await screen.findByRole('dialog', { name: 'Archive session?' })
   await user.click(within(archiveDialog).getByRole('button', { name: 'Archive' }))
 
-  expect(await screen.findByRole('heading', { name: 'Your work at a glance' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
   await waitFor(() => expect(document.body).not.toHaveStyle({ pointerEvents: 'none' }))
   await user.click(screen.getByRole('button', { name: 'Write docs' }))
 
@@ -2979,7 +3072,7 @@ test('new child session action opens a prefilled dialog before creating', async 
 
   const dialog = await screen.findByRole('dialog', { name: 'Create child session' })
   expect(within(dialog).getByLabelText('Workspace')).toHaveValue('/repo/parent')
-  expect(within(dialog).getByRole('radio', { name: 'Bypass' })).toHaveAttribute('aria-checked', 'true')
+  expect(within(dialog).getByRole('radio', { name: 'Ask' })).toBeChecked()
   expect(fetch.mock.calls.filter(([url, init]) => String(url) === '/api/sessions' && init?.method === 'POST')).toHaveLength(0)
 
   await user.click(within(dialog).getByRole('button', { name: 'Create' }))
@@ -2989,7 +3082,8 @@ test('new child session action opens a prefilled dialog before creating', async 
     expect(createCall).toBeDefined()
     expect(JSON.parse(String(createCall?.[1]?.body))).toEqual({
       agent_type: 'codex',
-      agent_options: { codex: { permission_policy: 'bypass' } },
+      agent_options: { codex: { permission_policy: 'ask' } },
+      workspace_path: '/repo/parent',
       parent_session_id: 'sess_1',
     })
   })
@@ -3044,7 +3138,7 @@ test('archived session uses restore confirmation', async () => {
   render(<App />)
 
   await user.click(await screen.findByRole('button', { name: 'Search' }))
-  await user.type(screen.getByRole('textbox', { name: 'Search Threave' }), 'Archived')
+  await user.type(screen.getByRole('combobox', { name: 'Search Threave' }), 'Archived')
   await user.click(await screen.findByRole('option', { name: /Archived chat/ }))
   await user.click(await screen.findByRole('button', { name: 'Restore selected session' }))
 
@@ -3089,6 +3183,9 @@ function fetchMock({
     if (path === '/api/health') {
       return jsonResponse({ status: 'ok' })
     }
+    if (path === '/api/agents') return jsonResponse({ agents: [{ type: 'codex', available: true }] })
+    if (path === '/api/workspaces/roots') return jsonResponse({ roots: [{ id: 'repo', name: 'repo', path: '/repo', default: true }] })
+    if (path === '/api/workspaces/browse?root_id=repo') return jsonResponse({ root_id: 'repo', root_path: '/repo', path: '', entries: [] })
     if (path === '/api/sessions' && init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as { title?: string }
       const createdSession = session('sess_created', body.title || 'Untitled session', '2026-06-12T16:03:00Z')
@@ -3479,4 +3576,52 @@ test('mute events sync between clients without changing activity recency', () =>
   expect(muted).toMatchObject({ muted: true, mute_seq: 1, updated_at: firstSession.updated_at })
   const restored = applySessionEvent(muted, event(2, 'session.mute.updated', { muted: false }), null)
   expect(restored).toMatchObject({ muted: false, mute_seq: 2 })
+})
+
+test('a history response ahead of the session list cannot swallow the approval summary during replay', async () => {
+  const request = { ...event(10, 'agent.permission.requested', {
+    request_id: 'p', command: 'bun test', options: [{ id: 'approve', label: 'Allow once', decision: 'allow' }],
+    session_pending_permission_count: 1, session_pending_input_count: 0,
+  }), global_seq: 10 }
+  const sessions: Session[] = [{ ...firstSession, status: 'running', last_event_seq: 8, pending_permission_count: 0 }]
+  vi.stubGlobal('fetch', fetchMock({ sessions, events: [request, event(11, 'agent.thinking.started', {})] }))
+  render(<App />)
+  const source = await findEventSource('/api/sessions/activity/stream')
+  expect(await screen.findByRole('group', { name: 'Permission required' })).toBeInTheDocument()
+  act(() => {
+    source.emit(request)
+    source.emit(request)
+  })
+  expect(screen.getAllByLabelText('Session pending approval').length).toBeGreaterThan(0)
+  act(() => source.emit({ ...event(12, 'agent.permission.resolved', {
+    request_id: 'p', session_pending_permission_count: 0, session_pending_input_count: 0,
+  }), global_seq: 12 }))
+  expect(screen.queryByLabelText('Session pending approval')).toBeNull()
+  expect(screen.queryByRole('group', { name: 'Permission required' })).toBeNull()
+})
+
+test('the status bar keeps scoped Git evidence below the composer when the inspector closes', async () => {
+  const normal = fetchMock({ sessions: [firstSession, secondSession] })
+  const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url) === '/api/sessions/sess_1/files') return jsonResponse({
+      root_path: '/repo', path: '', entries: [], git_summary: {
+        branch: 'feat/stronger-reading-hierarchy', added: 0, modified: 1, deleted: 0,
+        changes: [{ path: 'src/index.ts', status: 'modified' }],
+      },
+    })
+    return normal(url, init)
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  const status = within(await screen.findByLabelText('Session status'))
+  expect(await status.findByText('feat/stronger-reading-hierarchy')).toBeInTheDocument()
+  expect(status.getByText('1 file')).toBeInTheDocument()
+  expect(status.getByText('Context unknown')).toBeInTheDocument()
+  fireEvent.click(within(screen.getByTestId('floating-session-header')).getByRole('button', { name: 'Close inspector' }))
+  expect(screen.queryByRole('separator', { name: 'Resize inspector' })).toBeNull()
+  expect(status.getByText('1 file')).toBeVisible()
+  expect(fetch.mock.calls.filter(([url]) => String(url) === '/api/sessions/sess_1/files')).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Write docs' }))
+  await waitFor(() => expect(status.queryByText('feat/stronger-reading-hierarchy')).toBeNull())
+  expect(status.queryByText('1 file')).toBeNull()
 })
