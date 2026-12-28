@@ -493,6 +493,39 @@ func (s *Store) ArchiveSession(ctx context.Context, params ArchiveSessionParams)
 	return s.GetSession(ctx, params.ID)
 }
 
+// ArchiveChildSession archives exactly one reviewed direct child. The write
+// rechecks eligibility because events and the tree can change during preflight.
+func (s *Store) ArchiveChildSession(ctx context.Context, params ArchiveChildSessionParams) (time.Time, error) {
+	if strings.TrimSpace(params.ID) == "" || strings.TrimSpace(params.ParentSessionID) == "" ||
+		params.ID == params.ParentSessionID || params.ExpectedLastEventSeq < 0 {
+		return time.Time{}, fmt.Errorf("%w: direct child, parent and non-negative event sequence are required", ErrInvalidArgument)
+	}
+	const query = `WITH RECURSIVE descendants(id) AS (
+		SELECT id FROM sessions WHERE parent_session_id = ?1
+		UNION
+		SELECT child.id FROM sessions child JOIN descendants d ON child.parent_session_id = d.id
+	)
+	UPDATE sessions SET archived_at = ?2, pinned_at = NULL, updated_at = ?2
+	WHERE id = ?1 AND parent_session_id = ?3 AND last_durable_event_seq = ?4
+	  AND archived_at IS NULL AND status != ?5
+	  AND pending_input_count = 0 AND pending_permission_count = 0
+	  AND NOT EXISTS (SELECT 1 FROM sessions WHERE id IN descendants AND archived_at IS NULL)`
+	archivedAt := s.now().UTC()
+	result, err := s.db.ExecContext(ctx, query, params.ID, formatTime(archivedAt), params.ParentSessionID,
+		params.ExpectedLastEventSeq, SessionStatusRunning)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("archive direct child: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return time.Time{}, fmt.Errorf("check archived child rows: %w", err)
+	}
+	if rows == 0 {
+		return time.Time{}, fmt.Errorf("%w: direct child is no longer eligible for archive", ErrArchiveConflict)
+	}
+	return archivedAt, nil
+}
+
 func (s *Store) UpdateSessionPin(ctx context.Context, params UpdateSessionPinParams) (Session, error) {
 	if strings.TrimSpace(params.ID) == "" {
 		return Session{}, fmt.Errorf("%w: session id is required", ErrInvalidArgument)

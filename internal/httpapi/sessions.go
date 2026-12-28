@@ -629,11 +629,14 @@ func (api API) updateSessionHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if request.ParentSessionID != nil {
+		// Serialize moves of the reviewed child with its guarded archive.
+		unlock := api.lockSessionStart(sessionID)
 		session, err = api.store.UpdateSessionParent(r.Context(), store.UpdateSessionParentParams{
 			ID:              sessionID,
 			ParentSessionID: *request.ParentSessionID,
 			MaxLineageDepth: defaultMaxLineageDepth,
 		})
+		unlock()
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				writeError(w, http.StatusNotFound, err.Error())
@@ -832,6 +835,142 @@ func (api API) updateSessionRuntimeAgentOptionsHandler(w http.ResponseWriter, r 
 		return
 	}
 	writeJSON(w, http.StatusOK, updateSessionRuntimeAgentOptionsResponse{Session: response, Applied: applied})
+}
+
+type archiveChildSessionStore interface {
+	sessionChildrenStore
+	ArchiveChildSession(context.Context, store.ArchiveChildSessionParams) (time.Time, error)
+}
+
+func (api API) archiveChildSessionHandler(w http.ResponseWriter, r *http.Request) {
+	parentID := chi.URLParam(r, "sessionId")
+	var request struct {
+		ChildSessionID       string `json:"child_session_id"`
+		ExpectedLastEventSeq *int64 `json:"expected_last_event_seq"`
+	}
+	if !decodeJSONBody(w, r, &request) {
+		return
+	}
+	childID := strings.TrimSpace(request.ChildSessionID)
+	if childID == "" || childID == parentID || request.ExpectedLastEventSeq == nil || *request.ExpectedLastEventSeq < 0 {
+		writeError(w, http.StatusBadRequest, "child_session_id must identify a different session and expected_last_event_seq must be a non-negative integer")
+		return
+	}
+
+	db, ok := api.store.(archiveChildSessionStore)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "guarded child archive requires session lineage and archive support")
+		return
+	}
+	defer api.lockSessionStart(childID)()
+	ctx := r.Context()
+
+	if _, err := api.store.GetSession(ctx, parentID); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "parent session not found")
+		} else {
+			writeError(w, http.StatusInternalServerError, "failed to load parent session")
+		}
+		return
+	}
+	child, err := api.store.GetSession(ctx, childID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "child session not found")
+		} else {
+			writeError(w, http.StatusInternalServerError, "failed to load child session")
+		}
+		return
+	}
+	switch {
+	case child.ParentSessionID != parentID:
+		writeError(w, http.StatusConflict, "session is no longer a direct child of this parent")
+		return
+	case child.ArchivedAt != nil:
+		writeError(w, http.StatusConflict, "child session is already archived")
+		return
+	case child.Status == store.SessionStatusRunning || api.runs.Active(childID):
+		writeError(w, http.StatusConflict, "running child session cannot be archived")
+		return
+	case child.PendingInputCount > 0 || child.PendingPermissionCount > 0:
+		writeError(w, http.StatusConflict, "child session has a pending input or permission request")
+		return
+	case child.LastEventSeq != *request.ExpectedLastEventSeq:
+		writeError(w, http.StatusConflict, "child activity changed since review")
+		return
+	}
+
+	descendants, err := db.ListSessionChildren(ctx, childID, true, true)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to check child descendants")
+		return
+	}
+	for _, descendant := range descendants {
+		if descendant.ArchivedAt == nil {
+			writeError(w, http.StatusConflict, "child session has unarchived descendants")
+			return
+		}
+	}
+
+	archivedAt, err := db.ArchiveChildSession(ctx, store.ArchiveChildSessionParams{
+		ID: childID, ParentSessionID: parentID, ExpectedLastEventSeq: *request.ExpectedLastEventSeq,
+	})
+	if errors.Is(err, store.ErrArchiveConflict) {
+		writeError(w, http.StatusConflict, "child eligibility changed during archive. Refresh and review again.")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not confirm child archive. Refresh the session.")
+		return
+	}
+
+	// Preview shutdown and schedule pause both emit durable events. Run them
+	// after the exact sequence check, even if the caller has disconnected.
+	effectsCtx := context.WithoutCancel(ctx)
+	previewCtx, cancel := context.WithTimeout(effectsCtx, 30*time.Second)
+	previewErr := api.stopHostedPreview(previewCtx, childID)
+	cancel()
+	var scheduleErr error
+	if api.schedules != nil {
+		scheduleErr = api.schedules.PauseForArchive(effectsCtx, childID)
+	}
+	child.ArchivedAt, child.UpdatedAt = &archivedAt, archivedAt
+	eventErr := api.appendSessionArchiveUpdated(effectsCtx, child, "session.archived")
+
+	effects := "child was archived and unpinned."
+	if api.hosting != nil {
+		if previewErr != nil {
+			effects += " Failed to confirm hosted preview shutdown."
+		} else {
+			effects += " Any hosted preview was stopped."
+		}
+	}
+	if api.schedules != nil {
+		if scheduleErr != nil {
+			effects += " Failed to pause schedules."
+		} else {
+			effects += " Schedules were paused and queued scheduled work was cancelled."
+		}
+	}
+	if eventErr != nil {
+		effects += " Failed to persist the session archive event."
+	}
+	if previewErr != nil || scheduleErr != nil || eventErr != nil {
+		writeError(w, http.StatusInternalServerError, effects)
+		return
+	}
+
+	archived, err := api.store.GetSession(effectsCtx, childID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, effects+" Failed to reload the child.")
+		return
+	}
+	response, err := api.sessionResponse(effectsCtx, archived)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, effects+" Failed to load child activity.")
+		return
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (api API) archiveSessionHandler(w http.ResponseWriter, r *http.Request) {

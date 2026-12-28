@@ -372,6 +372,12 @@ type ArchiveSessionParams struct {
 	DescendantIDs []string
 }
 
+type ArchiveChildSessionParams struct {
+	ID                   string
+	ParentSessionID      string
+	ExpectedLastEventSeq int64
+}
+
 type RestoreSessionParams struct {
 	ID string
 }
