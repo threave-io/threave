@@ -1,4 +1,4 @@
-// Isolated design study. Local state is thrown away when the example closes.
+// Isolated reference. Only visual preferences can persist, never sessions or drafts.
 import React, {createContext, useContext, useEffect, useRef, useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {
@@ -6,8 +6,8 @@ import {
   ArrowLeft, ArrowUp, ArrowUpRight, BookOpen, ChartColumn, Settings2,
   Circle, CircleDashed, CircleCheck, CircleX, BellOff, LoaderCircle, Check,
   ShieldQuestion, MessageCircleQuestion, MessageSquare, GitPullRequest, GitBranch,
-  FileCode2, FolderClosed, Files, SquareTerminal, Activity, SquarePen, Server,
-  Layers3, ListChecks, SlidersHorizontal, WifiOff, CircleDot,
+  FileCode2, FolderClosed, Files, SquareTerminal, SquarePen, Server,
+  Layers3, ListChecks, WifiOff, CircleDot,
   FileDiff, ListFilter,
 } from 'lucide-react'
 import {title, workspace, branch, prompt, summary, note, caveat, children, audit,
@@ -21,7 +21,7 @@ const states={
   failed:[CircleX,'Run failed'], running:[LoaderCircle,'Running'], idle:[Circle,'Idle'],
   unread:[CircleDot,'Unread result'], muted:[BellOff,'Muted'],
 }
-const panels={workspace:'Workspace', activity:'Activity', inbox:'Inbox', search:'Search sessions',
+const panels={inspector:'Inspector',workspace:'Workspace', activity:'Activity', inbox:'Inbox', search:'Search sessions',
   settings:'Session settings', tools:'Tools', create:'New session', skills:'Skills', menu:'Session tools',
   session:'Sessions', preferences:'Preferences', insights:'Insights', mode:'Agent options',
   attach:'Add context', files:'Files', console:'Terminal', history:'Earlier messages'}
@@ -47,34 +47,14 @@ function Meter(){
 }
 function NewSession(){
   const {open}=useStudy()
-  return <Btn className="new" icon={Plus} label="New session" onClick={()=>open('create')}>New session</Btn>
+  return <Btn className="new" icon={Plus} label="New session" onClick={()=>open('create')}><span>New session</span></Btn>
 }
-function Navigation({compact=false}){
-  const {open,waiting}=useStudy()
-  return <nav aria-label="Global" className={compact?'compact':'global'}>
-    <Btn label="Search" icon={Search} onClick={()=>open('search')}><span>Search</span><kbd>⌘ K</kbd></Btn>
-    <Btn label={'Inbox, '+waiting.length+' requests'} icon={Inbox} onClick={()=>open('inbox')}>
-      <span>Inbox</span>{waiting.length>0&&<b className="badge">{waiting.length}</b>}
-    </Btn>
-    <Btn label="Skills" icon={BookOpen} onClick={()=>open('skills')}><span>Skills</span></Btn>
-    <Btn label="Insights" icon={ChartColumn} onClick={()=>open('insights')}><span>Insights</span></Btn>
-  </nav>
-}
-function Tree({drawer=false}){
-  const {active,go,open,direction,collapsed,setCollapsed,modifier,items,offline}=useStudy()
-  const paper=direction==='paper'
-  const midnight=direction==='midnight'
+function Tree(){
+  const {active,go,open,collapsed,setCollapsed,modifier,items}=useStudy()
   return <aside className="tree" aria-label="Session navigator">
-    {!paper&&!midnight&&!drawer&&<>
-      <div className="branding"><Mark word/><Btn label="Collapse sessions" icon={PanelLeft} onClick={()=>open('collapse')}/></div>
-      <NewSession/>
-      <Navigation/>
-    </>}
-    <div className="tree-title"><span>Sessions</span>
-      {paper&&<span className="count">21</span>}
-      <span className="spacer"/>
+    <div className="tree-title"><span>Sessions</span><span className="spacer"/>
       <Btn label="Filter sessions" icon={ListFilter} onClick={()=>open('search')}/>
-      {midnight&&<Btn label="New session" icon={SquarePen} onClick={()=>open('create')}/>}
+      <Btn label="New session" icon={SquarePen} onClick={()=>open('create')}/>
     </div>
     <div className="session-scroll">
       <div className={'parent'+(!active?' selected':'')}>
@@ -88,32 +68,28 @@ function Tree({drawer=false}){
         <Btn key={c.id} className={'branch'+(active?.id===c.id?' selected':'')} onClick={()=>go(c.id)}
           label={c.title+' · '+states[c.state][1]} aria-current={active?.id===c.id?'page':undefined}>
           <Status value={c.state}/>
-          {midnight&&<code>{c.key}</code>}
-          <span className="name">{c.label}{paper&&<small>{c.key} · {states[c.state][1]}</small>}
-            {direction==='forest'&&['approval','question','failed'].includes(c.state)&&<small className={'exception '+c.state}>{states[c.state][1]}</small>}</span>
-          {modifier&&c.index<4?<kbd>⌘{c.index+2}</kbd>:!paper&&!midnight&&<code>{c.key}</code>}
+          <code>{modifier&&c.index<4?'⌘'+(c.index+2):c.key}</code>
+          <span className="name">{c.label}
+            {['approval','question','failed'].includes(c.state)&&<small className={'exception '+c.state}>{states[c.state][1]}</small>}
+          </span>
         </Btn>)}</div>}
     </div>
-    {!midnight&&<div className="server">
-      <Btn label="Local server" onClick={()=>open('workspace')}>{offline?<><WifiOff/>Offline</>:<><span className="online"/>Local server</>}</Btn>
-      <Btn label="Preferences" icon={SlidersHorizontal} onClick={()=>open('preferences')}/>
-    </div>}
   </aside>
 }
 function Masthead(){
-  const {direction,open,hidden,waiting}=useStudy()
-  if(direction==='forest')return null
+  const {open,hidden,waiting}=useStudy()
   return <div className="mast">
-    <div className="branding"><Mark word/><Btn label={hidden?'Show sessions':'Collapse sessions'} icon={PanelLeft} onClick={()=>open('collapse')}/></div>
-    {direction==='paper'?<><Navigation/><NewSession/></>:<>
-      <Btn className="project" label="Workspace" icon={FolderClosed} onClick={()=>open('workspace')}>atlas-web<ChevronDown/></Btn>
-      <Btn label="Search" className="find" icon={Search} onClick={()=>open('search')}>Search sessions<kbd>⌘ K</kbd></Btn>
-      <div className="mast-tools">
-        <Btn label="Inbox" icon={Inbox} onClick={()=>open('inbox')}>Inbox <b className="badge">{waiting.length}</b></Btn>
-        <Btn label="Skills" icon={BookOpen} onClick={()=>open('skills')}/>
-        <Btn label="Preferences" icon={Settings2} onClick={()=>open('preferences')}/>
-      </div>
-    </>}
+    <div className="mast-left">
+      <div className="branding"><Mark word/><Btn label={hidden?'Show sessions':'Collapse sessions'} icon={PanelLeft} onClick={()=>open('collapse')}/></div>
+      <Btn className="project" label="Workspace selector" icon={FolderClosed} onClick={()=>open('workspace')}>atlas-web<ChevronDown/></Btn>
+    </div>
+    <Btn label="Search" className="find" icon={Search} onClick={()=>open('search')}>Search sessions<kbd>⌘ K</kbd></Btn>
+    <nav className="mast-tools" aria-label="Global">
+      <Btn label="Inbox" icon={Inbox} onClick={()=>open('inbox')}>Inbox {waiting.length>0&&<b className="badge">{waiting.length}</b>}</Btn>
+      <Btn label="Skills" icon={BookOpen} onClick={()=>open('skills')}/>
+      <Btn label="Preferences" icon={Settings2} onClick={()=>open('preferences')}/>
+      <NewSession/>
+    </nav>
   </div>
 }
 function WorkspaceLink(){
@@ -121,15 +97,11 @@ function WorkspaceLink(){
   return <Btn label="Workspace" icon={FolderClosed} className="project" onClick={()=>open('workspace')}>atlas-web</Btn>
 }
 function Header(){
-  const {active,go,open,tab,setTab,direction,hidden,inspector,toggleInspector,waiting}=useStudy()
-  const paper=direction==='paper'
-  const forest=direction==='forest'
+  const {active,go,open,tab,setTab,inspector,toggleInspector,waiting}=useStudy()
   return <header>
     <div className="location">
       <Btn className="mobile" label="Sessions" icon={PanelLeft} onClick={()=>open('session')}/>
-      {hidden&&forest&&<Btn className="desktop" label="Show sessions" icon={PanelLeft} onClick={()=>open('collapse')}/>}
-      {active?<Btn label="Back to lead" className="return" icon={ArrowLeft} onClick={()=>go(0)}><span>Lead</span></Btn>
-        :<span className="crumb"><WorkspaceLink/><ChevronRight/></span>}
+      {active&&<Btn label="Back to lead" className="return" icon={ArrowLeft} onClick={()=>go(0)}><span>Lead</span></Btn>}
       <h1 tabIndex={-1}>{active?active.key+' · '+active.label:title}</h1>
       <Btn className="mobile inbox" label="Inbox" icon={Inbox} onClick={()=>open('inbox')}>{waiting.length>0&&<b>{waiting.length}</b>}</Btn>
       <Btn className="mobile" icon={Ellipsis} label="Session tools" onClick={()=>open('menu')}/>
@@ -137,12 +109,10 @@ function Header(){
     <div className="tabs">
       <Btn className={tab==='chat'?'current':''} aria-pressed={tab==='chat'} icon={MessageSquare} onClick={()=>setTab('chat')}>Chat</Btn>
       {!active&&<Btn className={tab==='work'?'current':''} aria-pressed={tab==='work'} icon={Layers3} onClick={()=>setTab('work')}>Work <b className="count">20</b></Btn>}
-      {!forest&&<Btn icon={Files} onClick={()=>open('files')}>Files</Btn>}
-      {!forest&&!paper&&<Btn icon={SquareTerminal} onClick={()=>open('console')}>Terminal</Btn>}
+      <Btn icon={Files} onClick={()=>open('files')}>Files</Btn>
+      <Btn icon={SquareTerminal} onClick={()=>open('console')}>Terminal</Btn>
     </div>
     <div className="header-actions">
-      {hidden&&forest&&<Btn icon={Inbox} label="See requests" onClick={()=>open('inbox')}>{waiting.length} waiting</Btn>}
-      {forest&&<Btn label="Terminal" icon={SquareTerminal} onClick={()=>open('console')}/>}
       <Btn label="Session tools" icon={Ellipsis} onClick={()=>open('menu')}/>
       <Btn label={inspector?'Close inspector':'Open inspector'} icon={PanelRight} aria-pressed={inspector} onClick={toggleInspector}/>
     </div>
@@ -187,8 +157,6 @@ function Audit(){
   </div>
 }
 function Lead(){
-  const {direction,open}=useStudy()
-  const paper=direction==='paper', midnight=direction==='midnight'
   return <article className="lead">
     <div className="request">
       <div className="byline"><strong>You</strong><time>10:41</time></div>
@@ -197,9 +165,8 @@ function Lead(){
     <div className="author">
       <Mark/><strong>Codex</strong><span className="role">Lead</span>
       <time>10:42</time><span className="elapsed">· 59s</span>
-      {midnight&&<Btn className="calls" onClick={()=>open('activity')} icon={SquareTerminal}>4 commands<ChevronRight/></Btn>}
     </div>
-    {!midnight&&<ActivityLine/>}
+    <ActivityLine/>
     <p className="summary"><strong>{summary.split('. ')[0]}.</strong>{' '+summary.slice(summary.indexOf('. ')+2)} <span>{caveat}</span></p>
     <Audit/>
     <p className="conclusion">{note}</p>
@@ -262,7 +229,7 @@ function Child(){
   </article>
 }
 function Composer(){
-  const {open,active,offline,post,drafts,changeDraft,direction,mode}=useStudy()
+  const {open,active,offline,post,drafts,changeDraft,mode}=useStudy()
   const running=active?.status==='running'
   const value=drafts[active?.id||0]||''
   const blocked=!value.trim()||offline||active?.state==='approval'||active?.state==='question'
@@ -286,12 +253,6 @@ function Composer(){
         </Btn>
       </div>
     </div>
-    {direction!=='midnight'&&<div className="under">
-      <Btn icon={GitBranch} label="Git branch and changes" onClick={()=>open('workspace')}>
-        <code>{branch}</code><FileDiff/>4 files
-      </Btn>
-      {!active&&<Btn label="Context usage" onClick={()=>open('workspace')}><Meter/> context</Btn>}
-    </div>}
   </div>
 }
 function Chat(){
@@ -313,45 +274,78 @@ function Chat(){
 
 function Changes(){
   return <div className="changes">
-    <div className="file-heading"><strong>Changes</strong><span className="count">4</span></div>
-    <div className="branch-name"><GitBranch/><code>{branch}</code></div>
+    <div className="file-heading"><strong>Changed files</strong><span className="count">4</span></div>
+
     {files.map(([name,type])=><div key={name} title={name}>
       <FileCode2/><code>{name.split('/').pop()}</code><b className={type==='A'?'added':''}>{type}</b>
     </div>)}
   </div>
 }
+function InspectorBody(){
+  const {open,waiting,active}=useStudy()
+  return <div className="inspector-body">
+    {!active?<>{waiting.length>0&&<section className="attention-list">
+      <div className="file-heading"><strong>Waiting for you</strong><b className="badge">{waiting.length}</b></div>
+      <WorkList items={waiting}/>
+    </section>}
+    <section className="recent">
+      <div className="file-heading"><strong>Recent activity</strong><small>59s</small></div>
+      <div className="log">
+        <div><CircleCheck/>Report ready<time>10:42</time></div>
+        {[...tools].reverse().map((t,i)=>
+          <Btn key={i} onClick={()=>open('activity',tools.length-1-i)} label={t.command}>
+            <SquareTerminal/><span>{['Read CI failure','Listed open PRs','Read release log','Checked tag'][i]}</span>
+            <time>{t.time.slice(0,5)}</time>
+          </Btn>)}
+      </div>
+      <Btn className="text-link" onClick={()=>open('activity')}>View raw activity <ArrowUpRight/></Btn>
+    </section></>:<section><Status value={active.state} withText/><p>{active.title}</p></section>}
+    <section><Changes/></section>
+    {!active&&<section className="usage"><div className="file-heading"><strong>Context</strong><small>98k / 258k</small></div>
+      <div className="bar"><i/></div>
+      <div className="stats"><div><b>968</b>Events</div><div><b>123</b>Tools</div><div><b>98k</b>Tokens</div></div>
+    </section>}
+  </div>
+}
 function Inspector(){
-  const {open,waiting,toggleInspector,active}=useStudy()
-  return <aside className="inspector" aria-label="Inspector">
-    <div className="inspector-title"><Activity/><strong>Activity</strong>
-      <Btn label="Hide inspector" icon={PanelRight} onClick={toggleInspector}/></div>
-    <div className="inspector-body">
-      {!active?<><div className="stats"><div><b>968</b>Events</div><div><b>123</b>Tools</div><div><b>98k</b>Tokens</div></div>
-        <section>
-          <div className="file-heading"><strong>Last run</strong><small>59s</small></div>
-          <div className="log">
-            <div><CircleCheck/>Report ready<time>10:42</time></div>
-            {[...tools].reverse().map((t,i)=>
-              <Btn key={i} onClick={()=>open('activity',tools.length-1-i)} label={t.command}>
-                <SquareTerminal/><span>{['Read CI failure','Listed open PRs','Read release log','Checked tag'][i]}</span>
-                <time>{t.time.slice(0,5)}</time>
-              </Btn>)}
-          </div>
-          <Btn className="text-link" onClick={()=>open('activity')}>View raw activity <ArrowUpRight/></Btn>
-        </section>
-        <section className="attention-list">
-          <div className="file-heading"><strong>Waiting for you</strong><b className="badge">{waiting.length}</b></div>
-          <WorkList items={waiting}/>
-        </section>
-      </>:<section><Status value={active.state} withText/><p>{active.title}</p></section>}
-      <section><Changes/></section>
-      {!active&&<section className="usage"><div className="file-heading"><strong>Context</strong><small>98k / 258k</small></div>
-      <div className="bar"><i/></div></section>}
-    </div>
+  const {width,setWidth,maxWidth}=useStudy()
+  const drag=useRef(null)
+  return <aside className="inspector" aria-label="Inspector" style={{width}}>
+    <div role="separator" aria-label="Resize inspector" aria-orientation="vertical"
+      aria-valuemin={240} aria-valuemax={maxWidth} aria-valuenow={width} tabIndex={0} className="grip"
+      onKeyDown={e=>{
+        const step=e.shiftKey?48:16
+        const next={ArrowLeft:width+step,ArrowRight:width-step,Home:240,End:maxWidth}[e.key]
+        if(next!==undefined){e.preventDefault();setWidth(next)}
+      }}
+      onPointerDown={e=>{
+        if(e.button!==0)return
+        drag.current={x:e.clientX,width}
+        e.currentTarget.setPointerCapture(e.pointerId)
+      }}
+      onPointerMove={e=>{if(drag.current)setWidth(drag.current.width+drag.current.x-e.clientX)}}
+      onLostPointerCapture={()=>drag.current=null}
+      onDoubleClick={()=>setWidth(282)}/>
+    <InspectorBody/>
   </aside>
 }
+function Preferences(){
+  const {palette,density,preferredOpen,update}=useStudy()
+  return <div className="settings">
+    <h3>Appearance</h3>
+    {['system','paper','midnight','forest'].map(p=><Btn aria-pressed={palette===p} key={p}
+      onClick={()=>update({palette:p})}><span className={'sample '+p}/>{p[0].toUpperCase()+p.slice(1)}{p===palette&&<Check/>}</Btn>)}
+    <h3>Density</h3>
+    {['compact','comfortable'].map(d=><Btn aria-pressed={d===density} key={d} onClick={()=>update({density:d})}>{d[0].toUpperCase()+d.slice(1)}{d===density&&<Check/>}</Btn>)}
+    <h3>Layout</h3>
+    <Btn aria-pressed={preferredOpen} onClick={()=>update({inspector:!preferredOpen})}>Show inspector on wide screens {preferredOpen&&<Check/>}</Btn>
+    <Btn onClick={()=>update({width:282})}>Reset inspector width</Btn>
+    <h3>Shortcuts</h3><p>⌘ / Ctrl + K to search · 1–5 with the same modifier to switch sessions · Escape to close</p>
+    <p>Local preview with synthetic data. Changes here only affect this reference.</p>
+  </div>
+}
 function Drawer({panel,close}){
-  const {items,waiting,open,go,changeDraft,mode,setMode,active,direction,offline,evidence}=useStudy()
+  const {items,waiting,open,go,changeDraft,mode,setMode,active,offline,evidence}=useStudy()
   const dialog=useRef()
   const [query,search]=useState('')
   const [preview,setPreview]=useState(false)
@@ -369,7 +363,7 @@ function Drawer({panel,close}){
     onClick={e=>{if(e.target===dialog.current)close()}} aria-label={panels[panel]}>
     <div className="sheet">
       <div className="sheet-title"><h2>{panels[panel]}</h2><Btn label="Close" icon={X} onClick={close}/></div>
-      {panel==='session'?<Tree drawer/>:<div className="sheet-body">
+      {panel==='session'?<Tree/>:panel==='inspector'?<InspectorBody/>:<div className="sheet-body">
         {panel==='inbox'?<>
           <h3>Waiting for you · {waiting.length}</h3>
           <WorkList items={waiting}/>{!waiting.length&&<p>No open requests.</p>}
@@ -392,11 +386,13 @@ function Drawer({panel,close}){
           <WorkList items={matches}/>
           {!matches.length&&!title.toLowerCase().includes(query.toLowerCase())&&<p>No matching sessions.</p>}
         </>:panel==='menu'?<div className="links">
-          {link('session',PanelLeft)}{link('inbox',Inbox)}{link('create',SquarePen)}{link('workspace',FolderClosed)}{!active&&link('activity',Activity)}
+          {link('session',PanelLeft)}{link('inspector',PanelRight)}{link('preferences',Settings2)}{link('inbox',Inbox)}{link('create',SquarePen)}{link('workspace',FolderClosed)}{!active&&link('activity',Activity)}
           {link('files',Files)}{link('console',SquareTerminal)}{link('settings',Settings2)}
           {link('search',Search)}{link('skills',BookOpen)}{link('insights',ChartColumn)}
         </div>:panel==='workspace'||panel==='files'?<>
-          <h3>{offline?'Saved workspace · Offline':'Local server'}</h3><pre>{workspace}</pre>
+          <h3>{offline?'Saved workspace · Offline':'Local server'}</h3>
+          {panel==='workspace'&&<div className="links"><Btn onClick={close} icon={FolderClosed}>atlas-web<Check/></Btn></div>}
+          <pre>{workspace}</pre>
           <Changes/>
           {!active&&<><h3>Context</h3><p>98,000 of 258,400 tokens used · 38%</p></>}
           <div className="links">{!active&&link('activity',Activity)}{link('console',SquareTerminal)}</div>
@@ -415,9 +411,7 @@ function Drawer({panel,close}){
           {preview&&<p role="status">Preview only · {query} · No session created.</p>}
         </>:panel==='console'?<><p>Read-only terminal preview</p><pre>{workspace+'\n$ git status --short\n'+files.map(([name,s])=>s+' '+name).join('\n')}</pre></>
           :panel==='insights'?<><h3>Atlas release audit</h3><p>120 turns · 968 events · 123 tool calls</p><p>Run counts do not establish deployment status.</p></>
-          :panel==='preferences'?<><h3>{direction.slice(0,1).toUpperCase()+direction.slice(1)}</h3>
-          <p>Use the review controls to switch appearance. Preferences are temporary.</p>
-          <h3>Shortcuts</h3><p>⌘ / Ctrl + K to search · 1–5 for sessions with the same modifier · Escape to close.</p></>
+          :panel==='preferences'?<Preferences/>
           :<><h3>{active?.title||title}</h3><p>{names[active?.agent||'codex']} · Local server</p>
           <div className="links">{link('workspace',FolderClosed)}{link('mode',ListChecks)}{link('preferences',Settings2)}</div></>}
       </div>}
@@ -435,21 +429,43 @@ function Welcome({missing}){
   </div>
 }
 
+const referenceKey='threave.e01.reference.v1'
+const params=new URLSearchParams(location.search)
+function initialSettings(){
+  let saved={}
+  try {saved=JSON.parse(localStorage.getItem(referenceKey))||{}} catch {/* Storage may be disabled. */}
+  const palette=params.get('palette')||saved.palette
+  return {
+    palette:['system','paper','midnight','forest'].includes(palette)?palette:'system',
+    density:(params.get('density')||saved.density)==='comfortable'?'comfortable':'compact',
+    inspector:params.has('inspector')?params.get('inspector')==='open':saved.inspector!==false,
+    width:Number.isFinite(saved.width)?Math.max(240,Math.min(480,Math.round(saved.width))):282,
+  }
+}
 function Study(){
-  const {direction,state,appearance}=window.EXAMPLE
-  const dark=appearance==='dark'||(appearance==='default'&&direction!=='paper')
+  const state=params.get('state')||'busy'
+  const [prefs,setPrefs]=useState(initialSettings)
+  const {palette,density,inspector:preferredOpen}=prefs
+  const update=next=>setPrefs(prev=>({...prev,...next}))
+  useEffect(()=>{
+    if(!params.size)try{localStorage.setItem(referenceKey,JSON.stringify(prefs))}catch{/* session only */}
+  },[prefs])
+  const [viewport,setViewport]=useState(innerWidth)
+  const [systemDark,setSystemDark]=useState(()=>matchMedia('(prefers-color-scheme: dark)').matches)
+  const resolved=palette==='system'?(systemDark?'midnight':'paper'):palette
   const offline=state==='offline'
   const [evidence,setEvidence]=useState(3)
-  const [wide,setWide]=useState(window.innerWidth>=1160)
   useEffect(()=>{
-    const resize=()=>setWide(window.innerWidth>=1160)
+    const media=matchMedia('(prefers-color-scheme: dark)')
+    const sync=()=>setSystemDark(media.matches)
+    const resize=()=>setViewport(innerWidth)
     window.addEventListener('resize',resize)
-    return ()=>window.removeEventListener('resize',resize)
+    media.addEventListener('change',sync)
+    return ()=>{window.removeEventListener('resize',resize);media.removeEventListener('change',sync)}
   },[])
   const [panel,setPanel]=useState(({activity:'activity',inbox:'inbox',tree:'session',workspace:'workspace'})[state])
   const [selected,setSelected]=useState(({approval:291,question:287,failed:289,running:286})[state]||0)
   const [tab,setTab]=useState(state==='work'?'work':'chat')
-  const [inspector,setInspector]=useState(direction==='midnight')
   const [collapsed,setCollapsed]=useState(false)
   const [hidden,setHidden]=useState(false)
   const [modifier,setModifier]=useState(false)
@@ -475,10 +491,13 @@ function Study(){
     setPanel(key)
   }
   const close=()=>{setPanel(null);requestAnimationFrame(()=>lastOpener.current?.focus())}
-  const toggleInspector=()=>{
-    if(window.innerWidth < 1160){open('workspace');return}
-    setInspector(!inspector)
-  }
+  const available=viewport-(hidden?0:density==='compact'?260:280)
+  const maxWidth=Math.min(480,available-640)
+  const wide=viewport>930&&maxWidth>=240
+  const inspector=preferredOpen&&wide
+  const width=Math.min(maxWidth,prefs.width)
+  const setWidth=n=>update({width:Math.max(240,Math.min(maxWidth,Math.round(n)))})
+  const toggleInspector=()=>wide?update({inspector:!preferredOpen}):open('inspector')
   const changeDraft=value=>setDrafts(prev=>({...prev,[selected]:typeof value==='function'?value(prev[selected]||''):value}))
   const post=text=>{
     const action=active?.status==='running'?'Queued':'Sent'
@@ -489,7 +508,7 @@ function Study(){
   useEffect(()=>{
     const keydown=e=>{
       if(panel||e.isComposing||e.repeat||e.shiftKey||e.altKey||state==='empty'||state==='no-provider')return
-      if(e.key==='Escape'&&inspector)setInspector(false)
+      if(e.key==='Escape'&&inspector)update({inspector:false})
       if(!(e.ctrlKey||e.metaKey))return
       setModifier(true)
       if(e.key.toLowerCase()==='k'){e.preventDefault();open('search')}
@@ -505,26 +524,28 @@ function Study(){
       window.removeEventListener('blur',reset)
     }
   })
-  const value={active,go,open,direction,hidden,evidence,inspector:inspector&&wide,toggleInspector,collapsed,setCollapsed,modifier,
-    tab,setTab,items,waiting,decisions,resolve,drafts,changeDraft,messages,post,offline,mode,setMode}
+  const value={active,go,open,hidden,evidence,inspector,toggleInspector,collapsed,setCollapsed,modifier,
+    tab,setTab,items,waiting,decisions,resolve,drafts,changeDraft,messages,post,offline,mode,setMode,
+    palette,density,preferredOpen,update,width,setWidth,maxWidth}
   return <Project.Provider value={value}>
-    <div className={['study',direction,dark?'dark':'light',inspector?'with-inspector':'',hidden?'hidden-tree':''].join(' ')}>
+    <div className="study" data-palette={resolved} data-density={density} data-theme={resolved==='paper'?'light':'dark'}>
       {state==='empty'||state==='no-provider'?<Welcome missing={state==='no-provider'}/>:<>
         <Masthead/>
         <div className="shell">
           {!hidden&&<Tree/>}
           <main>
             <Header/>
-            <div className="body"><Chat/>{inspector&&wide&&<Inspector/>}</div>
+            <div className="body"><Chat/>{inspector&&<Inspector/>}</div>
           </main>
         </div>
-        {direction==='midnight'&&<footer>
+        <footer>
           <Btn icon={GitBranch} onClick={()=>open('workspace')}>{branch}</Btn>
           <Btn icon={FileDiff} onClick={()=>open('files')}>4 changes</Btn>
           <span className="spacer"/>
+          <Btn label="Appearance and density" className="pref-link" onClick={()=>open('preferences')}>{resolved[0].toUpperCase()+resolved.slice(1)} · {density[0].toUpperCase()+density.slice(1)}</Btn>
           <Btn icon={Server} onClick={()=>open('workspace')}>{offline?'Offline':'Local server'}</Btn>
           {!active&&<Btn onClick={()=>open('workspace')}><Meter/> context</Btn>}
-        </footer>}
+        </footer>
       </>}
       {panel&&<Drawer key={panel} panel={panel} close={close}/>}
     </div>
