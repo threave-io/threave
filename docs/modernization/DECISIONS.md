@@ -67,3 +67,11 @@ side effects and any failure. Do not loop the recursive archive endpoint
 on a client selection. Session pause and resume have no existing contract.
 Goal pause affects only a goal, and resuming one can start real work.
 Track the missing generic controls separately as required by E07.3.
+
+D02 refinement · E03g uses a typed view of a deliberately structured
+Markdown report in a persisted parent event. A second server projection
+would need new ingestion, ordering, versioning and replay rules for the
+same claim. A precise child ID and direct parent membership allow a
+bounded view of existing evidence without extra reads. Report only what
+the loaded parent message says and link back to it. Missing coverage
+is explicit. Never use these claims as authority to mutate state.

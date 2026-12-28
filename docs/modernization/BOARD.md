@@ -20,6 +20,7 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | E03 | Shared state and activity contracts | E00 | verified | Lead / ux/modernize | E03a–d, Go suite, build, lint and browser |
 | [E03e](tasks/E03e.md) | Work evidence and inspector discovery | E00 | verified | lead | D02 · lineage and safety review |
 | [E03f](tasks/E03f.md) | Scoped Git changes | E03e | verified | git_changes / ux/e03f-changes | a36faddd · 12 tests, Atlas and full Go |
+| [E03g](tasks/E03g.md) | Explicit parent reports | E03e | claimed | lead / ux/modernize | 46004749 |
 | [E04a](tasks/E04a.md) | Real integrated slice | E02 E03 | verified | lead / ux/modernize | 9baf5609 · 895 tests + browser |
 | [E04b](tasks/E04b.md) | Shell and navigation | E04a | claimed | Sol / ux/e04b-nav | 9baf5609 gate |
 | [E05](tasks/E05.md) | Conversation, activity and composer | E04a | claimed | Sol / ux/e05-chat | 9baf5609 gate |
