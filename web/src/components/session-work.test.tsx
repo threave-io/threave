@@ -315,3 +315,15 @@ test('shares an ambiguous archive gate with concurrent mounts and remounts when 
     vi.unstubAllGlobals()
   }
 })
+
+test('keeps distinct Work searches when returning from a nested parent', () => {
+  const data = props()
+  const nested = { ...data, session: children[0], sessions: [{ ...children[1], parent_session_id: children[0].id }] }
+  const { rerender } = render(<SessionWork {...data} />)
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ATL-284' } })
+  rerender(<SessionWork {...nested} />)
+  expect(screen.getByRole('searchbox')).toHaveValue('')
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Session 1' } })
+  rerender(<SessionWork {...data} />)
+  expect(screen.getByRole('searchbox')).toHaveValue('ATL-284')
+})

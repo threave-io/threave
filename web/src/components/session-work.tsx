@@ -32,13 +32,14 @@ function loadView(key: string) {
     const ids: unknown[] = Array.isArray(saved.selected) ? saved.selected : []
     return {
       selected: ids.filter((id): id is string => typeof id === 'string'),
+      query: typeof saved.query === 'string' ? saved.query : '',
       board: saved.board === true,
       stage: stages.includes(saved.stage) ? String(saved.stage) : '',
       execution: executions.includes(saved.execution) ? String(saved.execution) : '',
       scroll: Number.isFinite(saved.scroll) ? Math.max(0, saved.scroll) : 0,
     }
   } catch {
-    return { selected: [] as string[], board: false, stage: '', execution: '', scroll: 0 }
+    return { query: '', selected: [] as string[], board: false, stage: '', execution: '', scroll: 0 }
   }
 }
 
@@ -49,9 +50,6 @@ function saveView(key: string, view: ReturnType<typeof loadView>) {
     // Storage can be blocked. The mounted view still works.
   }
 }
-
-// Search text stays in memory for the most recently used Work view.
-let recentSearch: { key: string; query: string } | undefined
 
 type Receipt = { id: string; title: string; seq: number }
 type ArchiveResult = { id: string; title: string; state: string; error?: string }
@@ -118,7 +116,7 @@ export function SessionWork(props: SessionWorkProps) {
 function WorkView({ session, sessions, events, read, offline, returnFocusChildId, onOpenChild, onOpenSource, onDraft, onArchive, onRefresh }: SessionWorkProps) {
   const key = 'threave:work:' + session.id
   const [view, setView] = useState(() => loadView(key))
-  const [query, setQuery] = useState(() => recentSearch?.key === key ? recentSearch.query : '')
+  const { query } = view
   const scroll = useRef<HTMLElement>(null)
   const returnButton = useRef<HTMLButtonElement>(null)
   const focusedChild = useRef<string | undefined>(undefined)
@@ -340,8 +338,7 @@ function WorkView({ session, sessions, events, read, offline, returnFocusChildId
         <div className="session-work-controls">
           <label>Search children
             <input type="search" value={query} onChange={event => {
-              setQuery(event.target.value)
-              recentSearch = { key, query: event.target.value }
+              updateView({ query: event.target.value })
             }} />
           </label>
           <label>Reported stage
