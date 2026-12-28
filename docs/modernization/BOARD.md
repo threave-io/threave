@@ -7,7 +7,7 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | ID | Outcome | Depends on | State | Owner / branch | Merge / evidence |
 |---|---|---|---|---|---|
 | [E00](tasks/E00.md) | Baseline and characterization | – | verified | Lead / ux/modernize | 6b2727e1 · fixtures, five sizes, interaction probes |
-| [E01](tasks/E01.md) | Unified reference after selection | E00 | verified | Lead / ux/modernize | [D01 accepted](DECISIONS.md) · 023dce8a, 54f460ea, browser checks |
+| [E01](tasks/E01.md) | Unified reference after selection | E00 | verified | Lead / ux/modernize | [D01 accepted](DECISIONS.md) · c7a63f77, owner approved |
 | [E02a](tasks/E02a.md) | Preference compatibility | E01.4 | claimed | appearance / ux/e02a-preferences | pre-paint, theme, density |
 | [E02b](tasks/E02b.md) | Semantic system and menu | E01.4 | claimed | Lead / ux/modernize | joins E02a |
 | E02 | Design system | E01 reference | claimed | Lead / ux/modernize | E02a–b |

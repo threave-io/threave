@@ -35,3 +35,13 @@ advantages independently of theme. See E01 and the original studies at 3aeafdeb.
 
 Applies to E01–E13. Recover earlier proposals by inspecting 3aeafdeb. No
 production migration or default preference change is authorized by this record.
+
+### D01 · Reference approved 2026-12-28 14:10 UTC · Joey
+
+After reviewing the unified gallery, Joey explicitly confirmed carrying the
+reference into the application. E01.4 at c7a63f77 is the visual target for
+local implementation. Use the rendered compact sizing as the default and
+keep saved preferences. Match the same shell across all three palettes, then
+compare the application against the eight reference renders at E04a. The
+preview's simulated actions are separate from the application's actual store,
+provider and approval semantics. Deployment and publishing remain out of scope.
