@@ -4,7 +4,8 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { sizes, children, workspace, files, branch, title, leadID, sid, history, clock, ago, caveat, tools } from './atlas.mjs'
 
-const out = '.tmp/modernization/baseline'
+const compare = process.argv.includes('--compare')
+const out = compare ? '.tmp/modernization/performance' : '.tmp/modernization/baseline'
 await mkdir(out, {recursive:true})
 const browser = await chromium.launch()
 const results = { browser:browser.version(), observations:[], errors:[] }
@@ -37,14 +38,15 @@ function pageOf(log, query) {
   return {events, page:{first_seq:events[0]?.seq || 0, last_seq:end, server_last_seq:log.length,
     has_older:start>1 && after===0, has_newer:end<log.length && before!==Infinity, starts_mid_turn:false, ends_mid_turn:false}}
 }
-async function baseline(width,height) {
+async function baseline(width,height,variant='baseline') {
+  const dist = variant==='original' ? (process.env.THREAVE_BASELINE_DIST || '../threave-bench/web/dist') : 'web/dist'
   const page = await browser.newPage({viewport:{width,height}, serviceWorkers:'block',
     hasTouch:width<600,isMobile:width<600,reducedMotion:'reduce',colorScheme:'dark',timezoneId:'UTC'})
   page.setDefaultTimeout(5500)
   const sessions = structuredClone(snapshot)
   const requests = []
   let providerAvailable = true
-  const result = {width,height,history:latest,tail:pageOf(turns,new URLSearchParams('turns=50')).events.length}
+  const result = {variant,width,height,history:latest,tail:pageOf(turns,new URLSearchParams('turns=50')).events.length}
   results.observations.push(result)
   await page.clock.setFixedTime(new Date(clock))
   await page.addInitScript(() => {
@@ -66,7 +68,7 @@ async function baseline(width,height) {
     if (origin!==base) {results.errors.push('unexpected origin '+origin);return route.abort()}
     if (!p.startsWith('/api/')) {
       const asset = p.startsWith('/sessions/') || p==='/' ? '/index.html' : p
-      return route.fulfill({path:'web/dist'+asset})
+      return route.fulfill({path:dist+asset})
     }
     requests.push(req.method()+' '+p+search)
     const send = json => route.fulfill({json})
@@ -103,18 +105,24 @@ async function baseline(width,height) {
     results.errors.push('unhandled '+p)
     return route.fulfill({status:404,json:{error:'unhandled '+p}})
   })
-  const shot = name => page.screenshot({path:out+'/'+width+'-'+name+'.png',animations:'disabled'})
+  const shot = name => compare ? undefined : page.screenshot({path:out+'/'+width+'-'+name+'.png',animations:'disabled'})
   const chat = page.locator('.chat-scroll-area')
   const ready = () => page.getByText(caveat,{exact:false}).first().waitFor()
   const row = id => page.locator('[data-session-id="'+id+'"] .session-select:visible')
   const btn = name => page.getByRole('button',{name,exact:true})
   try {
+    const client = compare ? await page.context().newCDPSession(page) : null
+    async function heap() {
+      await client.send('HeapProfiler.collectGarbage')
+      return (await client.send('Runtime.getHeapUsage')).usedSize
+    }
     await page.goto(base+'/sessions/'+leadID)
     await ready()
     result.coldToTextMs = Math.round(await page.evaluate(()=>performance.now()))
     await page.waitForTimeout(450)
     result.initialRequests=requests.slice()
     result.chat=await chat.evaluate(e=>({width:e.clientWidth,height:e.clientHeight,scrollHeight:e.scrollHeight,rows:e.querySelectorAll('[data-transcript-row]').length}))
+    if (compare) result.coldHeap = await heap()
     await shot('audit')
     assert.equal(result.initialRequests.filter(r=>r.includes('/events?')).length,1)
     if (width===1280) {
@@ -137,10 +145,12 @@ async function baseline(width,height) {
     }
     if (width===1280) {
       await page.waitForTimeout(300)
-      await page.getByText(tools.at(-1).command,{exact:true}).first().click()
-      await page.getByText('Received:',{exact:false}).first().waitFor()
-      await shot('command')
-      await page.getByText(tools.at(-1).command,{exact:true}).first().click()
+      if (!compare) {
+        await page.getByText(tools.at(-1).command,{exact:true}).first().click()
+        await page.getByText('Received:',{exact:false}).first().waitFor()
+        await shot('command')
+        await page.getByText(tools.at(-1).command,{exact:true}).first().click()
+      }
       result.scroll=await chat.evaluate(async el=>{
         const frames=[]
         let last=performance.now()
@@ -178,6 +188,12 @@ async function baseline(width,height) {
       },{latest,leadID,clock})
       await page.getByText('Checked release record 60 of 60.',{exact:false}).first().waitFor()
       result.stream.visibleAtEnd=await chat.evaluate(e=>e.scrollHeight-e.scrollTop-e.clientHeight)
+      if (compare) {
+        result.endHeap = await heap()
+        result.requests = requests.length
+        console.log(variant, result.coldToTextMs, result.switchToPermissionMs, result.scroll.maxMs, result.stream.elapsedMs, result.endHeap)
+        return
+      }
       await btn('Create session').click()
       await page.getByRole('dialog').waitFor()
       await shot('create')
@@ -217,6 +233,12 @@ async function baseline(width,height) {
   console.log(width, result.chat)
 }
 try {
-  for (const [w,h] of sizes) await baseline(w,h)
+  if (compare) {
+    for (let i=0;i<3;i++) {
+      for (const variant of i%2 ? ['candidate','original'] : ['original','candidate']) {
+        await baseline(1280,800,variant)
+      }
+    }
+  } else for (const [w,h] of sizes) await baseline(w,h)
   assert.deepEqual(results.errors,[])
 } finally {await browser.close()}
