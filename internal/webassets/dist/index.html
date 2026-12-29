@@ -4,14 +4,33 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#0b0f19" />
+    <meta name="theme-color" content="#fcfbf6" />
+    <!-- Resolve before CSS and the React bundle load. Keep in sync with use-theme.ts. -->
+    <script>
+      (() => {
+        function read(key) {
+          try { return localStorage.getItem(key) } catch { return null }
+        }
+        const preference = read('gorchestra.theme')
+        const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches
+        const dark = preference === 'dark' || (preference !== 'light' && systemDark)
+        const palette = preference === 'forest' ? 'forest' : dark ? 'midnight' : 'paper'
+        const canvas = { paper: '#fcfbf6', midnight: '#121418', forest: '#101715' }[palette]
+        const root = document.documentElement
+        root.dataset.theme = palette === 'paper' ? 'light' : 'dark'
+        root.dataset.palette = palette
+        root.dataset.density = read('gorchestra.density') === 'comfortable' ? 'comfortable' : 'compact'
+        root.style.colorScheme = root.dataset.theme
+        root.style.backgroundColor = canvas
+        document.querySelector('meta[name="theme-color"]').content = canvas
+      })()
+    </script>
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Threave</title>
-    <script type="module" crossorigin src="/assets/index-yMa_8JyY.js"></script>
+    <script type="module" crossorigin src="/assets/index-BehyZE_e.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/chunk-QTnfLwEv.js">
-    <link rel="modulepreload" crossorigin href="/assets/clipboard-CCyOwgLq.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-e3cgWAkR.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-Dl3OyamR.css">
   </head>
   <body>
     <div id="root"></div>
