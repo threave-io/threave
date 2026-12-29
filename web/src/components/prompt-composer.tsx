@@ -12,6 +12,8 @@ import {
   ClipboardPaste,
   ClipboardList,
   CornerDownLeft,
+  Eraser,
+  Minimize2,
   Paperclip,
   Plus,
   RefreshCw,
@@ -92,11 +94,46 @@ export type PromptInsertion = {
   recovery?: { submissionID: string; skills: SkillReference[]; attachments: MessageAttachment[] }
 }
 
+const slashCommands = [
+  { name: '/skills', label: 'Browse skills', icon: BookOpen },
+  { name: '/clear', label: 'Start fresh, keep transcript', icon: Eraser },
+  { name: '/compact', label: 'Summarize context', icon: Minimize2 },
+] as const
+
+type SlashCommand = typeof slashCommands[number]
+
+function SlashSuggestions({ commands, onSelect, onDismiss }: {
+  commands: SlashCommand[]
+  onSelect: (name: SlashCommand['name']) => void
+  onDismiss: () => void
+}) {
+  return (
+    <div className="prompt-slash-menu" role="group" aria-label="Slash commands" onKeyDown={event => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onDismiss()
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
+        const index = buttons.indexOf(event.target as HTMLButtonElement)
+        buttons[(index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length].focus()
+      }
+    }}>
+      {commands.map(({ name, label, icon: Icon }) => (
+        <button key={name} type="button" className="prompt-slash-discovery" onClick={() => onSelect(name)}>
+          <Icon className="size-4" aria-hidden="true" /> {name} · {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 type Props = {
   sessionID?: string
   agentType?: AgentType
   sessionAgentOptions?: SessionAgentOptions
   sessionAgentOptionsSeq?: number
+  hasProviderSession?: boolean
   sessionStatus?: 'idle' | 'running' | 'failed'
   steeringRunID?: string
   getPromptHistory?: () => HistoryPage
@@ -203,6 +240,7 @@ export function PromptComposer({
   agentType = 'fake',
   sessionAgentOptions,
   sessionAgentOptionsSeq = 0,
+  hasProviderSession = false,
   sessionStatus = 'idle',
   steeringRunID = '',
   getPromptHistory,
@@ -250,6 +288,7 @@ export function PromptComposer({
   const [skillErrors, setSkillErrors] = useState<AgentSkillError[]>([])
   const [skillsLoading, setSkillsLoading] = useState(false)
   const [skillsError, setSkillsError] = useState('')
+  const [commandsDismissed, setCommandsDismissed] = useState(false)
   const [skillsOpen, setSkillsOpen] = useState(false)
   const [skillSearch, setSkillSearch] = useState('')
   const [skillScopeFilter, setSkillScopeFilter] = useState<SkillScope | null>(null)
@@ -317,7 +356,8 @@ export function PromptComposer({
     return () => window.clearTimeout(timer)
   }, [telegramSent])
   const canSubmit = Boolean(goalCommand) || !readingAttachments && !submissionBlocked && !offline && (!disabled || (telegramCommand && sessionStatus === 'running')) && !submitting && !cancelling && !queueActionPending && (content.trim().length > 0 || hasAttachments || hasSelectedSkills)
-  const showSendNow = !goalCommand && !telegramCommand && (agentType === 'codex' || agentType === 'claude' || agentType === 'opencode') && sessionStatus === 'running'
+  const contextCommand = !hasAttachments && !hasSelectedSkills && ['/clear', '/compact'].includes(content.trim())
+  const showSendNow = !contextCommand && !goalCommand && !telegramCommand && (agentType === 'codex' || agentType === 'claude' || agentType === 'opencode') && sessionStatus === 'running'
   const canSendNow = showSendNow && Boolean(steeringRunID) && !hasPendingUserInput && !readingAttachments && !submissionBlocked && !offline && !submitting && !cancelling && !queueActionPending && (content.trim().length > 0 || hasAttachments || hasSelectedSkills)
   const queueBlockedByAttachments = hasAttachments
   const canQueue =
@@ -347,7 +387,16 @@ export function PromptComposer({
   const codexToolbarVisible = agentType === 'codex'
   const claudeToolbarVisible = agentType === 'claude'
   const skillsSupported = agentType === 'codex' || agentType === 'claude'
-  const skillsCommand = skillsSupported && sessionID && !skillsOpen && content.startsWith('/') && '/skills'.startsWith(content)
+  const skillsCommand = skillsSupported && sessionID && !skillsOpen && content === '/skills'
+  const commands = sessionID && !skillsOpen && !commandsDismissed && content.startsWith('/')
+    ? slashCommands.filter(({ name }) => {
+        if (!name.startsWith(content)) return false
+        if (name === '/skills') return skillsSupported
+        if (hasAttachments || hasSelectedSkills || readingAttachments || name === content) return false
+        if (name === '/clear') return skillsSupported || agentType === 'opencode'
+        return skillsSupported && (hasProviderSession || sessionStatus === 'running')
+      })
+    : []
   const planActive = (agentType === 'codex' && codexSelection.planning_mode)
     || (agentType === 'claude' && claudeSelection.planning_mode)
     || (agentType === 'opencode' && opencodeSelection.planning_mode)
@@ -926,7 +975,7 @@ export function PromptComposer({
   }
 
   async function submitPrompt(forceRestoreFocus = false, steer = false) {
-    if (skillsCommand && content === '/skills') {
+    if (skillsCommand) {
       browseSkills()
       return
     }
@@ -1051,6 +1100,19 @@ export function PromptComposer({
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (commands.length && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setCommandsDismissed(true)
+        return
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        const menu = event.currentTarget.form?.querySelector('.prompt-slash-menu')
+        menu?.querySelector<HTMLButtonElement>(event.key === 'ArrowUp' ? 'button:last-child' : 'button')?.focus()
+        return
+      }
+    }
     const { selectionStart, selectionEnd } = event.currentTarget
     if (event.key === 'Backspace' && selectionStart === selectionEnd) {
       const tag = draft.tags.find((item) => item.end === selectionStart)
@@ -1095,7 +1157,7 @@ export function PromptComposer({
     if (event.key !== 'Enter') {
       return
     }
-    if (skillsCommand && content === '/skills' && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+    if (skillsCommand && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
       event.preventDefault()
       browseSkills()
       return
@@ -1137,6 +1199,7 @@ export function PromptComposer({
   function handleContentChange(event: ChangeEvent<HTMLTextAreaElement>) {
     historyRef.current = null
     adoptedDraftRef.current = null
+    setCommandsDismissed(false)
     const nextContent = event.target.value
     const caret = event.target.selectionStart ?? nextContent.length
     publishComposerActivity(sessionID, Math.abs(nextContent.length - draft.text.length))
@@ -1567,11 +1630,17 @@ export function PromptComposer({
             }}
           />
         )}
-        {skillsCommand ? (
-          <button type="button" className="prompt-slash-discovery" onClick={browseSkills}>
-            <BookOpen className="size-4" aria-hidden="true" /> /skills · Browse skills
-          </button>
-        ) : null}
+        {commands.length > 0 && (
+          <SlashSuggestions commands={commands} onDismiss={() => {
+            setCommandsDismissed(true)
+            textareaRef.current?.focus()
+          }} onSelect={name => {
+            if (name === '/skills') return browseSkills()
+            historyRef.current = null
+            setContent(name)
+            restorePromptSelection(name.length)
+          }} />
+        )}
         {skillTypeahead ? (
           <SkillSuggestionList
             skills={suggestedSkills}

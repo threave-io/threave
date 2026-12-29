@@ -1,5 +1,7 @@
 # Session commands
 
+Type `/` in the session composer to see supported commands alongside Skills. Narrow the list with `/c`, then click a command or use the arrow keys and Enter. Selecting a context command fills the composer. Press Enter in the composer to send it, or edit it first. Escape closes the suggestions. Compact appears once there is provider context or while a run is active.
+
 Send `/clear` or `/compact` by itself in the composer, or use it as the entire prompt of a scheduled task. Both commands use the same session actions as the menu. They work independently of [Telegram](telegram-session-plan.md).
 
 | Command | Effect | Providers |

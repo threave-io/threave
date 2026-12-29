@@ -588,6 +588,7 @@ function SessionDetailContent({
             agentType={session.agent_type}
             sessionAgentOptions={session.agent_options}
             sessionAgentOptionsSeq={session.last_event_seq}
+            hasProviderSession={Boolean(session.provider_session_id)}
             sessionStatus={session.status}
             steeringRunID={steeringRunID}
             loadOlderPrompts={async (before) => {
