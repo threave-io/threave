@@ -1160,6 +1160,15 @@ export async function directSessionChildren(parentID: string, signal: AbortSigna
   return result.sessions.filter(child => child.parent_session_id === parentID && !child.archived_at)
 }
 
+export async function sessionDescendants(parentID: string, signal: AbortSignal) {
+  const result = await requestJSON<{ parent_session_id: string; recursive: boolean; sessions: Session[] }>(
+    `/api/sessions/${encodeURIComponent(parentID)}/children?recursive=true`, { signal })
+  if (result.parent_session_id !== parentID || result.recursive !== true || !Array.isArray(result.sessions)) {
+    throw new Error('Could not verify subagent scope.')
+  }
+  return result.sessions
+}
+
 export function archiveReviewedChild(parentID: string, childID: string, seq: number) {
   return requestJSON<Session>(`/api/sessions/${encodeURIComponent(parentID)}/archive-child`, {
     method: 'POST',

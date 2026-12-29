@@ -1,3 +1,4 @@
+import { archiveIssue } from '@/lib/subagent-review'
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { AgentEvent, Session } from '@/lib/api'
 import { sessionProjection } from '@/lib/session-projection'
@@ -56,17 +57,6 @@ type ArchiveResult = { id: string; title: string; state: string; error?: string 
 type Preview =
   | { kind: 'draft'; ids: string[]; text: string }
   | { kind: 'archive'; receipts: Receipt[]; gate: ArchiveGate }
-
-function archiveIssue(child: Session, parentsWithChildren: Set<string>) {
-  if (child.archived_at) return 'Already archived'
-  if (child.status === 'running') return 'Running'
-  if (child.pending_input || (child.pending_permission_count ?? 0) > 0) return 'Has a pending request'
-  if (child.child_count !== 0 || parentsWithChildren.has(child.id)) return 'Descendants present or lineage unavailable'
-  if (child.pending_input !== false || child.pending_permission_count !== 0
-    || child.last_event_seq === undefined || !Number.isSafeInteger(child.last_event_seq) || child.last_event_seq < 0
-    || (child.status !== 'idle' && child.status !== 'failed')) return 'Current session state unavailable'
-  return null
-}
 
 type ArchiveStatus = 'ready' | 'archiving' | 'refreshing' | 'needs-refresh'
 type ArchiveGate = { status: ArchiveStatus; notice?: string }
@@ -173,7 +163,7 @@ function WorkView({ session, sessions, events, read, offline, returnFocusChildId
     .sort((a, b) => a.child.id.localeCompare(b.child.id))
   const eligible = new Map<string, Receipt>()
   for (const { child } of scoped) {
-    if (!archiveIssue(child, parentsWithChildren) && child.last_event_seq !== undefined) {
+    if (!archiveIssue(child, child.child_count !== 0 || parentsWithChildren.has(child.id)) && child.last_event_seq !== undefined) {
       eligible.set(child.id, { id: child.id, title: child.title || child.id, seq: child.last_event_seq })
     }
   }
@@ -382,7 +372,7 @@ function WorkView({ session, sessions, events, read, offline, returnFocusChildId
               <strong>{child.title || child.id}</strong> · {execution} · {stage === 'Unknown' ? 'Stage unknown' : 'Reported ' + stage}
               <small>{claim?.evidence ?? 'No reported evidence'} {claim && report && <button type="button" className="session-work-link"
                 onClick={() => onOpenSource(report.event.seq)}>Source #{report.event.seq}</button>}</small>
-              <small>{archiveIssue(child, parentsWithChildren) ?? 'Eligible for archive review'}</small>
+              <small>{archiveIssue(child, child.child_count !== 0 || parentsWithChildren.has(child.id)) ?? 'Eligible for archive review'}</small>
             </li>)}
           </ul>}
         </div>}

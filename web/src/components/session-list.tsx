@@ -1,5 +1,5 @@
 import * as ContextMenu from '@radix-ui/react-context-menu'
-import { Archive, Bell, BellOff, BookOpen, ChevronDown, ChevronRight, ChevronsDownUp, FolderInput, GitBranch, LayoutDashboard, MessageSquare, Pin, Plus, RotateCcw, Search, SquarePen } from 'lucide-react'
+import { Archive, Bell, BellOff, BookOpen, CheckCheck, ChevronDown, ChevronRight, ChevronsDownUp, FolderInput, GitBranch, LayoutDashboard, MessageSquare, Pin, Plus, RotateCcw, Search, SquarePen } from 'lucide-react'
 import { useEffect, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { useSessionGroupPreference } from '@/hooks/use-session-group-preference'
 import { agentLabels, type Session } from '@/lib/api'
@@ -10,6 +10,8 @@ import { sessionProjection } from '@/lib/session-projection'
 import { splitSessionTitle } from '@/lib/session-title'
 import { cn } from '@/lib/utils'
 import './session-list.css'
+
+export type SubagentAction = 'read' | 'archive'
 
 type Props = {
   sessions: Session[]
@@ -26,6 +28,7 @@ type Props = {
   onCreateChild?: (sessionID: string) => void
   onMove?: (sessionID: string) => void
   archivingSessionID?: string | null
+  onSubagents?: (parent: Session, action: SubagentAction) => void
   onArchive?: (sessionID: string) => void
   overviewSelected?: boolean
   onOverview?: () => void
@@ -54,6 +57,7 @@ export function SessionList({
   onCreateChild,
   onMove,
   archivingSessionID = null,
+  onSubagents,
   onArchive,
   overviewSelected = false,
   onOverview,
@@ -202,6 +206,7 @@ export function SessionList({
                 onPinChange={onPinChange ? (pinned) => onPinChange(session.id, pinned) : undefined}
                 onCreateChild={onCreateChild ? () => onCreateChild(session.id) : undefined}
                 onMove={onMove ? () => onMove(session.id) : undefined}
+                onSubagents={onSubagents}
                 onArchive={onArchive ? () => onArchive(session.id) : undefined}
                 depth={depth}
                 hasChildren={hasChildren}
@@ -232,6 +237,7 @@ function SessionRow({
   onPinChange,
   onCreateChild,
   onMove,
+  onSubagents,
   onArchive,
   depth,
   branches,
@@ -255,6 +261,7 @@ function SessionRow({
   onPinChange?: (pinned: boolean) => void
   onCreateChild?: () => void
   onMove?: () => void
+  onSubagents?: Props['onSubagents']
   onArchive?: () => void
   depth: number
   branches: boolean[]
@@ -425,6 +432,20 @@ function SessionRow({
               {pinPending ? 'Updating pin…' : pinned ? 'Unpin session' : 'Pin session'}
             </ContextMenu.Item>
           ) : null}
+          {onSubagents && !archived && (hasChildren || (session.child_count ?? 0) > 0) && (
+            <>
+              <ContextMenu.Separator className="my-1 h-px bg-border/70" />
+              <ContextMenu.Item className={contextMenuItemClass} onSelect={() => onSubagents(session, 'read')}>
+                <CheckCheck className="size-4" aria-hidden="true" />
+                Mark all subagents as read…
+              </ContextMenu.Item>
+              <ContextMenu.Item className={cn(contextMenuItemClass, 'text-destructive focus:text-destructive')}
+                onSelect={() => onSubagents(session, 'archive')}>
+                <Archive className="size-4" aria-hidden="true" />
+                Archive all subagents…
+              </ContextMenu.Item>
+            </>
+          )}
           {onArchive ? (
             <>
               <ContextMenu.Separator className="my-1 h-px bg-border/70" />

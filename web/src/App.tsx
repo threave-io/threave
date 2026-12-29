@@ -101,7 +101,8 @@ import { HostConsole, type ConsoleActions } from '@/components/host-console'
 import { NotificationsPopover } from '@/components/notifications-popover'
 import { RunHealthRail } from '@/components/run-health-rail'
 import { ChatSessionHeader, SessionDetail } from '@/components/session-detail'
-import { SessionList } from '@/components/session-list'
+import { SubagentDialog } from '@/components/subagent-dialog'
+import { SessionList, type SubagentAction } from '@/components/session-list'
 import { SessionSettingsPage } from '@/components/session-settings-page'
 import { useAgentCatalog } from '@/hooks/use-agent-catalog'
 import { submitFirstPrompt } from '@/lib/first-prompt'
@@ -222,6 +223,7 @@ function App() {
   const [error, setError] = useState('')
   const [erroredSessionIDs, setErroredSessionIDs] = useState<ReadonlySet<string>>(() => new Set())
   const [showDebugEvents, setShowDebugEvents] = useState(false)
+  const [subagents, setSubagents] = useState<{ parent: Session; action: SubagentAction } | null>(null)
   const [archivingSessionID, setArchivingSessionID] = useState<string | null>(null)
   const [creatingChildSessionIDs, setCreatingChildSessionIDs] = useState<ReadonlySet<string>>(() => new Set())
   const [mutingSessionIDs, setMutingSessionIDs] = useState<ReadonlySet<string>>(() => new Set())
@@ -1200,24 +1202,26 @@ function App() {
     [selectSession, showArchivedSessions],
   )
 
+  const acknowledgeOutcome = useCallback(async (id: string, seq: number) => {
+    await readThrough(id, seq)
+    markSessionSeen(id, seq)
+    clearNotificationAttentionForSession(id, seq)
+  }, [clearNotificationAttentionForSession, markSessionSeen, readThrough])
+
   const handleDismissAllNotifications = useCallback(async (outcomes: Session[]) => {
     if (dismissingNotifications) return
     setDismissingNotifications(true)
     try {
       // Only acknowledge displayed results. A newer run may finish during a write.
       for (const session of outcomes) {
-        const { id } = session
-        const seq = latestSessionOutcomeSeq(session)
-        await readThrough(id, seq)
-        markSessionSeen(id, seq)
-        clearNotificationAttentionForSession(id, seq)
+        await acknowledgeOutcome(session.id, latestSessionOutcomeSeq(session))
       }
     } catch (dismissError) {
       setError(messageFromError(dismissError))
     } finally {
       setDismissingNotifications(false)
     }
-  }, [clearNotificationAttentionForSession, dismissingNotifications, markSessionSeen, readThrough])
+  }, [acknowledgeOutcome, dismissingNotifications])
 
   useEffect(() => {
     if (!activityCursorReady || !serverReachable) {
@@ -1950,6 +1954,10 @@ function App() {
         }
       : undefined,
     archivingSessionID,
+    onSubagents: serverReachable ? (parent: Session, action: SubagentAction) => {
+      setMobileListOpen(false)
+      setSubagents({ parent, action })
+    } : undefined,
     onArchive: serverReachable
       ? (sessionID: string) => requestArchiveSession(sessionID)
       : undefined,
@@ -2567,6 +2575,14 @@ function App() {
         onOpenChange={setSpotlightOpen}
         onSelect={(result) => void handleSpotlightResult(result)}
       />
+      {subagents && <SubagentDialog {...subagents} offline={!serverReachable}
+        onClose={() => setSubagents(null)}
+        onRead={acknowledgeOutcome}
+        onArchive={async (parentID, id, seq) => {
+          applySession(await archiveReviewedChild(parentID, id, seq))
+        }}
+        onRefresh={() => loadSessions({ showLoading: false })}
+      />}
       <ArchiveSessionConfirmDialog
         session={confirmArchiveSession}
         pending={confirmArchivePending}
