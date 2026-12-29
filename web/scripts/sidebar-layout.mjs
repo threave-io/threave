@@ -71,6 +71,15 @@ try {
     }
   }))
   await row(0).waitFor()
+  const spinner = row(0).locator('.session-status [data-state="running"] svg')
+  const animation = icon => icon.evaluate(el => getComputedStyle(el).animationName)
+  assert.equal(await animation(spinner), 'none')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  assert.equal(await animation(spinner), 'spin')
+  for (const id of [1, 2, 3]) {
+    assert.equal(await animation(row(id).locator('.session-status svg')), 'none')
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   const checkRing = async (id, diameter) => {
     const dot = await row(id).locator('.session-status [role="img"]').boundingBox()
     const ring = await row(id).locator('.session-child-status').boundingBox()

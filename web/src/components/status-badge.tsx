@@ -24,7 +24,11 @@ export function StatusBadge({ status, className, attention = null, hasError = fa
       className={cn('grid place-items-center', className)}
       data-state={hasError ? 'error' : attention ?? status}
     >
-      <Icon aria-hidden="true" strokeWidth={status === 'running' && !attention ? 2.5 : 1.8} />
+      <Icon
+        aria-hidden="true"
+        className={Icon === LoaderCircle ? 'motion-safe:animate-spin' : undefined}
+        strokeWidth={Icon === LoaderCircle ? 2.5 : 1.8}
+      />
     </span>
   )
 }
