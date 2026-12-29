@@ -220,12 +220,16 @@
 
 .session-child-status {
   position: absolute;
-  /* Leave 2px of the row visible between the dot and the 2px ring. */
-  inset: -4px;
+  inset: -3px;
   border: 2px solid currentColor;
   border-radius: 50%;
   color: hsl(var(--warning));
   pointer-events: none;
+}
+
+/* Idle dots use a smaller glyph inside the same status column. */
+.session-status > :is([data-state="idle"], [data-state="unseen-idle"]) + .session-child-status {
+  inset: -1px;
 }
 
 .session-child-status[data-state="error"] { color: var(--color-destructive); }

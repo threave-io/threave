@@ -71,25 +71,29 @@ try {
     }
   }))
   await row(0).waitFor()
-  const checkRing = async id => {
+  const checkRing = async (id, diameter) => {
     const dot = await row(id).locator('.session-status [role="img"]').boundingBox()
     const ring = await row(id).locator('.session-child-status').boundingBox()
-    assert.deepEqual(ring, { x: dot.x - 4, y: dot.y - 4, width: dot.width + 8, height: dot.height + 8 })
+    assert.deepEqual(ring, {
+      x: dot.x + (dot.width - diameter) / 2, y: dot.y + (dot.height - diameter) / 2,
+      width: diameter, height: diameter,
+    })
   }
   const initial = await measure()
   await toggle(1)
-  await checkRing(1)
+  await checkRing(1, 16)
   await shot('nested')
   await toggle(1)
   await toggle(0)
   await toggle(4)
   await page.mouse.move(600,400)
-  await checkRing(0)
+  await checkRing(0, 20)
   await shot('resting')
   const marker = row(4).locator('.session-child-status')
   assert.equal(await marker.getAttribute('data-state'), 'running')
   await page.evaluate(() => window.finishChild())
   await row(4).locator('[data-state="unseen"]').waitFor()
+  await checkRing(4, 16)
   await shot('finished')
   assert.deepEqual(await measure(), initial.filter(item => item.depth === 0))
   await row(0).hover()
