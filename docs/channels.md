@@ -23,7 +23,7 @@ For a successful Telegram or SMS turn, Threave sends the last image from a top-l
 | [Paired Telegram chat](telegram.md#send-a-message-directly) | `"$THREAVE_BIN" telegram send --image chart.png` sends immediately |
 | [Current SMS conversation](twilio.md#outbound-images) | `"$THREAVE_BIN" sms attach chart.png` selects the image to send by MMS when the run succeeds |
 
-Use a PNG or JPEG up to 10 MB. Width plus height must be at most 10,000 pixels and the aspect ratio at most 20:1. The CLI reads the local file and uploads its bytes. No public image hosting is required. Both channels still accept text-only prompts from the phone.
+Use a PNG or JPEG up to 10 MB. Width plus height must be at most 10,000 pixels and the aspect ratio at most 20:1. The CLI reads the local file and uploads its bytes. No public image hosting is required. Both channels accept typed prompts. Telegram also supports [incoming voice notes](telegram.md#incoming-voice-notes).
 
 ## Webhooks
 

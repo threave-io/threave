@@ -40,6 +40,7 @@ type Service struct {
 	stream        *events.Service
 	runs          *session.Manager
 	dir, endpoint string
+	transcriber   Transcriber
 	Dispatch      func(store.QueuedMessage) error
 	mu            sync.Mutex
 	workers       map[string]*worker
@@ -409,6 +410,7 @@ type update struct {
 		}
 		Date    int64
 		Text    string
+		Voice   *voiceMessage   `json:"voice"`
 		Forward json.RawMessage `json:"forward_origin"`
 	}
 }
@@ -469,7 +471,7 @@ func (w *worker) poll(ctx context.Context) error {
 			m := u.Message
 			text := strings.TrimSpace(m.Text)
 			authorized := !m.From.IsBot && m.From.ID == st.Sender && m.Chat.Type == "private" && m.Chat.ID == st.Sender && m.Forward == nil
-			if authorized && st.State == "pairing" && st.LastPoll < st.Expires && (text == st.Code || text == "/start "+st.Code) {
+			if authorized && m.Voice == nil && st.State == "pairing" && st.LastPoll < st.Expires && (text == st.Code || text == "/start "+st.Code) {
 				st.State = "matched"
 				st.Code = ""
 				if err = w.db.AdvanceTelegramUpdate(ctx, b.ID, u.ID); err != nil {
@@ -481,7 +483,7 @@ func (w *worker) poll(ctx context.Context) error {
 				_ = w.send(ctx, "matched", "Pairing code accepted. Return to Threave → Settings → Telegram and select Confirm chat. Wait for the connected message before sending a request.")
 				return nil
 			}
-			if authorized && text == "/start" && st.State == "pairing" {
+			if authorized && m.Voice == nil && text == "/start" && st.State == "pairing" {
 				if err = w.db.AdvanceTelegramUpdate(ctx, b.ID, u.ID); err != nil {
 					return storage
 				}
@@ -490,7 +492,7 @@ func (w *worker) poll(ctx context.Context) error {
 				}
 				continue
 			}
-			if !authorized || st.State != "connected" || m.Date < st.Since || strings.HasPrefix(text, "/start ") {
+			if !authorized || st.State != "connected" || m.Date < st.Since || (m.Voice == nil && strings.HasPrefix(text, "/start ")) {
 				if err = w.db.AdvanceTelegramUpdate(ctx, b.ID, u.ID); err != nil {
 					return storage
 				}
@@ -501,7 +503,25 @@ func (w *worker) poll(ctx context.Context) error {
 			w.health.LastReceived = st.LastReceived
 			w.healthMu.Unlock()
 			key := fmt.Sprintf("update-%d", u.ID)
-			if text == "/start" {
+			if m.Voice != nil {
+				var notice string
+				text, notice = w.transcribeVoice(ctx, *m.Voice)
+				if err = ctx.Err(); err != nil {
+					return err
+				}
+				if err = w.checkSession(ctx); err != nil {
+					return err
+				}
+				if notice != "" {
+					if err = w.enqueue(ctx, key, notice); err != nil {
+						return err
+					}
+					if err = w.db.AdvanceTelegramUpdate(ctx, b.ID, u.ID); err != nil {
+						return storage
+					}
+					continue
+				}
+			} else if text == "/start" {
 				if err = w.enqueue(ctx, key, "Already connected to Threave. Send a text message to continue."); err != nil {
 					return err
 				}
@@ -509,8 +529,7 @@ func (w *worker) poll(ctx context.Context) error {
 					return storage
 				}
 				continue
-			}
-			if text == "/cancel" || text == "" {
+			} else if text == "/cancel" || text == "" {
 				run, err := w.db.TelegramActiveRun(ctx, b.ID)
 				if err != nil {
 					return storage
@@ -518,7 +537,7 @@ func (w *worker) poll(ctx context.Context) error {
 				if err = w.db.AdvanceTelegramUpdate(ctx, b.ID, u.ID); err != nil {
 					return storage
 				}
-				msg := "Only text messages are supported."
+				msg := "Send a text message or a voice note."
 				if text == "/cancel" {
 					msg = "No active Telegram turn."
 					if run != "" && w.runs.CancelRun(b.SessionID, run, session.Cancellation{Source: "telegram", Reason: "Cancelled from Telegram"}) == nil {
@@ -531,7 +550,11 @@ func (w *worker) poll(ctx context.Context) error {
 				continue
 			}
 			busy := w.runs.Active(b.SessionID)
-			q, err := w.db.EnqueueMessage(ctx, store.EnqueueMessageParams{SessionID: b.SessionID, Content: text, TelegramBinding: b.ID, TelegramUpdate: u.ID, MaxPending: 5})
+			params := store.EnqueueMessageParams{SessionID: b.SessionID, Content: text, TelegramBinding: b.ID, TelegramUpdate: u.ID, MaxPending: 5}
+			if m.Voice != nil {
+				params.VoiceDurationSeconds = &m.Voice.Duration
+			}
+			q, err := w.db.EnqueueMessage(ctx, params)
 			if errors.Is(err, store.ErrInvalidArgument) {
 				if err = w.enqueue(ctx, key, "Message rejected. Check the session queue in Threave."); err != nil {
 					return err

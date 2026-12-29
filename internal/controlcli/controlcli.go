@@ -144,6 +144,9 @@ var commandSpecs = []commandSpec{
 		{Name: "option", Type: "string", Required: true, Description: "offered option ID"},
 	}},
 	{Command: "serve", Description: "Run the Threave service. Bare threave prints help; use this explicit command for maintained launch configurations.", Examples: []string{`threave serve --open`, `threave serve --config ~/.config/threave/threave.env`}, Flags: serveFlagSpecs},
+	{Command: "speech install", Description: "Download and verify the local English Whisper model.", Output: "setup status"},
+	{Command: "speech status", Description: "Check local voice transcription prerequisites.", Output: "setup status"},
+	{Command: "speech uninstall", Description: "Remove the local English Whisper model.", Output: "removal status"},
 	{Command: "host status", Description: "Show hosted-preview status.", RequiresService: true, Output: "preview status JSON", Flags: hostCommonFlagSpecs},
 	{Command: "host validate", Description: "Validate a hosted-preview recipe.", RequiresService: true, Output: "preview status JSON", Flags: hostCommonFlagSpecs},
 	{Command: "host check", Description: "Run hosted-preview health checks.", RequiresService: true, Output: "preview status JSON", Flags: hostCommonFlagSpecs},
@@ -367,6 +370,7 @@ Agent control commands:
 
 Server and preview commands:
   serve [flags]                  run the Threave service
+  speech <command>               install, check (status), or uninstall local speech recognition
   host <command>                 manage a hosted preview
 
 Bare "threave" prints this help. This help and "commands --json" work offline.

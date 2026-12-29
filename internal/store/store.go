@@ -1262,11 +1262,12 @@ func (s *Store) EnqueueMessage(ctx context.Context, params EnqueueMessageParams)
 		}
 		queued.SourceKind = "telegram"
 		queued.SourceID = params.TelegramBinding
+		queued.VoiceDurationSeconds = params.VoiceDurationSeconds
 	}
 	if _, err := tx.ExecContext(
 		ctx,
-		`INSERT INTO queued_messages (id, session_id, seq, status, content, agent_options_json, skills_json, source_kind, source_id, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO queued_messages (id, session_id, seq, status, content, agent_options_json, skills_json, source_kind, source_id, voice_duration_seconds, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		queued.ID,
 		queued.SessionID,
 		queued.Seq,
@@ -1276,6 +1277,7 @@ func (s *Store) EnqueueMessage(ctx context.Context, params EnqueueMessageParams)
 		string(queued.Skills),
 		queued.SourceKind,
 		queued.SourceID,
+		queued.VoiceDurationSeconds,
 		formatTime(queued.CreatedAt),
 		formatTime(queued.UpdatedAt),
 	); err != nil {
@@ -1303,7 +1305,7 @@ func (s *Store) ListQueuedMessages(ctx context.Context, sessionID string) ([]Que
 
 	rows, err := s.db.QueryContext(
 		ctx,
-		`SELECT id, session_id, seq, status, content, agent_options_json, skills_json, source_kind, source_id, created_at, updated_at
+		`SELECT id, session_id, seq, status, content, agent_options_json, skills_json, source_kind, source_id, voice_duration_seconds, created_at, updated_at
 		 FROM queued_messages
 		 WHERE session_id = ? AND status = ? AND source_kind IN ('manual','telegram','webhook')
 		 ORDER BY seq ASC`,
@@ -1348,7 +1350,7 @@ func (s *Store) ClaimNextQueuedMessage(ctx context.Context, sessionID string) (Q
 
 	row := tx.QueryRowContext(
 		ctx,
-		`SELECT id, session_id, seq, status, content, agent_options_json, skills_json, source_kind, source_id, created_at, updated_at
+		`SELECT id, session_id, seq, status, content, agent_options_json, skills_json, source_kind, source_id, voice_duration_seconds, created_at, updated_at
 		 FROM queued_messages
 		 WHERE session_id = ? AND status = ? AND source_kind != 'twilio'
 		 ORDER BY CASE WHEN source_kind IN ('manual','telegram','webhook') THEN 0 ELSE 1 END, seq ASC
@@ -1439,7 +1441,7 @@ func (s *Store) updateQueuedMessageStatus(ctx context.Context, params QueueMessa
 func (s *Store) getQueuedMessage(ctx context.Context, sessionID string, messageID string) (QueuedMessage, error) {
 	row := s.db.QueryRowContext(
 		ctx,
-		`SELECT id, session_id, seq, status, content, agent_options_json, skills_json, source_kind, source_id, created_at, updated_at
+		`SELECT id, session_id, seq, status, content, agent_options_json, skills_json, source_kind, source_id, voice_duration_seconds, created_at, updated_at
 		 FROM queued_messages
 		 WHERE session_id = ? AND id = ?`,
 		sessionID,
@@ -2141,6 +2143,7 @@ func scanQueuedMessage(row rowScanner) (QueuedMessage, error) {
 		&skills,
 		&message.SourceKind,
 		&message.SourceID,
+		&message.VoiceDurationSeconds,
 		&createdAt,
 		&updatedAt,
 	); err != nil {

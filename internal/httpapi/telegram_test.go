@@ -131,9 +131,9 @@ func TestTelegramDispatchAndCancel(t *testing.T) {
 	if err = db.CreateTelegramBinding(ctx, store.TelegramBinding{ID: "binding", SessionID: sess.ID, BotID: 123, Config: json.RawMessage(`{"state":"connected"}`)}); err != nil {
 		t.Fatal(err)
 	}
-	submit := func(update int64, text string) {
+	submit := func(update int64, text string, duration *int64) {
 		t.Helper()
-		q, err := db.EnqueueMessage(ctx, store.EnqueueMessageParams{SessionID: sess.ID, Content: text, TelegramBinding: "binding", TelegramUpdate: update})
+		q, err := db.EnqueueMessage(ctx, store.EnqueueMessageParams{SessionID: sess.ID, Content: text, TelegramBinding: "binding", TelegramUpdate: update, VoiceDurationSeconds: duration})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -141,21 +141,25 @@ func TestTelegramDispatchAndCancel(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	submit(1, "first")
+	submit(1, "first", nil)
 	first := nextCommandTestInput(t, a)
-	if first.Message != "first" || !strings.Contains(first.Context, "Telegram") {
+	if first.Message != "first" || !strings.Contains(first.Context, "Telegram") || strings.Contains(first.Context, "transcribed") {
 		t.Fatal("missing Telegram context")
 	}
 	run, err := db.TelegramActiveRun(ctx, "binding")
 	if err != nil || run != first.RunID {
 		t.Fatal(run, err)
 	}
-	submit(2, "next")
+	duration := int64(12)
+	submit(2, "/compact", &duration)
 	if err = runs.CancelRun(sess.ID, run, session.Cancellation{Source: "telegram"}); err != nil {
 		t.Fatal(err)
 	}
 	next := nextCommandTestInput(t, a)
-	if next.Message != "next" || next.RunID == first.RunID {
+	if !strings.Contains(next.Context, "transcribed from a Telegram voice note") || next.Metadata["duration_seconds"] != duration || next.Metadata["transcribed"] != true {
+		t.Fatalf("missing transcription context: %s %+v", next.Context, next.Metadata)
+	}
+	if next.Message != "/compact" || next.RunID == first.RunID {
 		t.Fatal("bad queue order")
 	}
 	if runs.CancelRun(sess.ID, run, session.Cancellation{Source: "telegram"}) == nil {

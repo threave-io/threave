@@ -77,11 +77,15 @@ type config struct {
 }
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "host" {
+	if len(os.Args) > 1 && (os.Args[1] == "host" || os.Args[1] == "speech") {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		if err := runHostCLI(ctx, os.Args[2:]); err != nil {
-			fmt.Fprintf(os.Stderr, "threave host: %v\n", err)
+		run := runHostCLI
+		if os.Args[1] == "speech" {
+			run = runSpeechCLI
+		}
+		if err := run(ctx, os.Args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "threave %s: %v\n", os.Args[1], err)
 			os.Exit(1)
 		}
 		return
@@ -219,8 +223,15 @@ func main() {
 	if err != nil {
 		log.Printf("resolve threave executable failed: %v", err)
 	}
+	telegramService := telegram.New(ctx, dbStore, eventService, runManager)
+	if path, err := speechModel(); err == nil {
+		if transcriber, err := localSpeech(path); err == nil {
+			telegramService.WithTranscriber(transcriber)
+			log.Print("Telegram voice transcription enabled (local Whisper small.en)")
+		}
+	}
 	channelRegistry, err := channels.NewRegistry(
-		telegram.New(ctx, dbStore, eventService, runManager),
+		telegramService,
 		twilio.New(ctx, dbStore, cfg.maxLineageDepth),
 		webhook.New(ctx, dbStore),
 	)

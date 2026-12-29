@@ -154,7 +154,7 @@ func (s *Store) ClaimTwilioQueuedMessage(ctx context.Context, sessionID, queueID
 		    AND `+twilioFirstInbound+`)
 		AND NOT EXISTS (SELECT 1 FROM events e WHERE e.session_id=queued_messages.session_id
 		    AND `+twilioUserEvent+`=queued_messages.source_id)
-		RETURNING id,session_id,seq,status,content,agent_options_json,skills_json,source_kind,source_id,created_at,updated_at`,
+		RETURNING id,session_id,seq,status,content,agent_options_json,skills_json,source_kind,source_id,voice_duration_seconds,created_at,updated_at`,
 		formatTime(s.now()), queueID, sessionID))
 }
 

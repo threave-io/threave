@@ -190,17 +190,18 @@ type SearchResult struct {
 }
 
 type QueuedMessage struct {
-	ID           string
-	SessionID    string
-	Seq          int64
-	Status       QueuedMessageStatus
-	Content      string
-	AgentOptions json.RawMessage
-	Skills       json.RawMessage
-	SourceKind   string
-	SourceID     string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	VoiceDurationSeconds *int64
+	ID                   string
+	SessionID            string
+	Seq                  int64
+	Status               QueuedMessageStatus
+	Content              string
+	AgentOptions         json.RawMessage
+	Skills               json.RawMessage
+	SourceKind           string
+	SourceID             string
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
 }
 
 type SessionSchedule struct {
@@ -410,16 +411,17 @@ type AppendEventParams struct {
 }
 
 type EnqueueMessageParams struct {
-	WebhookToken       string
-	Web                bool
-	TelegramBinding    string
-	TelegramUpdate     int64
-	ClientSubmissionID string
-	SessionID          string
-	Content            string
-	AgentOptions       json.RawMessage
-	Skills             json.RawMessage
-	MaxPending         int
+	VoiceDurationSeconds *int64
+	WebhookToken         string
+	Web                  bool
+	TelegramBinding      string
+	TelegramUpdate       int64
+	ClientSubmissionID   string
+	SessionID            string
+	Content              string
+	AgentOptions         json.RawMessage
+	Skills               json.RawMessage
+	MaxPending           int
 }
 
 type SaveHostRuntimeParams struct {

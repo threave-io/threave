@@ -10,6 +10,7 @@ import {
   Download,
   FileText,
   Loader2,
+  Mic,
   SquareTerminal,
 } from 'lucide-react'
 import {
@@ -1218,6 +1219,13 @@ function ChatMessageRow({
                 <ClipboardList className="size-3.5 shrink-0" aria-hidden="true" />
                 <span>{message.label}</span>
               </div>
+          ) : null}
+
+          {message.voiceSeconds !== undefined ? (
+            <div className="mb-1 flex items-center gap-1 text-xs opacity-75">
+              <Mic className="size-3" aria-hidden="true" />
+              Telegram voice transcript · {message.voiceSeconds}s
+            </div>
           ) : null}
 
           {message.skills.length > 0 ? <MessageSkills skills={message.skills} /> : null}

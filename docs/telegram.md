@@ -1,6 +1,6 @@
 # Telegram for a Threave session
 
-Use a dedicated Telegram bot to send text to one session from one private chat. The sender gets the session’s workspace and agent permissions. Anyone with access to the Threave settings can control the connection. Only pair a trusted account and keep the server private.
+Use a dedicated Telegram bot to send text or voice notes to one session from one private chat. The sender gets the session’s workspace and agent permissions. Anyone with access to the Threave settings can control the connection. Only pair a trusted account and keep the server private.
 
 ## Pair the chat
 
@@ -11,6 +11,21 @@ Use a dedicated Telegram bot to send text to one session from one private chat. 
    ```
 3. In the session, open **Settings → Channels**, enter `mybot` in the Telegram section, and select **Connect Telegram**. Open the bot link and press Start, or send the displayed code in a private chat. The code expires in ten minutes.
 4. Check the bot and user ID in Threave, choose the web activity setting and select **Confirm chat**. No session history is exported. Try a short text prompt in the private chat.
+
+## Incoming voice notes
+
+Record a voice note with Telegram’s microphone in a paired private chat. Threave accepts up to five minutes and 10 MiB per note. Forwarded notes, music uploads and ordinary file attachments are unsupported. Pairing and bot commands such as `/cancel` still require typed text.
+
+To enable English transcription for all paired chats on this server, install [FFmpeg](https://ffmpeg.org/download.html) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with `ffmpeg` and `whisper-cli` on the service’s PATH. On macOS with Homebrew, run `brew install ffmpeg whisper.cpp`. Then run these commands as the service user.
+
+```sh
+threave speech install
+threave speech status
+```
+
+The installer downloads [Whisper small.en](https://huggingface.co/ggerganov/whisper.cpp) (466 MiB), verifies SHA-256 and saves it under `speech/` in the default per-user data directory, independent of the session database. Status checks the current environment. The service detects prerequisites at startup. Start or restart it when idle. To disable transcription, run `threave speech uninstall` and restart when idle. This removes only the model.
+
+Threave downloads the recording from Telegram and transcribes it locally. It cleans up temporary files after processing. The transcript goes straight to the session as a normal prompt with the sender’s permissions, including any transcription mistakes. History labels the transcript with a microphone and the recording duration. The agent receives the original transcript and a separate reminder that names and technical terms may have been misheard. Spoken slash commands are treated as prompt text. Replies work as usual. If transcription fails, the bot asks for text instead. Later messages in that chat wait while the note is processed.
 
 ## Web activity in Telegram
 
@@ -73,6 +88,6 @@ Inbound polling and outbound delivery run independently. Threave stores outgoing
 
 - Threave uses long polling while the backend is running. Pair another dedicated bot to connect another session.
 - Normal messages queue during work. Use `/cancel` to interrupt an active Telegram-originated run. `/clear` and `/compact` use the [session command](session-commands-plan.md) rules.
-- Streaming uses transient drafts when available and plain text for completed messages. Tool activity uses fixed labels. Open Threave for input and permission requests. Incoming Telegram messages are text only. See [outgoing image limits](channels.md#sending-images).
+- Streaming uses transient drafts when available and plain text for completed messages. Tool activity uses fixed labels. Open Threave for input and permission requests. See [outgoing image limits](channels.md#sending-images).
 - Pause stops polling and outbound delivery. Existing work can continue. Resume skips messages sent during the pause and can deliver remaining results from previously accepted turns. Disconnect removes pending Telegram work and leaves active runs in Threave.
 - Check the chat before acting on an unconfirmed send. Threave keeps a delivery reservation and does not automatically resend it. Resolve a poller conflict or connection failure before selecting Resume. To change bot identity or sender, disconnect and pair again.

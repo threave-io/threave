@@ -1451,3 +1451,12 @@ test('labels incoming webhook messages in the session transcript', () => {
   const inbound = event(1, 'user.message.completed', { text: '{"ok":true}', run_trigger: 'webhook' })
   expect(buildChatTranscript([{ ...inbound, role: 'user' }])[0]).toMatchObject({ label: 'Webhook', text: '{"ok":true}' })
 })
+
+test('preserves Telegram voice duration without changing the transcript', () => {
+  const inbound = event(1, 'user.message.completed', {
+    text: 'check the build', run_trigger: 'telegram', input_type: 'voice', transcribed: true, duration_seconds: 0,
+  })
+  expect(buildChatTranscript([{ ...inbound, role: 'user' }])[0]).toMatchObject({
+    voiceSeconds: 0, text: 'check the build',
+  })
+})

@@ -179,6 +179,7 @@ export type ChatTranscriptAttachment = {
 }
 
 export type ChatTranscriptMessage = {
+  voiceSeconds?: number
   id: string
   role: 'user' | 'assistant'
   label: string
@@ -1594,6 +1595,9 @@ function chatMessageFromGroup(role: ChatTranscriptMessage['role'], group: EventG
   const trigger = role === 'user' ? payloadString(event?.payload, ['run_trigger']) : ''
   return {
     id: `chat-${role}-${group.startSeq}`,
+    ...(trigger === 'telegram' && payloadString(event.payload, ['input_type']) === 'voice'
+      ? { voiceSeconds: payloadNumber(event.payload, ['duration_seconds']) }
+      : {}),
     role,
     label: trigger === 'webhook' ? 'Webhook' : trigger === 'telegram' ? 'You · Telegram' : messageLabel(role, group.kind),
     variant: messageVariant(role, group.kind),
