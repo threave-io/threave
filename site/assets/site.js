@@ -75,3 +75,21 @@ if (dialog?.showModal) {
   })
   dialog.addEventListener('close', () => video.pause())
 }
+
+const palettes = document.querySelector('.palettes')
+if (palettes) {
+  const preview = document.querySelector('.product')
+  const screenshot = preview.querySelector('img')
+  const description = screenshot.alt.replace(/ in Paper$/, '')
+  const buttons = palettes.querySelectorAll('button')
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      for (const choice of buttons) choice.setAttribute('aria-pressed', String(choice === button))
+      preview.href = '/assets/showcase-atlas-' + button.dataset.palette + '.png'
+      preview.setAttribute('aria-label', 'Enlarge the Atlas release review in ' + button.textContent)
+      screenshot.alt = description + ' in ' + button.textContent
+      screenshot.src = preview.href
+    })
+  }
+  palettes.hidden = false
+}

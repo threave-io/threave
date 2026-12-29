@@ -5,20 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#faf7ed">
   <title>Threave — A self-hosted workspace for coding agents</title>
-  <meta name="description" content="Run Codex, Claude Code, OpenCode, Pi and local models together. Follow runs in Telegram, text an agent by SMS or trigger a session with a webhook.">
+  <meta name="description" content="Delegate tasks to coding agents on your own machine. Track parallel work, answer requests and inspect changes from your laptop or phone.">
   <link rel="canonical" href="https://threave.io/">
   <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Threave — A self-hosted workspace for coding agents">
-  <meta property="og:description" content="Run Codex, Claude Code, OpenCode, Pi and local models together. Follow runs in Telegram, text an agent by SMS or trigger a session with a webhook.">
+  <meta property="og:description" content="Delegate tasks to coding agents on your own machine. Track parallel work, answer requests and inspect changes from your laptop or phone.">
   <meta property="og:url" content="https://threave.io/">
   <meta property="og:image" content="https://threave.io/assets/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" as="image" href="/assets/highlands.webp">
-  <link rel="stylesheet" href="/assets/site.css?v=19">
-  <script defer src="/assets/site.js?v=18"></script>
+  <link rel="stylesheet" href="/assets/site.css?v=20">
+  <script defer src="/assets/site.js?v=19"></script>
   <script defer src="https://analytics.gennari.industries/api/script.js?siteId=892a6287b1f9"></script>
 </head>
 <body class="home">
@@ -38,7 +38,7 @@
   <main id="main">
     <section class="hero">
       <h1>Your coding agents,<br><em>working together.</em></h1>
-      <p>Run agents and local models on your own machine. Split up tasks, review changes, and check in from your phone.</p>
+      <p>Split a project across agents on your own machine. See who needs you, review changes and pick up where you left off from your phone.</p>
       <div class="actions">
         <a class="btn" href="/get/">Get Threave <span aria-hidden="true">→</span></a>
         <a class="watch" href="/assets/showcase-tour.mp4" data-tour>
@@ -46,8 +46,13 @@
           Watch the 33s tour
         </a>
       </div>
-      <a class="product" data-zoom href="/assets/showcase-harbor-ui.png" aria-label="Enlarge the synthetic Harbor UI session">
-        <img fetchpriority="high" src="/assets/showcase-harbor-ui.png" width="1440" height="960" alt="Harbor UI session with two delegated tasks, a test run and workspace files">
+      <div class="palettes" role="group" aria-label="Preview workspace appearance" hidden>
+        <button data-palette="paper" aria-pressed="true">Paper</button>
+        <button data-palette="midnight" aria-pressed="false">Midnight</button>
+        <button data-palette="forest" aria-pressed="false">Forest</button>
+      </div>
+      <a class="product" data-zoom href="/assets/showcase-atlas-paper.png" aria-label="Enlarge the Atlas release review in Paper">
+        <img fetchpriority="high" src="/assets/showcase-atlas-paper.png" width="1440" height="960" alt="Atlas release review with 20 child sessions, two requests and four changed files in Paper">
       </a>
     </section>
     <div class="providers wrap" aria-label="Supported agents">
@@ -58,6 +63,16 @@
       <div class="walkthrough">
         <div class="steps">
           <details name="feature" open>
+            <summary>Follow 20 tasks in one view</summary>
+            <p>Which fixes shipped? Which still need testing? Open Work to compare what each agent is doing with the stage reported by the lead. Follow the source link to check the evidence before you archive a session.</p>
+            <a data-zoom href="/assets/showcase-atlas-work.png"><img loading="lazy" src="/assets/showcase-atlas-work.png" alt="Work showing 20 Atlas sessions with execution states, reported stages and links to evidence"></a>
+          </details>
+          <details name="feature">
+            <summary>See who needs you</summary>
+            <p>Inbox separates approvals and questions from unread results. Jump to the agent waiting on a design decision. The inspector keeps requests, recent commands, changed files and context usage beside the conversation.</p>
+            <a data-zoom href="/assets/showcase-atlas-inbox.png"><img loading="lazy" src="/assets/showcase-atlas-inbox.png" alt="Inbox with a navigation approval and a question about button copy above two unread results"></a>
+          </details>
+          <details name="feature">
             <summary>Delegate work in parallel</summary>
             <p>Have one agent fix mobile navigation while another rewrites the empty states. Open either session to inspect the changes, then return to the lead agent for a summary. Choose the models and set a limit on parallel work.</p>
             <a data-zoom href="/assets/showcase-child.png"><img loading="lazy" src="/assets/showcase-child.png" alt="A child session testing responsive navigation for Harbor UI"></a>
@@ -74,7 +89,7 @@
           </details>
           <details name="feature">
             <summary>Find past work</summary>
-            <p>Open Insights to compare run times and completion rates by workspace and agent. Search session history for a decision, then reopen the conversation with its tools and files.</p>
+            <p>Open Insights to compare run times and run completion rates by workspace and agent. Search session history for a decision, then reopen the conversation with its tools and files.</p>
             <a data-zoom href="/assets/showcase-overview.png"><img loading="lazy" src="/assets/showcase-overview.png" alt="Insights showing nine runs, agent runtime and tool calls"></a>
           </details>
         </div>

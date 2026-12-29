@@ -1,5 +1,13 @@
 # Current checkpoint
 
+2026-12-29 · E14 verified. See tasks/E14.md for launch evidence and copy.
+Owner authorized push to GitHub main and minor release v0.24.0. Check
+GitHub Actions Prepare Release and Release before any new dispatch.
+Use docs/distribution.md. Verify the six archives, checksums and tap.
+No manual website deploy, human stack restart or social posting.
+
+## Earlier checkpoints
+
 2026-12-28 · Owner authorized local main integration for dogfooding.
 Merge d7795bb5 has parents ff4dca7a and c37867f5. Its tree exactly matches
 the verified train. The eight original untracked planning files matched

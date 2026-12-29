@@ -6,9 +6,11 @@ Threave is a self-hosted workspace for **Codex, Claude Code, OpenCode, Pi, and l
 
 [Get started](#get-started) · [Use local AI](#use-local-ai) · [Watch the 33-second tour](site/assets/showcase-tour.mp4) · [Mobile setup](https://threave.io/mobile/) · [Releases](https://github.com/threave-io/threave/releases)
 
-![A lead session and two child sessions in Threave, with tool activity and workspace files visible](site/assets/showcase-harbor-ui.png)
+![Atlas release review with 20 delegated sessions and a contextual inspector in Midnight](site/assets/showcase-atlas-midnight.png)
 
-*Threave with a sample project and synthetic session data.*
+*The synthetic Atlas project in Midnight. Compare [Paper](site/assets/showcase-atlas-paper.png) and [Forest](site/assets/showcase-atlas-forest.png).*
+
+**[New in 0.24](docs/releases/v0.24.0.md)** · Open [Work](site/assets/showcase-atlas-work.png) to compare live execution with the lead’s report. Check [Inbox](site/assets/showcase-atlas-inbox.png) for questions and approvals, then inspect commands, files and context beside the conversation.
 
 ## One task, several agents
 
@@ -58,7 +60,7 @@ The export points CLI commands in this shell at the background service. After ed
 
 ## Use local AI
 
-**Direct is experimental in 0.15.** It connects Threave to one OpenAI-compatible model server, such as a local llama.cpp server running Qwen. You supply the endpoint. Threave requests its model list from `/v1/models` and streams replies from `/v1/chat/completions`.
+**Direct is experimental.** It connects Threave to one OpenAI-compatible model server, such as a local llama.cpp server running Qwen. You supply the endpoint. Threave requests its model list from `/v1/models` and streams replies from `/v1/chat/completions`.
 
 If your model server listens on port 8081, this command connects Threave to it.
 

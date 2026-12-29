@@ -503,14 +503,14 @@ func TestCompletedAssistantFileCitationStreamsAllowedFileOutsideSessionWorkspace
 	ctx := context.Background()
 	root := canonicalPath(t, t.TempDir())
 	workspace := filepath.Join(root, "project")
-	outputDirectory := filepath.Join(root, "Documents", "Ryann Responses")
+	outputDirectory := filepath.Join(root, "Documents", "Release Reports")
 	if err := os.MkdirAll(workspace, 0o755); err != nil {
 		t.Fatalf("create workspace: %v", err)
 	}
 	if err := os.MkdirAll(outputDirectory, 0o755); err != nil {
 		t.Fatalf("create output directory: %v", err)
 	}
-	outputPath := filepath.Join(outputDirectory, "certificate-of-completion-OPP_17893173627841.pdf")
+	outputPath := filepath.Join(outputDirectory, "test-summary-042.pdf")
 	output := []byte("%PDF-1.7\nverified")
 	if err := os.WriteFile(outputPath, output, 0o644); err != nil {
 		t.Fatalf("write cited output: %v", err)
@@ -549,7 +549,7 @@ func TestCompletedAssistantFileCitationStreamsAllowedFileOutsideSessionWorkspace
 	if got := rec.Header().Get("Content-Type"); got != "application/pdf" {
 		t.Fatalf("expected PDF content type, got %q", got)
 	}
-	if got := rec.Header().Get("Content-Disposition"); got != `inline; filename=certificate-of-completion-OPP_17893173627841.pdf` {
+	if got := rec.Header().Get("Content-Disposition"); got != `inline; filename=test-summary-042.pdf` {
 		t.Fatalf("expected inline citation, got %q", got)
 	}
 

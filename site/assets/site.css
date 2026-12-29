@@ -231,3 +231,42 @@ blockquote { background: #e4eee6; border-color: var(--teal); font: italic 23px/1
   .btn { transition: background .16s, transform .16s }
   .btn:hover { transform: translateY(-2px) }
 }
+
+.palettes {
+  display: flex;
+  width: fit-content;
+  margin: 26px auto 0;
+  padding: 4px;
+  border-radius: 32px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 16px #102f311a;
+}
+.palettes button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 clamp(9px, 2vw, 16px);
+  min-height: 40px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 24px;
+}
+.palettes button::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border: 1px solid #80968f;
+  background: #fcfaf4;
+  border-radius: 50%;
+}
+.palettes [data-palette="midnight"]::before { background: #17191f }
+.palettes [data-palette="forest"]::before { background: #123e33 }
+.palettes button:hover { background: #e3eadf }
+.palettes [aria-pressed="true"] { background: var(--ink); color: white }
+.palettes:not([hidden]) + .product { margin-top: 20px }
+@media (max-width: 360px) {
+  .hero .actions { flex-direction: column }
+  .hero .actions a { width: 184px; justify-content: center }
+}

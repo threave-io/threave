@@ -31,3 +31,14 @@ Good starting points for screenshots:
 - **Trail Map** or **Field Notes:** smaller project and local-work examples.
 
 Use the showcase URL in a fresh browser profile or private window if you want clean local notification and theme preferences. Before publishing a capture, check any browser chrome outside the page for personal tabs or account details.
+
+## Atlas launch images
+
+The same showcase command also captures the twenty-child Atlas release
+review in Paper, Midnight and Forest, plus Work and Inbox. Review the five
+`atlas-*.png` files, then copy approved images into `site/assets/` with
+the `showcase-` prefix. From the repo root with web dependencies installed,
+run `node docs/modernization/review/social.mjs` to render the 1200 × 630
+card from the homepage. Inspect `.tmp/modernization/og.png` before copying
+it to `site/assets/og.png`. Run `node docs/modernization/review/site.mjs`
+for offline interaction and responsive checks.

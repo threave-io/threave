@@ -358,7 +358,7 @@ test('opens markdown file links in the file editor action', async () => {
       onOpenFilePath={onOpenFilePath}
       events={[
         event(1, 'agent.message.completed', 'assistant', 'completed', {
-          text: 'Changed [chat-transcript.tsx](/Users/joey/Source/gorchestra/web/src/components/chat-transcript.tsx:54).',
+          text: 'Changed [chat-transcript.tsx](/Users/example/Source/demo/web/src/components/chat-transcript.tsx:54).',
         }),
       ]}
     />,
@@ -366,7 +366,7 @@ test('opens markdown file links in the file editor action', async () => {
 
   await user.click(screen.getByRole('link', { name: 'chat-transcript.tsx' }))
 
-  expect(onOpenFilePath).toHaveBeenCalledWith('/Users/joey/Source/gorchestra/web/src/components/chat-transcript.tsx')
+  expect(onOpenFilePath).toHaveBeenCalledWith('/Users/example/Source/demo/web/src/components/chat-transcript.tsx')
 })
 
 test('renders legacy raw Codex plan messages with a plan label', () => {
@@ -2320,13 +2320,13 @@ test('renders file citations as verified event links and keeps unsupported direc
 
 test('renders an output file citation with spaces and underscores in its absolute path', () => {
   const onOpenFilePath = vi.fn()
-  const path = '/Users/joey/Documents/Legal/Divorce/Ryann Responses/certificate-of-completion-OPP_17893173627841.pdf'
+  const path = '/Users/example/Documents/Atlas/Release Reports/test-summary-042.pdf'
   const text = [
-    'Done. I created `Ryann Responses` inside the divorce folder and saved the verified attachment there:',
+    'I saved the verified attachment in `Release Reports` inside the Atlas folder.',
     '',
     `:codex-file-citation{path="${path}" purpose="output"}`,
     '',
-    'It confirms her 12-hour co-parenting course completion on September 13, 2026.',
+    'It confirms the release passed the smoke tests.',
   ].join('\n')
   render(
     <ChatTranscript
@@ -2335,11 +2335,11 @@ test('renders an output file citation with spaces and underscores in its absolut
     />,
   )
 
-  const citation = screen.getByRole('link', { name: 'certificate-of-completion-OPP_17893173627841.pdf' })
+  const citation = screen.getByRole('link', { name: 'test-summary-042.pdf' })
   expect(citation).toHaveAttribute('title', path)
   expect(citation).toHaveAttribute(
     'href',
-    '/api/sessions/sess_1/events/1/file-citation?path=%2FUsers%2Fjoey%2FDocuments%2FLegal%2FDivorce%2FRyann+Responses%2Fcertificate-of-completion-OPP_17893173627841.pdf',
+    '/api/sessions/sess_1/events/1/file-citation?path=%2FUsers%2Fexample%2FDocuments%2FAtlas%2FRelease+Reports%2Ftest-summary-042.pdf',
   )
   expect(citation).toHaveAttribute('target', '_blank')
   expect(onOpenFilePath).not.toHaveBeenCalled()

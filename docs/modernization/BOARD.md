@@ -49,4 +49,4 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | [E13b](tasks/E13b.md) | Synthetic tour | Wave 5 | verified | Sol + lead | 32eee19d · 33 seconds |
 | [E12d](tasks/E12d.md) | Final acceptance review | Wave 5 | verified | Sol / ux/e12d-final | ed10c0e9 · fixes through b181b0b7 |
 | [E06d](tasks/E06d.md) | Creation recovery | E12d ed10c0e9 | verified | Sol / ux/e06d-receipt | c182693f · ec99eec1 |
-| [E14](tasks/E14.md) | Website and launch | E13 | claimed | lead + Sol read-only review | 743fb1a5 + v0.23.0 |
+| [E14](tasks/E14.md) | Website and launch | E13 | verified | lead + Sol read-only review | 743fb1a5 + v0.23.0 |
