@@ -53,7 +53,7 @@ export function SessionGoalPanel({ control }: { control: ReturnType<typeof useSe
       id={id}
       aria-label="Session goal"
       aria-busy={busy}
-      className="mx-3 shrink-0 overflow-hidden rounded-xl border border-emerald-600/35 bg-surface shadow-sm dark:border-emerald-400/35"
+      className="session-goal relative z-10 overflow-hidden rounded-t-xl border border-b-0 border-emerald-600/35 bg-surface dark:border-emerald-400/35"
     >
       <button
         ref={summary}

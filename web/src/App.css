@@ -367,8 +367,7 @@
 }
 
 @container (max-width: 25rem) {
-  .composer-mobile-plan svg,
-  .composer-goal svg {
+  .composer-mobile-plan svg {
     display: none;
   }
 

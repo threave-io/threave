@@ -9,6 +9,11 @@
   box-shadow: 0 2px 8px hsl(var(--foreground) / 0.08);
 }
 
+.prompt-editor .session-goal + .prompt-surface {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
 :root[data-theme="dark"] .prompt-editor .prompt-surface {
   box-shadow: none;
 }

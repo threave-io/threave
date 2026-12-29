@@ -167,6 +167,7 @@ type Props = {
   onPromptInserted?: (insertion: PromptInsertion, error?: string) => void
   offline?: boolean
   submissionBlocked?: boolean
+  goalPanel?: ReactNode
   goalControl?: {
     canCreate: boolean
     active: boolean
@@ -261,6 +262,7 @@ export function PromptComposer({
   onPromptInserted,
   offline = false,
   submissionBlocked = false,
+  goalPanel,
   goalControl,
   prepareBeforeClear = false,
 }: Props) {
@@ -1508,7 +1510,7 @@ export function PromptComposer({
     event.currentTarget.value = ''
   }
 
-  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+  function handleDragOver(event: DragEvent<HTMLFormElement>) {
     if (inputDisabled || !hasDraggedFiles(event)) {
       return
     }
@@ -1516,13 +1518,13 @@ export function PromptComposer({
     if (attachmentsSupported) setDragActive(true)
   }
 
-  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
+  function handleDragLeave(event: DragEvent<HTMLFormElement>) {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
       setDragActive(false)
     }
   }
 
-  function handleDrop(event: DragEvent<HTMLDivElement>) {
+  function handleDrop(event: DragEvent<HTMLFormElement>) {
     if (inputDisabled || !hasDraggedFiles(event)) {
       return
     }
@@ -1531,7 +1533,7 @@ export function PromptComposer({
     if (attachmentsSupported) void handleFiles(event.dataTransfer.files)
   }
 
-  function handlePaste(event: ClipboardEvent<HTMLDivElement>) {
+  function handlePaste(event: ClipboardEvent<HTMLFormElement>) {
     if (inputDisabled || !attachmentsSupported) {
       return
     }
@@ -1576,7 +1578,7 @@ export function PromptComposer({
   }
 
   return (
-    <form onSubmit={(event) => void handleSubmit(event)} className="prompt-composer-shell prompt-editor relative shrink-0 pb-3">
+    <div className="prompt-composer-shell prompt-editor relative shrink-0 pb-3">
       {telegramSent && !content && <p role="status" className="mb-2 text-xs text-muted-foreground">Sent to Telegram</p>}
       {draftStorageError ? <p role="alert" className="mb-2 text-xs text-destructive">{draftStorageError}</p> : null}
       {queuedMessages.length > 0 ? (
@@ -1602,7 +1604,9 @@ export function PromptComposer({
           </div>
         </div>
       ) : null}
-      <div
+      {goalPanel}
+      <form
+        onSubmit={(event) => void handleSubmit(event)}
         data-testid="prompt-composer-dropzone"
         onPaste={handlePaste}
         onDragOver={handleDragOver}
@@ -1912,8 +1916,8 @@ export function PromptComposer({
             ) : null}
           </div>
         </div>
-      </div>
-    </form>
+      </form>
+    </div>
   )
 }
 
@@ -2359,7 +2363,7 @@ function QueuedMessageRow({
   )
 }
 
-function hasDraggedFiles(event: DragEvent<HTMLDivElement>) {
+function hasDraggedFiles(event: DragEvent<HTMLFormElement>) {
   return Array.from(event.dataTransfer.types).includes('Files')
 }
 

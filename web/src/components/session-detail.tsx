@@ -581,8 +581,8 @@ function SessionDetailContent({
               </div>
             </DialogContent>
           </Dialog>
-          <SessionGoalPanel control={goalControl} />
           <PromptComposer
+            goalPanel={<SessionGoalPanel control={goalControl} />}
             key={session.id}
             sessionID={session.id}
             agentType={session.agent_type}
