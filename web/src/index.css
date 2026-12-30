@@ -3,6 +3,25 @@
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/* Midnight metadata already uses the lowest-contrast text role. */
+@layer utilities {
+  [data-palette="midnight"] :is(.text-muted-foreground\/55, .text-muted-foreground\/70,
+    .text-muted-foreground\/75, .text-muted-foreground\/80) {
+    color: hsl(var(--muted-foreground));
+  }
+}
+
+.unread-count {
+  background-color: var(--unread);
+  color: var(--unread-foreground);
+}
+
+svg.unread-icon { color: var(--unread); }
+[data-palette="paper"] svg.unread-icon {
+  fill: var(--unread);
+  color: hsl(var(--secondary-foreground));
+}
+
 .message-diagram {
   --pele-bg: transparent;
   --pele-fg: hsl(var(--foreground));
@@ -132,10 +151,6 @@ body {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
-}
-
-.running-stop-button {
-  background-color: hsl(var(--destructive) / 0.1);
 }
 
 .tool-activity-dot {

@@ -9,8 +9,11 @@ vi.mock('@xterm/addon-fit', () => ({
   },
 }))
 
+const setTheme = vi.hoisted(() => vi.fn())
+
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
+    options = { set theme(value: unknown) { setTheme(value) } }
     cols = 80
     rows = 24
 
@@ -89,6 +92,13 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+test('recolors the terminal when switching between dark palettes', () => {
+  const { rerender } = render(<HostConsole session={baseSession} resolvedTheme="dark" palette="midnight" />)
+  expect(setTheme).toHaveBeenLastCalledWith(expect.objectContaining({ background: '#1d1f23', cursor: '#65cdb2' }))
+  rerender(<HostConsole session={baseSession} resolvedTheme="dark" palette="forest" />)
+  expect(setTheme).toHaveBeenLastCalledWith(expect.objectContaining({ background: '#070b12' }))
 })
 
 test('mobile console body reserves room for the floating header', () => {

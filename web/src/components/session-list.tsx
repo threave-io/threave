@@ -6,7 +6,8 @@ import { agentLabels, type Session } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { StatusBadge } from '@/components/status-badge'
-import { sessionProjection } from '@/lib/session-projection'
+import { addActivity, emptyActivity, sidebarActivity, sidebarStatus, type SidebarStatus } from '@/lib/sidebar-status'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { splitSessionTitle } from '@/lib/session-title'
 import { cn } from '@/lib/utils'
 import './session-list.css'
@@ -186,36 +187,36 @@ export function SessionList({
         ) : sessions.length === 0 ? (
           <div className="p-4 text-sm text-muted-foreground">No sessions yet.</div>
         ) : (
-          <div className="session-list-rows px-2 pb-2">
-            {treeRows.map(({ session, depth, hasChildren, childCount, branches, summary }) => (
-              <SessionRow
-                key={session.id}
-                session={session}
-                shortcut={shortcuts.get(session.id)}
-                branches={branches}
-                summary={summary}
-                selected={selectedSessionID === session.id}
-                hasError={errorSessionIDs.has(session.id)}
-                attention={sessionProjection(session, lastSeenSeqBySession).attention}
-                mutePending={mutingSessionIDs.has(session.id)}
-                onMuteChange={onMuteChange ? () => onMuteChange(session.id, !session.muted) : undefined}
-                pinPending={pinningSessionIDs.has(session.id)}
-                childCreatePending={creatingChildSessionIDs.has(session.id)}
-                archivePending={archivingSessionID === session.id}
-                onSelect={() => onSelect(session.id)}
-                onPinChange={onPinChange ? (pinned) => onPinChange(session.id, pinned) : undefined}
-                onCreateChild={onCreateChild ? () => onCreateChild(session.id) : undefined}
-                onMove={onMove ? () => onMove(session.id) : undefined}
-                onSubagents={onSubagents}
-                onArchive={onArchive ? () => onArchive(session.id) : undefined}
-                depth={depth}
-                hasChildren={hasChildren}
-                childCount={childCount}
-                expanded={!collapsedSessionIDs.has(session.id)}
-                onToggle={() => toggleSessionGroup(session.id)}
-              />
-            ))}
-          </div>
+          <TooltipProvider delayDuration={400}>
+            <div className="session-list-rows px-2 pb-2">
+              {treeRows.map(({ session, depth, hasChildren, childCount, branches, status }) => (
+                <SessionRow
+                  key={session.id}
+                  session={session}
+                  shortcut={shortcuts.get(session.id)}
+                  branches={branches}
+                  status={status}
+                  selected={selectedSessionID === session.id}
+                  mutePending={mutingSessionIDs.has(session.id)}
+                  onMuteChange={onMuteChange ? () => onMuteChange(session.id, !session.muted) : undefined}
+                  pinPending={pinningSessionIDs.has(session.id)}
+                  childCreatePending={creatingChildSessionIDs.has(session.id)}
+                  archivePending={archivingSessionID === session.id}
+                  onSelect={() => onSelect(session.id)}
+                  onPinChange={onPinChange ? (pinned) => onPinChange(session.id, pinned) : undefined}
+                  onCreateChild={onCreateChild ? () => onCreateChild(session.id) : undefined}
+                  onMove={onMove ? () => onMove(session.id) : undefined}
+                  onSubagents={onSubagents}
+                  onArchive={onArchive ? () => onArchive(session.id) : undefined}
+                  depth={depth}
+                  hasChildren={hasChildren}
+                  childCount={childCount}
+                  expanded={!collapsedSessionIDs.has(session.id)}
+                  onToggle={() => toggleSessionGroup(session.id)}
+                />
+              ))}
+            </div>
+          </TooltipProvider>
         )}
       </ScrollArea>
     </aside>
@@ -226,8 +227,7 @@ function SessionRow({
   session,
   shortcut,
   selected,
-  hasError,
-  attention,
+  status,
   mutePending,
   onMuteChange,
   pinPending,
@@ -241,7 +241,6 @@ function SessionRow({
   onArchive,
   depth,
   branches,
-  summary,
   hasChildren,
   childCount,
   expanded,
@@ -250,8 +249,7 @@ function SessionRow({
   session: Session
   shortcut?: string
   selected: boolean
-  hasError: boolean
-  attention: ReturnType<typeof sessionProjection>['attention']
+  status: SidebarStatus
   mutePending: boolean
   onMuteChange?: () => void
   pinPending: boolean
@@ -265,7 +263,6 @@ function SessionRow({
   onArchive?: () => void
   depth: number
   branches: boolean[]
-  summary?: ReturnType<typeof summarizeHiddenSessions>
   hasChildren: boolean
   childCount: number
   expanded: boolean
@@ -273,9 +270,7 @@ function SessionRow({
 }) {
   const title = session.title || 'Untitled session'
   const { ticket, label } = splitSessionTitle(title)
-  const exception = attention === 'pending-permission' ? 'Needs approval'
-    : attention === 'pending-input' ? 'Needs input'
-      : session.status === 'failed' ? 'Run failed' : hasError ? 'Session error' : ''
+  const details = [status.description, status.children].filter(Boolean).join(' · ')
   const pinned = Boolean(session.pinned_at)
   const archived = Boolean(session.archived_at)
   const provider = agentLabels[session.agent_type]
@@ -306,7 +301,6 @@ function SessionRow({
       data-pinned={pinned ? 'true' : undefined}
       className="session-row"
       data-archived={archived || undefined}
-      data-exception={exception ? (exception.startsWith('Needs') ? 'waiting' : 'error') : undefined}
       style={{ '--depth': depth } as CSSProperties}
     >
       {branches.map((continues, level) => {
@@ -326,8 +320,8 @@ function SessionRow({
           type="button"
           aria-label={`${expanded ? 'Collapse' : 'Expand'} ${title}`}
           aria-expanded={expanded}
-          title={summary?.label}
-          aria-description={summary?.label}
+          title={status.children || undefined}
+          aria-description={status.children || undefined}
           onClick={onToggle}
           className="session-disclosure"
         >
@@ -336,36 +330,41 @@ function SessionRow({
           </span>
         </button>
       ) : null}
-      <button
-        type="button"
-        onClick={onSelect}
-        aria-current={selected ? 'true' : undefined}
-        aria-label={archived ? `${title} archived` : title}
-        aria-description={[exception, provider, session.muted && 'Muted', childCount && (childCount + ' children'), 'Session menu: Shift+F10'].filter(Boolean).join(' · ')}
-        aria-keyshortcuts={[shortcut && navigationShortcuts(shortcut), 'Shift+F10'].filter(Boolean).join(' ')}
-        onKeyDown={openMenuAtRow}
-        className="session-select"
-        title={[title, provider, recency && `${recencyLabel}: ${recency}`].filter(Boolean).join(' · ')}
-      >
-        <span className="session-status" title={summary?.label}>
-          <StatusBadge className="size-full" status={session.status} attention={attention} hasError={hasError} />
-          {summary && <span aria-hidden="true" className="session-child-status" data-state={summary.state} />}
-        </span>
-        <span className="session-identity">
-          {ticket && <span className="session-ticket">{ticket}</span>}
-          <span className="session-name">
-            <span className="truncate">{label}</span>
-            {exception && <span className="session-exception">{exception}</span>}
-          </span>
-          {childCount > 0 && <span className="session-child-count">{childCount}</span>}
-          {session.muted && (
-            <span title="Session muted" aria-label="Session muted" role="img" className="shrink-0">
-              <BellOff className="size-3.5 text-muted-foreground" aria-hidden="true" />
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            onClick={onSelect}
+            aria-current={selected ? 'true' : undefined}
+            aria-label={archived ? `${title} archived` : title}
+            aria-description={[details, provider, session.muted && 'Muted', childCount && (childCount + ' children'), 'Session menu: Shift+F10'].filter(Boolean).join(' · ')}
+            aria-keyshortcuts={[shortcut && navigationShortcuts(shortcut), 'Shift+F10'].filter(Boolean).join(' ')}
+            onKeyDown={openMenuAtRow}
+            className="session-select"
+          >
+            <StatusBadge status={status} />
+            <span className="session-identity">
+              {ticket && <span className="session-ticket">{ticket}</span>}
+              <span className="session-name">
+                <span className="truncate">{label}</span>
+              </span>
+              {childCount > 0 && <span className="session-child-count">{childCount}</span>}
+              {session.muted && (
+                <span title="Session muted" aria-label="Session muted" role="img" className="shrink-0">
+                  <BellOff className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                </span>
+              )}
             </span>
-          )}
-        </span>
-        {shortcut && <ShortcutReveal shortcut={shortcut} />}
-      </button>
+            {shortcut && <ShortcutReveal shortcut={shortcut} />}
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="right" className="max-w-72 wrap-anywhere">
+          <strong>{title}</strong>
+          <div>{status.description}</div>
+          {status.children && <div>{status.children}</div>}
+          <div>{provider}{session.muted && ' · Muted'}{recency && ` · ${recencyLabel}: ${recency}`}</div>
+        </TooltipContent>
+      </Tooltip>
       {!archived && (pinned || onPinChange) ? (
         <button
           type="button"
@@ -393,6 +392,7 @@ function SessionRow({
         >
           <ContextMenu.Label className="space-y-0.5 px-2.5 py-2 text-xs text-muted-foreground">
             <div className="wrap-anywhere text-sm font-medium text-popover-foreground">{title}</div>
+            <div>{details}</div>
             <div className="session-host">{provider}{session.muted ? ' · Muted' : ''}</div>
             {recency && <div>{recencyLabel} <time dateTime={timestamp}>{recency}</time></div>}
             {shortcut && <div>Open session <kbd>{isMac() ? '⌘' : 'Ctrl '}{shortcut}</kbd></div>}
@@ -437,7 +437,7 @@ function SessionRow({
               <ContextMenu.Separator className="my-1 h-px bg-border/70" />
               <ContextMenu.Item className={contextMenuItemClass} onSelect={() => onSubagents(session, 'read')}>
                 <CheckCheck className="size-4" aria-hidden="true" />
-                Mark all subagents as read…
+                Mark all subagents as read
               </ContextMenu.Item>
               <ContextMenu.Item className={cn(contextMenuItemClass, 'text-destructive focus:text-destructive')}
                 onSelect={() => onSubagents(session, 'archive')}>
@@ -473,10 +473,10 @@ const contextMenuItemClass =
   'flex min-h-10 cursor-default select-none items-center gap-3 rounded-md px-2.5 py-2 text-sm outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground'
 
 type SessionTreeRow = {
+  status: SidebarStatus
   session: Session
   depth: number
   branches: boolean[]
-  summary?: ReturnType<typeof summarizeHiddenSessions>
   hasChildren: boolean
   childCount: number
 }
@@ -501,51 +501,31 @@ function buildSessionTreeRows(
   }
   const rows: SessionTreeRow[] = []
   const visited = new Set<string>()
-  const visit = (session: Session, branches: boolean[]) => {
-    if (visited.has(session.id)) return
+  // Reserve visible rows in tree order, then fold each subtree once, even
+  // when collapsed. Muting a parent does not hide its eligible descendants.
+  const visit = (session: Session, branches: boolean[], visible: boolean) => {
+    const total = emptyActivity()
+    if (visited.has(session.id)) return total
     visited.add(session.id)
     const descendants = children.get(session.id) ?? []
-    const summary = collapsed.has(session.id) && descendants.length
-      ? summarizeHiddenSessions(descendants, children, errors, lastSeen)
-      : undefined
-    rows.push({ session, branches, depth: branches.length, hasChildren: descendants.length > 0, childCount: descendants.length, summary })
-    if (!collapsed.has(session.id)) {
-      descendants.forEach((child, index) => visit(child, [...branches, index < descendants.length - 1]))
+    const index = rows.length
+    if (visible) rows.length++
+    const expanded = visible && !collapsed.has(session.id)
+    descendants.forEach((child, i) => {
+      const guides = expanded ? [...branches, i < descendants.length - 1] : branches
+      addActivity(total, visit(child, guides, expanded))
+    })
+    const liveError = errors.has(session.id)
+    const own = sidebarActivity(session, lastSeen, liveError)
+    if (visible) rows[index] = {
+      session, branches, depth: branches.length, hasChildren: descendants.length > 0,
+      childCount: descendants.length, status: sidebarStatus(own, total, liveError),
     }
+    if (!session.muted && !session.archived_at) addActivity(total, own)
+    return total
   }
-  roots.forEach((session) => visit(session, []))
+  roots.forEach(session => visit(session, [], true))
   return rows
-}
-
-function summarizeHiddenSessions(
-  descendants: Session[],
-  children: Map<string, Session[]>,
-  errors: ReadonlySet<string>,
-  lastSeen: Record<string, number>,
-) {
-  const counts = { error: 0, waiting: 0, unseen: 0, running: 0 }
-  const pending = [...descendants]
-  while (pending.length) {
-    const child = pending.pop()!
-    pending.push(...(children.get(child.id) ?? []))
-    if (child.muted || child.archived_at) continue
-
-    const attention = sessionProjection(child, lastSeen).attention
-    if (errors.has(child.id) || child.status === 'failed') counts.error++
-    else if (attention === 'pending-input' || attention === 'pending-permission') counts.waiting++
-    else if (attention === 'unseen-idle') counts.unseen++
-    else if (child.status === 'running') counts.running++
-  }
-
-  const state = (['error', 'waiting', 'unseen', 'running'] as const).find(key => counts[key])
-  if (!state) return
-  const details = [
-    counts.error && `${counts.error} with errors`,
-    counts.waiting && `${counts.waiting} awaiting input or approval`,
-    counts.unseen && `${counts.unseen} finished with unseen results`,
-    counts.running && `${counts.running} running`,
-  ].filter(Boolean).join(' · ')
-  return { state, label: `Subsessions: ${details}` }
 }
 
 function isMac() {

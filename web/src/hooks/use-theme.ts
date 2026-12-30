@@ -5,7 +5,7 @@ export type ResolvedTheme = 'light' | 'dark'
 export type Palette = 'paper' | 'midnight' | 'forest'
 export type DensityPreference = 'compact' | 'comfortable'
 
-const canvas: Record<Palette, string> = { paper: '#fcfbf6', midnight: '#121418', forest: '#101715' }
+const canvas: Record<Palette, string> = { paper: '#fcfbf6', midnight: '#1d1f23', forest: '#101715' }
 const darkQuery = '(prefers-color-scheme: dark)'
 
 export function useTheme() {

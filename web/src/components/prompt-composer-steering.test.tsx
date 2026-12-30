@@ -107,3 +107,14 @@ test('Enter still queues on a provider without steering', async () => {
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce())
   expect(vi.mocked(props.onSubmit).mock.calls[0][3]).toBe(true)
 })
+
+test('clearing a running draft leaves only Stop and ignores a second click from Send now', () => {
+  const { props } = setup()
+  fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: '' } })
+  expect(screen.queryByRole('button', { name: /Queue message|Send now|Submit prompt/ })).toBeNull()
+  const stop = screen.getByRole('button', { name: 'Cancel running session' })
+  fireEvent.click(stop, { detail: 2 })
+  expect(props.onCancel).not.toHaveBeenCalled()
+  fireEvent.click(stop, { detail: 1 })
+  expect(props.onCancel).toHaveBeenCalledOnce()
+})

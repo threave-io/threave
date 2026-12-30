@@ -5,6 +5,15 @@
   --guide: hsl(var(--border));
 }
 
+[data-palette="midnight"] .session-sidebar {
+  border-color: hsl(var(--border));
+}
+
+/* The tinted count chip needs stronger text over a selected row. */
+[data-palette="midnight"] .session-child-count {
+  color: hsl(var(--secondary-foreground));
+}
+
 .session-list-rows {
   container-type: inline-size;
   --step: 18px;
@@ -23,7 +32,7 @@
   --surface-color: transparent;
   position: relative;
   min-width: 0;
-  height: calc(var(--session-row) + 5px);
+  height: var(--session-row);
   border-radius: 7px;
   font-size: var(--nav-text);
   background-color: var(--surface-color);
@@ -33,12 +42,10 @@
 .session-row + .session-row { margin-top: var(--gap); }
 
 .session-row:not([data-lineage-depth="0"]) {
-  height: var(--session-row);
   color: var(--row-child);
   font-size: var(--nav-text);
 }
 
-.session-row[data-exception] { height: var(--session-exception-row); }
 .session-row:hover { --surface-color: var(--row-hover); }
 .session-row:has([aria-current]) {
   --surface-color: var(--row-active);
@@ -71,30 +78,45 @@
   justify-self: center;
   position: relative;
   right: var(--dot-offset);
-  width: 14px;
-  height: 14px;
-  display: grid;
+  width: 18px;
+  height: 18px;
+  /* Limit SVG animation work to visible glyphs without hiding row controls. */
+  contain: strict;
+  content-visibility: auto;
 }
 
-.session-status svg { width: 100%; height: 100%; }
-.session-status [data-state="idle"] svg { width: 9px; height: 9px; color: hsl(var(--muted-foreground)); }
-.session-status [data-state="running"] { color: hsl(var(--link)); }
-.session-status :is([data-state="pending-permission"], [data-state="pending-input"]) { color: hsl(var(--warning)); }
-.session-status :is([data-state="failed"], [data-state="error"]) { color: hsl(var(--destructive)); }
-.session-status [data-state="unseen-idle"] svg {
-  width: 9px;
-  height: 9px;
-  fill: currentColor;
-  color: hsl(var(--info));
+.session-status [data-tone="idle"] { color: var(--session-idle); }
+.session-status [data-tone="running"] { color: var(--session-running); }
+.session-status :is([data-tone="unseen"], [data-tone="waiting"]) { color: var(--unread); }
+.session-status [data-tone="error"] { color: var(--session-failed); }
+
+[data-palette="paper"] .session-status { --breath-min: 0.8; }
+.session-status [data-tone="waiting"] { transform-origin: 9px 9px; }
+
+@media (prefers-reduced-motion: reduce) {
+  /* Keep the 10px outside diameter around a 4px cutout. */
+  .session-status [data-tone="waiting"]:not(.session-child-status) {
+    r: 3.5px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 3;
+  }
+  .session-child-status[data-tone="waiting"] { stroke-dasharray: 3.5 2; }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .session-spinner {
+    transform-origin: 9px 9px;
+    animation: session-spin 1.4s linear infinite;
+  }
+}
+@keyframes session-spin { to { transform: rotate(1turn); } }
 
 .session-name { display: flex; flex: 0 1 auto; min-width: 0; flex-direction: column; line-height: 1.12rem; }
-.session-ticket, .session-exception, .session-child-count { font-size: var(--text-meta); font-weight: 400; }
+.session-ticket, .session-child-count { font-size: var(--text-meta); font-weight: 400; }
 .session-ticket, .session-child-count { color: hsl(var(--muted-foreground)); font-variant-numeric: tabular-nums; }
 .session-ticket { font-family: var(--font-code); font-size: .6875rem; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-child-count { line-height: 1.125rem; padding-inline: .25rem; background: hsl(var(--foreground) / .08); border-radius: .3rem; }
-.session-exception { color: hsl(var(--warning)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.session-row[data-exception="error"] .session-exception { color: hsl(var(--destructive)); }
 
 .session-identity {
   grid-column: 3;
@@ -191,7 +213,7 @@
 .session-row:has([aria-expanded="true"])::after {
   content: "";
   left: calc(var(--indent) + var(--center));
-  top: calc(50% + 8px);
+  top: calc(50% + 9px);
 }
 
 .session-guide {
@@ -217,24 +239,6 @@
 }
 
 .session-guide.last::before { height: 100%; left: 0; }
-
-.session-child-status {
-  position: absolute;
-  inset: -3px;
-  border: 2px solid currentColor;
-  border-radius: 50%;
-  color: hsl(var(--warning));
-  pointer-events: none;
-}
-
-/* Idle dots use a smaller glyph inside the same status column. */
-.session-status > :is([data-state="idle"], [data-state="unseen-idle"]) + .session-child-status {
-  inset: -1px;
-}
-
-.session-child-status[data-state="error"] { color: var(--color-destructive); }
-.session-child-status[data-state="running"] { color: hsl(var(--success)); }
-.session-child-status[data-state="waiting"] { border-style: dashed; }
 
 /* Align the nested chevron with its parent guide without shrinking the hit area. */
 .session-row:not([data-lineage-depth="0"]) .session-chevron {

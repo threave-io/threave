@@ -165,10 +165,10 @@ test('keeps short ticket labels and full titles distinct in a dense tree through
   const { rerender } = render(<SessionListHarness sessions={[parent, approval, sibling]} />)
   const approvalButton = screen.getByRole('button', { name: approval.title })
   const siblingButton = screen.getByRole('button', { name: sibling.title })
-  expect(approvalButton).toHaveTextContent('ATL-291Mobile navigationNeeds approval')
+  expect(approvalButton).toHaveTextContent('ATL-291Mobile navigation')
   expect(siblingButton).toHaveTextContent('ATL-278Mobile navigation')
   const approvalRow = approvalButton.closest('.session-row')
-  expect(approvalRow).toHaveAttribute('data-exception', 'waiting')
+  expect(approvalButton).toHaveAccessibleDescription(/Waiting for your approval/)
   expect(approvalRow?.querySelector('.session-guide')).toBeInTheDocument()
   siblingButton.focus()
 
@@ -212,7 +212,7 @@ test('session rows show pending input with a named exception', () => {
   render(<SessionListHarness sessions={[{ ...sessions[0], pending_input: true }]} />)
 
   expect(screen.getByRole('img', { name: 'Session pending user input' })).toHaveAttribute('data-state', 'pending-input')
-  expect(screen.getByText('Needs input')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Running work' })).toHaveAccessibleDescription(/Waiting for your input · Running/)
 })
 
 test('idle session rows show unseen results with a separate unread indicator', () => {
@@ -534,19 +534,19 @@ test('collapsed groups retain unseen results across expansion until read', async
   const { rerender } = render(<SessionListHarness sessions={[parent, child]} />)
   const toggle = screen.getByRole('button', { name: 'Collapse Parent' })
   await user.click(toggle)
-  expect(toggle).toHaveAccessibleDescription('Subsessions: 1 running')
+  expect(toggle).toHaveAccessibleDescription('1 child running')
   rerender(<SessionListHarness sessions={[parent, finished]} />)
   expect(toggle.closest('.session-row')?.querySelector('.session-status .session-child-status')).toHaveAttribute('data-state', 'unseen')
   await user.click(toggle)
-  expect(toggle.closest('.session-row')?.querySelector('.session-status .session-child-status')).toBeNull()
+  expect(toggle.closest('.session-row')?.querySelector('.session-status .session-child-status')).toHaveAttribute('data-state', 'unseen')
   await user.click(toggle)
-  expect(toggle).toHaveAccessibleDescription('Subsessions: 1 finished with unseen results')
+  expect(toggle).toHaveAccessibleDescription('1 child unread')
   rerender(<SessionListHarness sessions={[parent, finished]} lastSeenSeqBySession={{ child: 9 }} />)
   expect(toggle.closest('.session-row')?.querySelector('.session-status .session-child-status')).toBeNull()
   expect(toggle).not.toHaveAttribute('title')
 })
 
-test('hidden descendants prioritize errors, requests, unseen results and running work', () => {
+test('descendants prioritize requests, errors, unseen results and running work', () => {
   window.localStorage.setItem(sessionGroupStorageKey, JSON.stringify(['root', 'child']))
   const root = sessionFixture('root', 'Root')
   const child = { ...sessionFixture('child', 'Child'), parent_session_id: root.id, muted: true }
@@ -558,8 +558,10 @@ test('hidden descendants prioritize errors, requests, unseen results and running
   const { rerender } = render(<SessionListHarness sessions={[...group, waiting, failed]} />)
   const toggle = screen.getByRole('button', { name: 'Expand Root' })
   const indicator = () => toggle.closest('.session-row')?.querySelector('.session-status .session-child-status')
+  expect(indicator()).toHaveAttribute('data-state', 'waiting')
+  expect(toggle).toHaveAccessibleDescription('1 child awaiting approval · 1 child with errors · 1 child unread · 2 children running')
+  rerender(<SessionListHarness sessions={[...group, failed]} />)
   expect(indicator()).toHaveAttribute('data-state', 'error')
-  expect(toggle).toHaveAttribute('title', 'Subsessions: 1 with errors · 1 awaiting input or approval · 1 finished with unseen results · 1 running')
   rerender(<SessionListHarness sessions={[...group, waiting]} />)
   expect(indicator()).toHaveAttribute('data-state', 'waiting')
   rerender(<SessionListHarness sessions={group} />)
@@ -570,16 +572,46 @@ test('hidden descendants prioritize errors, requests, unseen results and running
   expect(indicator()).toBeNull()
 })
 
-test('compact issue names preserve the entire accessible source and show only exceptional second lines', () => {
+test('compact issue names preserve the entire accessible source and stay on one line', () => {
   const title = 'ABC-183 · Account settings — Replace button'
   const item = { ...sessions[0], title, pending_permission_count: 1 }
   const view = render(<SessionListHarness sessions={[item, sessions[1]]} />)
   const row = screen.getByRole('button', { name: title })
   expect(within(row).getByText('ABC-183')).toBeInTheDocument()
   expect(within(row).getByText('Account settings')).toBeInTheDocument()
-  expect(within(row).getByText('Needs approval')).toBeInTheDocument()
-  expect(screen.getByText('Run failed')).toBeInTheDocument()
+  expect(row).toHaveAccessibleDescription(/Waiting for your approval/)
+  expect(screen.queryByText('Run failed')).toBeNull()
   view.rerender(<SessionListHarness sessions={[{ ...item, muted: true }, { ...sessions[1], status: 'idle' }]} />)
   expect(screen.queryByText('Needs approval')).toBeNull()
   expect(view.container.querySelectorAll('.session-exception')).toHaveLength(0)
+})
+
+test('both request types outrank errors while the disclosure includes suppressed activity', async () => {
+  const parent = { ...sessions[0], pending_input: true, pending_permission_count: 1 }
+  const child = { ...sessions[1], parent_session_id: parent.id, last_outcome_seq: 12 }
+  const errors = new Set([parent.id])
+  const view = render(<SessionListHarness sessions={[parent, child]} errorSessionIDs={errors} />)
+  const row = screen.getByRole('button', { name: parent.title })
+  const inner = () => row.querySelector('.session-status')
+  const outer = () => row.querySelector('.session-child-status')
+  expect(inner()).toHaveAttribute('data-state', 'pending-permission')
+  expect(outer()).toHaveAttribute('data-state', 'error')
+  expect(row).toHaveAccessibleDescription(/approval · Waiting for your input · Unresolved error · Running · 1 child with errors · 1 child unread/)
+  row.focus()
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('Waiting for your input')
+  view.rerender(<SessionListHarness sessions={[parent, { ...child, read_seq: 12 }]} />)
+  expect(outer()).toBeNull()
+  expect(screen.getByRole('button', { name: child.title }).querySelector('.session-status')).toHaveAttribute('data-state', 'idle')
+  view.rerender(<SessionListHarness sessions={[parent, { ...child, read_seq: 12, last_outcome_seq: 13 }]} />)
+  expect(outer()).toHaveAttribute('data-state', 'error')
+})
+
+test('ignores archived and muted descendants and preserves live errors on read sessions', () => {
+  const parent = { ...sessions[1], last_outcome_seq: 5 }
+  const child = { ...sessions[0], parent_session_id: parent.id, pending_input: true }
+  render(<SessionListHarness sessions={[parent, { ...child, muted: true }, { ...child, id: 'old', archived_at: child.created_at }]}
+    lastSeenSeqBySession={{ [parent.id]: 5 }} errorSessionIDs={new Set([parent.id])} />)
+  const row = screen.getByRole('button', { name: parent.title })
+  expect(row.querySelector('.session-status')).toHaveAttribute('data-state', 'error')
+  expect(row.querySelector('.session-child-status')).toBeNull()
 })

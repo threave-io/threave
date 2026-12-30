@@ -470,6 +470,10 @@ export function WorkspaceFileContentView({
   const downloadURL = sessionID ? sessionFileRawURL(sessionID, file.path, { download: true }) : ''
   const [mode, setMode] = useState<FileViewMode>(previewable && focusedLine <= 0 ? 'preview' : 'edit')
   const [draft, setDraft] = useState(() => readFileDraft(sessionID, file.path)?.draft ?? file.content)
+  const htmlDocument = useMemo(
+    () => html && mode === 'preview' ? htmlPreviewDocument(draft, sessionID, displayPath) : undefined,
+    [html, mode, draft, sessionID, displayPath],
+  )
   const [baseContent, setBaseContent] = useState(() => readFileDraft(sessionID, file.path)?.base.content ?? file.content)
   const [saveState, setSaveState] = useState<FileSaveState>('clean')
   const [saveError, setSaveError] = useState('')
@@ -685,7 +689,7 @@ export function WorkspaceFileContentView({
             title={`Preview ${displayPath}`}
             sandbox=""
             referrerPolicy="no-referrer"
-            srcDoc={htmlPreviewDocument(draft)}
+            srcDoc={htmlDocument}
           />
         ) : markdown && mode === 'preview' ? (
           <MarkdownFilePreview sessionID={sessionID} filePath={displayPath} content={draft} resolvedTheme={resolvedTheme} />
@@ -925,18 +929,34 @@ function WorkspaceFileEditor({
   )
 }
 
-function htmlPreviewDocument(content: string) {
-  // A sandbox alone still lets relative assets request URLs from the app.
-  const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'"
-  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}">${content}`
+function htmlPreviewDocument(content: string, sessionID: string, filePath: string) {
+  // Parse offscreen without a browsing context so untrusted markup cannot load assets here.
+  const doc = document.implementation.createHTMLDocument('')
+  doc.documentElement.innerHTML = content
+  for (const image of doc.querySelectorAll('img[src]')) {
+    const src = image.getAttribute('src')?.trim()
+    if (!src || !sessionID || /^(?:[a-z][a-z0-9+.-]*:|[/]{2}|[?#])/i.test(src)) continue
+    const resolved = workspaceDocumentURL(src, 'src', sessionID, filePath)
+    if (resolved) image.setAttribute('src', resolved)
+    else image.removeAttribute('src')
+  }
+
+  // The sandbox has an opaque origin. Allow only this session's file endpoint for images.
+  const endpoint = sessionID ? new URL(sessionFileRawURL(sessionID, ''), location.origin) : null
+  const images = endpoint ? ' ' + endpoint.origin + endpoint.pathname : ''
+  const policy = doc.createElement('meta')
+  policy.httpEquiv = 'Content-Security-Policy'
+  policy.content = `default-src 'none'; style-src 'unsafe-inline'; img-src data:${images}; font-src data:; media-src data:; base-uri 'none'; form-action 'none'`
+  doc.head.prepend(policy)
+  return `<!doctype html>${doc.documentElement.outerHTML}`
 }
 
-function markdownFileURL(url: string, key: string, sessionID: string, filePath: string) {
+function workspaceDocumentURL(url: string, key: string, sessionID: string, filePath: string) {
   if (!sessionID || !url || /^(?:[a-z][a-z0-9+.-]*:|\/\/|[?#])/i.test(url)) {
     return defaultUrlTransform(url)
   }
 
-  // Resolve Markdown references against the document, independent of the browser route.
+  // Resolve workspace references against the document, independent of the browser route.
   const parts = url.startsWith('/') ? [] : filePath.split('/').slice(0, -1)
   const [path] = url.split(/[?#]/, 1)
   try {
@@ -970,7 +990,7 @@ function MarkdownFilePreview({ content, resolvedTheme, sessionID, filePath }: {
     <article className="mx-auto min-h-full max-w-3xl rounded-md bg-background/72 px-6 py-5 text-sm leading-7 text-foreground shadow-sm ring-1 ring-border/60">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        urlTransform={(url, key) => markdownFileURL(url, key, sessionID, filePath)}
+        urlTransform={(url, key) => workspaceDocumentURL(url, key, sessionID, filePath)}
         components={{
           h1: ({ children }) => <h1 className="mb-4 mt-0 text-2xl font-semibold leading-tight">{children}</h1>,
           h2: ({ children }) => <h2 className="mb-3 mt-7 text-xl font-semibold leading-tight">{children}</h2>,

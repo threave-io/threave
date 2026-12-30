@@ -15,7 +15,7 @@
         const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches
         const dark = preference === 'dark' || (preference !== 'light' && systemDark)
         const palette = preference === 'forest' ? 'forest' : dark ? 'midnight' : 'paper'
-        const canvas = { paper: '#fcfbf6', midnight: '#121418', forest: '#101715' }[palette]
+        const canvas = { paper: '#fcfbf6', midnight: '#1d1f23', forest: '#101715' }[palette]
         const root = document.documentElement
         root.dataset.theme = palette === 'paper' ? 'light' : 'dark'
         root.dataset.palette = palette

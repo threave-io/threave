@@ -63,7 +63,6 @@ try {
     return {
       depth: Number(row.dataset.lineageDepth),
       height: row.offsetHeight,
-      exception: !!row.dataset.exception,
       center: dot.left + dot.width / 2,
       name: box('.truncate').left,
       pin: box('.session-pin').left,
@@ -71,23 +70,28 @@ try {
     }
   }))
   await row(0).waitFor()
-  const spinner = row(0).locator('.session-status [data-state="running"] svg')
+  const spinner = row(0).locator('.session-spinner')
   const animation = icon => icon.evaluate(el => getComputedStyle(el).animationName)
   assert.equal(await animation(spinner), 'none')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  assert.equal(await animation(spinner), 'spin')
+  assert.equal(await animation(spinner), 'session-spin')
   for (const id of [1, 2, 3]) {
-    assert.equal(await animation(row(id).locator('.session-status svg')), 'none')
+    assert.equal(await animation(row(id).locator('.session-status')), 'none')
   }
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const checkRing = async (id, diameter) => {
-    const dot = await row(id).locator('.session-status [role="img"]').boundingBox()
-    const ring = await row(id).locator('.session-child-status').boundingBox()
-    assert.deepEqual(ring, {
-      x: dot.x + (dot.width - diameter) / 2, y: dot.y + (dot.height - diameter) / 2,
-      width: diameter, height: diameter,
-    })
+    const dot = await row(id).locator('.session-status').boundingBox()
+    assert.equal(dot.width, 18)
+    assert.equal(dot.height, 18)
+    const geometry = await row(id).locator('.session-status').evaluate(svg =>
+      [...svg.querySelectorAll('circle')].map(circle => {
+        const stroke = getComputedStyle(circle).stroke === 'none' ? 0 : parseFloat(getComputedStyle(circle).strokeWidth)
+        return [circle.cx.baseVal.value, circle.cy.baseVal.value, circle.r.baseVal.value * 2 + stroke, stroke]
+      }).sort((a,b)=>a[2]-b[2]))
+    assert.deepEqual(geometry[0].slice(0,3), [9,9,10])
+    assert.deepEqual(geometry[1], [9,9,diameter,2])
   }
+  await checkRing(0, 16)
   const initial = await measure()
   await toggle(1)
   await checkRing(1, 16)
@@ -96,7 +100,7 @@ try {
   await toggle(0)
   await toggle(4)
   await page.mouse.move(600,400)
-  await checkRing(0, 20)
+  await checkRing(0, 16)
   await shot('resting')
   const marker = row(4).locator('.session-child-status')
   assert.equal(await marker.getAttribute('data-state'), 'running')
@@ -143,7 +147,7 @@ try {
       assert.equal(item.name, resting[0].name + item.depth * 18)
       assert.equal(item.name - item.center, 13)
       const touch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches)
-      assert.equal(item.height, item.exception ? (touch ? 56 : 45) : (touch ? 44 : 29) + (item.depth ? 0 : 5))
+      assert.equal(item.height, touch ? 44 : 29)
       assert.equal(item.pin, resting[0].pin)
       assert.equal(item.shortcut, id < 5 ? resting[0].shortcut : undefined)
       await row(id).hover()

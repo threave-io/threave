@@ -42,13 +42,23 @@ async function setup(messages: QueuedMessage[] = [first, second], overrides: Par
     ...overrides,
   }
   const app = render(<PromptComposer {...props} />)
-  if (messages.length) await screen.findByRole('button', { name: 'Move queued message 1 to composer' })
+  if (messages.length) fireEvent.click(await screen.findByRole('button', { name: /\d queued/ }))
   else await waitFor(() => expect(fetch).toHaveBeenCalled())
   return { app, props, fetch, queued, removedDrafts, deletes: () => fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE') }
 }
 
-beforeEach(() => { clearAPIRequestCachesForTest(); window.localStorage.clear() })
+beforeEach(() => { vi.stubGlobal('confirm', vi.fn(() => true)); clearAPIRequestCachesForTest(); window.localStorage.clear() })
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); window.localStorage.clear() })
+
+test('declining replacement preserves both the draft and the queue', async () => {
+  vi.stubGlobal('confirm', vi.fn(() => false))
+  const state = await setup()
+  const prompt = screen.getByLabelText('Prompt')
+  fireEvent.change(prompt, { target: { value: 'Keep my edits' } })
+  move()
+  expect(prompt).toHaveValue('Keep my edits')
+  expect(state.deletes()).toHaveLength(0)
+})
 
 test('manual move replaces text, skills and images with the chosen message without stopping or sending', async () => {
   window.localStorage.setItem(storageKey, JSON.stringify({ draft: 'Existing draft', selectedSkills: [{ name: 'old', path: '/old/SKILL.md' }] }))
@@ -173,7 +183,7 @@ test('a fresh queue read does not resurrect old queued events from another devic
 })
 
 test('edits made during removal survive, with sends blocked until the move finishes', async () => {
-  const state = await setup([first], { disabled: false })
+  const state = await setup([first], { disabled: false, sessionStatus: 'idle' })
   const removal = pending<Response>()
   state.fetch.mockImplementationOnce(() => removal.promise)
   move()

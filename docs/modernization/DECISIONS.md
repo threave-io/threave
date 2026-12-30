@@ -116,3 +116,68 @@ Exercise the approved decision hierarchy using a Markdown heading in the
 synthetic parent message. Keep literal Archive / Hold advice for the
 structured report parser and the explicit no-change sentence. Do not
 rewrite agent messages or manufacture status symbols in the renderer.
+
+## D05 · Contextual composer · 2026-12-29
+
+Accepted owner direction after production use, tracked in [E05b](tasks/E05b.md).
+The queue stack and full-width goal banner become disclosures sharing the
+activity line. Keep Send now primary on supported runs. Retain explicit idle
+queueing under Add and confirm destructive draft replacement. Existing
+provider and queue contracts remain authoritative. E05b supersedes the
+old joined-corner assertions in the Atlas goal review.
+
+## D06 · Structured input · 2026-12-29
+
+Owner request, E05c. Use the composer for agent questions and require an
+explicit Submit. Preserve the separate permission queue. Keep unsent answers
+in memory per request, isolated from ordinary message persistence. Use event
+identity and exact structured content for transcript projection. Rollback
+is confined to the E05c frontend and its reviews.
+
+## D07 · Tight session indicators · 2026-12-30
+
+Owner selection, E04c. Keep all rows at the existing density's session-row
+height. In the 18px SVG centered on (9,9), a 10px inner indicator and 16px
+outer ring leave 1px of clear radial space. Use a solid radius of 5, idle
+radius 4.375 with a 1.25px stroke, running radius 4 and outer radius 7 with
+2px strokes. Both running arcs share a 1.4s rotation, half a turn apart.
+Reduced motion keeps the partial arcs stationary.
+
+| Theme | Idle | Running | Unread | Request | Failure |
+|---|---|---|---|---|---|
+| Paper | #7D8B81 | #10775E | #EAB82F | #D47620 | #C94F52 |
+| Midnight | #818995 | #65CDB2 | #F2C75C | #F29B51 | #F27D81 |
+| Forest | #82968A | #70C6AA | #EFC16D | #E99A52 | #E88080 |
+
+Apply request, error, unread, running, idle priority independently to the
+session and its eligible descendants, including expanded branches. The
+existing effective read position acknowledges a failed outcome with a known
+sequence. Live errors remain visible until cleared by the app. No new stored
+state. Preserve exact colors and provide redundant descriptions because Paper
+gold and amber fall below 3:1, as does idle on selected Paper rows.
+
+## D08 · Synchronized gold requests · 2026-12-30
+
+E04d supersedes the separate amber-orange request color in D07 for the
+session tree only. Unread activity rests. Input and approval share the
+same gold token and breathe. The underlying flags, accessible descriptions
+and request actions remain distinct. The D07 priority applies independently
+to the session and eligible descendants whether the tree is open or closed.
+
+| Palette | Idle | Running | Unread and pending | Failure |
+|---|---|---|---|---|
+| Paper | #7D8B81 | #10775E | #EAB82F | #C94F52 |
+| Midnight | #818995 | #65CDB2 | #F2C75C | #F27D81 |
+| Forest | #82968A | #70C6AA | #EFC16D | #E88080 |
+
+Keep Tight geometry. Center all circles at (9,9) in the 18px square.
+The 10px inner glyph uses radius 5 for solids, 4.375 with a 1.25px stroke
+for idle and 4 with a 2px stroke for running. The 16px ring uses radius 7
+and a 2px stroke, leaving a 1px gap at full size. Running arcs retain
+their 1.4s linear rotation and half-turn offset.
+
+Anchor pending animations to the document timeline origin. Both layers
+ease in and out over 2200ms from 55% to 100% opacity and back. Paper uses
+an 80% floor for visibility. Only the inner dot scales from 90% to 100%
+and back. Reduced motion shows a 4px cutout in a pending dot, a dashed
+pending ring and stationary partial running arcs.

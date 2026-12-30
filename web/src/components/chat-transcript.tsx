@@ -877,11 +877,11 @@ function estimateVirtualTimelineItem(item: VirtualTimelineItem | undefined) {
   return 180
 }
 
-function ActivityIndicatorRow({ status }: { status: ChatActivityStatus }) {
+export function ActivityIndicatorRow({ status, compact }: { status: ChatActivityStatus; compact?: boolean }) {
   if (status.kind === 'thinking') {
     return <ThinkingIndicatorRow />
   }
-  return <WorkingIndicatorRow since={status.since} action={status.kind === 'compacting' ? 'Compacting' : 'Working'} />
+  return <WorkingIndicatorRow compact={compact} since={status.since} action={status.kind === 'compacting' ? 'Compacting' : 'Working'} />
 }
 
 function ThinkingIndicatorRow() {
@@ -918,8 +918,9 @@ function ThinkingIndicatorRow() {
   )
 }
 
-function WorkingIndicatorRow({ since, action }: { since: string; action: string }) {
-  const label = useWorkingLabel(since, action)
+function WorkingIndicatorRow({ since, action, compact }: { since: string; action: string; compact?: boolean }) {
+  const seconds = useElapsedSeconds(since)
+  const label = workingLabel(seconds, action)
 
   return (
     <article className="flex justify-start">
@@ -930,13 +931,16 @@ function WorkingIndicatorRow({ since, action }: { since: string; action: string 
         className="thinking-indicator inline-flex max-w-full sm:max-w-[min(48rem,90%)] items-center gap-2 px-1 py-0.5 text-sm font-medium"
       >
         <Loader2 className="size-4 animate-spin text-primary" aria-hidden="true" />
-        <span className="thinking-indicator__text">{label}</span>
+        <span className="thinking-indicator__text" title={label}>
+          {compact ? action : label}
+          {compact && label !== action && <span className="prompt-duration"> · {seconds}s</span>}
+        </span>
       </div>
     </article>
   )
 }
 
-function useWorkingLabel(since: string, action: string) {
+function useElapsedSeconds(since: string) {
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -948,10 +952,13 @@ function useWorkingLabel(since: string, action: string) {
 
   const startedAt = Date.parse(since)
   if (!Number.isFinite(startedAt)) {
-    return action
+    return 0
   }
 
-  const elapsedSeconds = Math.max(0, Math.floor((now - startedAt) / 1000))
+  return Math.max(0, Math.floor((now - startedAt) / 1000))
+}
+
+function workingLabel(elapsedSeconds: number, action: string) {
   if (elapsedSeconds < 1) {
     return action
   }
@@ -1840,7 +1847,7 @@ function ToolCallRow({
   const summary = state === 'Completed' ? toolSummary(name) : name
   const statusDotClassName = state === 'Failed' ? 'bg-destructive' : state === 'Running' ? 'tool-activity-dot' : ''
   const since = sources[0]?.created_at
-  const runningLabel = useWorkingLabel(state === 'Running' ? since ?? '' : '', 'Running')
+  const runningLabel = workingLabel(useElapsedSeconds(state === 'Running' ? since ?? '' : ''), 'Running')
   const elapsed = sources.length > 1 && since && ['Completed', 'Failed', 'Cancelled'].includes(state)
     ? formatTurnDuration(Date.parse(sources.at(-1)!.created_at) - Date.parse(since)) : ''
   const failureDetail = state === 'Failed' && tool.error ? tool.error : ''

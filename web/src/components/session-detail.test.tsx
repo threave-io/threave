@@ -53,14 +53,20 @@ test('async question card leaves thinking and the composer draft intact and clea
   ]
   const onAnswerUserInput = vi.fn(async () => undefined)
   const overrides = { session: { ...baseSession, status: 'running' as const }, events, onAnswerUserInput }
-  const view = renderDetail(overrides)
+  const view = renderDetail({ ...overrides, events: events.slice(0, 1) })
   const prompt = screen.getByLabelText('Prompt')
   fireEvent.change(prompt, { target: { value: 'My unrelated draft' } })
+  prompt.focus()
+  rerenderDetail(view.rerender, overrides)
+  expect(prompt).toHaveFocus()
+  expect(screen.getAllByText('Pick one')).toHaveLength(1)
   const card = screen.getByRole('group', { name: 'Agent question' })
-  expect(screen.getByText('Thinking')).toBeInTheDocument()
+  expect(screen.getByText('Still working')).toBeVisible()
   fireEvent.click(within(card).getByRole('button', { name: 'Beta' }))
+  expect(onAnswerUserInput).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
   await waitFor(() => expect(onAnswerUserInput).toHaveBeenCalledExactlyOnceWith('q', { q1: { answers: ['Beta'] } }))
-  expect(prompt).toHaveValue('My unrelated draft')
+  expect(screen.queryByLabelText('Prompt')).toBeNull()
   rerenderDetail(view.rerender, { ...overrides, events: [...events, event(4, 'agent.input.answered', { request_id: 'q', delivery: 'async', text: 'Beta' })] })
   expect(screen.queryByRole('group', { name: 'Agent question' })).not.toBeInTheDocument()
   expect(prompt).toHaveValue('My unrelated draft')
@@ -304,7 +310,7 @@ test('thinking indicator follows active reasoning events while running', () => {
 
   const thinkingStatus = screen.getByRole('status', { name: /thinking/i })
   expect(thinkingStatus).toBeInTheDocument()
-  expect(screen.getByRole('log', { name: 'Chat messages' })).toContainElement(thinkingStatus)
+  expect(thinkingStatus.closest('.prompt-context')).toBeInTheDocument()
 
   rerenderDetail(rerender, {
     session: { ...baseSession, status: 'running' },
@@ -389,6 +395,7 @@ test('running session suppresses working status while a tool is active', () => {
   })
 
   expect(screen.queryByRole('status', { name: /working/i })).not.toBeInTheDocument()
+  expect(screen.getByRole('status', { name: 'Running command' })).toBeVisible()
   expect(screen.getByText('sleep 20')).toBeInTheDocument()
 })
 
@@ -594,12 +601,12 @@ test('goal drafts are discarded on Escape and primary actions minimize before Ca
     return Response.json({ goal })
   }))
   renderDetail()
-  fireEvent.click(screen.getByRole('button', { name: 'Goal' }))
+  await createGoal()
   const editor = screen.getByLabelText('Objective')
   expect(editor).toHaveFocus()
   fireEvent.change(editor, { target: { value: 'Ship the update' } })
   fireEvent.keyDown(editor, { key: 'Escape' })
-  fireEvent.click(screen.getByRole('button', { name: 'Goal' }))
+  await createGoal()
   expect(screen.getByLabelText('Objective')).toHaveValue('')
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
@@ -629,6 +636,11 @@ test('goal drafts are discarded on Escape and primary actions minimize before Ca
   ])
 })
 
+async function createGoal() {
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Add to prompt' }), { button: 0, ctrlKey: false })
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Create goal' }))
+}
+
 test('starting a new goal minimizes the editor and keeps the objective visible', async () => {
   let goal: ReturnType<typeof goalFixture> | null = null
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
@@ -638,7 +650,7 @@ test('starting a new goal minimizes the editor and keeps the objective visible',
     return Response.json({ goal })
   }))
   renderDetail()
-  fireEvent.click(screen.getByRole('button', { name: 'Goal' }))
+  await createGoal()
   fireEvent.change(screen.getByLabelText('Objective'), { target: { value: 'Ship the update' } })
   const start = screen.getByRole('button', { name: 'Start' })
   await waitFor(() => expect(start).toBeEnabled())
@@ -664,7 +676,7 @@ test('SSE refreshes goals, offline edits stay local, and historical message pins
   goal = goalFixture('completed', 5)
   rerenderDetail(view.rerender, { events, liveEvents: [event(5, 'session.goal.completed', {})] })
   await screen.findByText('Completed')
-  fireEvent.click(screen.getByRole('button', { name: 'Goal' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Goal/ }))
   const done = screen.getByRole('button', { name: 'Done' })
   expect(done.querySelector('svg')).toBeInTheDocument()
   expect(done.nextElementSibling).toHaveTextContent('Cancel')
@@ -686,12 +698,12 @@ test('Done clears a completed goal immediately and returns focus to the composer
   vi.stubGlobal('fetch', fetch)
   renderDetail()
   await screen.findByText('Completed')
-  const toggle = screen.getByRole('button', { name: 'Goal' })
+  const toggle = screen.getByRole('button', { name: /^Goal/ })
   fireEvent.click(toggle)
   fireEvent.click(screen.getByRole('button', { name: 'Done' }))
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Session goal' })).toBeNull())
   expect(fetch).toHaveBeenCalledWith('/api/sessions/sess_1/goal?revision=5', expect.objectContaining({ method: 'DELETE' }))
-  expect(toggle).toHaveFocus()
+  expect(screen.getByRole('button', { name: 'Add to prompt' })).toHaveFocus()
 })
 
 test('a blocked goal resumes and minimizes', async () => {
@@ -702,7 +714,7 @@ test('a blocked goal resumes and minimizes', async () => {
   }))
   renderDetail()
   await screen.findByText('Blocked')
-  fireEvent.click(screen.getByRole('button', { name: 'Goal' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Goal/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
   await screen.findByText('Active')
   expect(screen.getByRole('button', { name: /Goal.*Ship the update/ })).toHaveAttribute('aria-expanded', 'false')
@@ -713,15 +725,14 @@ test('Goal moves prompt text into the objective and preserves edits when adding 
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ messages: [], goal: null })))
   await act(async () => { renderDetail({ onSubmitPrompt }) })
   const prompt = screen.getByLabelText('Prompt')
-  const goal = screen.getByRole('button', { name: 'Goal' })
   fireEvent.change(prompt, { target: { value: 'Ship the update\nCheck mobile' } })
-  fireEvent.click(goal)
+  await createGoal()
   const objective = screen.getByLabelText('Objective')
   expect(objective).toHaveFocus()
   expect(objective).toHaveValue('Ship the update\nCheck mobile')
   expect(prompt).toHaveValue('')
   fireEvent.change(prompt, { target: { value: 'Run tests' } })
-  fireEvent.click(goal)
+  await createGoal()
   expect(objective).toHaveValue('Ship the update\nCheck mobile\n\nRun tests')
   expect(prompt).toHaveValue('')
   expect(onSubmitPrompt).not.toHaveBeenCalled()
@@ -735,7 +746,7 @@ test('Goal toggles an existing goal without taking the prompt draft', async () =
   await screen.findByText('Paused')
   const prompt = screen.getByLabelText('Prompt')
   fireEvent.change(prompt, { target: { value: 'Keep this message' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Goal' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Goal/ }))
   expect(screen.getByRole('button', { name: 'Resume' })).toBeVisible()
   expect(screen.queryByLabelText('Objective')).toBeNull()
   expect(prompt).toHaveValue('Keep this message')
@@ -804,7 +815,7 @@ test('completion arriving during Start refreshes the panel after the mutation se
   vi.stubGlobal('fetch', fetch)
   const view = renderDetail()
   await screen.findByText('Saved')
-  fireEvent.click(screen.getByRole('button', { name: 'Goal' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Goal/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/sessions/sess_1/goal/start', expect.anything()))
   goal = goalFixture('completed', 6)
@@ -915,4 +926,18 @@ test('request cards are read-only until the selected stream is current', () => {
   rerenderDetail(view.rerender, { ...overrides, streamState: 'connected' })
   expect(approval).toBeEnabled()
   expect(answer).toBeEnabled()
+})
+
+test('provider preferences apply delegation separately and keep bypass inside preferences', async () => {
+  const update = vi.fn(async () => undefined)
+  const session: Session = { ...baseSession, agent_type: 'codex', agent_options: { codex: { permission_policy: 'bypass' } } }
+  renderDetail({ session, onUpdateAgentOptions: update })
+  expect(screen.queryByText('Bypass')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Composer options' }))
+  expect(screen.getByRole('radio', { name: 'Bypass' })).toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: /Subagents/ }))
+  fireEvent.change(screen.getByLabelText('Delegation mode'), { target: { value: 'disabled' } })
+  expect(update).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Apply subagent preferences' }))
+  await waitFor(() => expect(update).toHaveBeenCalledWith({ delegation: { mode: 'disabled' } }))
 })

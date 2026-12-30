@@ -137,7 +137,7 @@ test('queue button enqueues up to five server drafts and allows removal', async 
     queued.push(queuedMessage(`queue_${queued.length + 1}`, content, queued.length + 1))
   })
 
-  render(<PromptComposer sessionID="sess_1" disabled={false} disabledReason="" onSubmit={onSubmit} />)
+  render(<PromptComposer sessionID="sess_1" sessionStatus="running" disabled disabledReason="" onSubmit={onSubmit} />)
 
   const prompt = screen.getByLabelText('Prompt')
   for (let index = 1; index <= 5; index += 1) {
@@ -146,6 +146,8 @@ test('queue button enqueues up to five server drafts and allows removal', async 
     await waitFor(() => expect(prompt).toHaveFocus())
   }
 
+  expect(screen.getByRole('button', { name: /5 queued/ })).toHaveAttribute('aria-expanded', 'false')
+  await user.click(screen.getByRole('button', { name: /5 queued/ }))
   expect(screen.getAllByRole('button', { name: /remove queued message/i })).toHaveLength(5)
   expect(screen.getByText('Queued 5')).toBeInTheDocument()
   await user.type(prompt, 'One too many')
@@ -298,7 +300,7 @@ test('queue shortcut reports an error when attachments are present', async () =>
   expect(screen.getByLabelText('Prompt')).toHaveValue('Queued prompt')
 })
 
-test('composer exposes one compact provider control and a separate mode switch', async () => {
+test('composer exposes one compact provider control containing the mode switch', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(codexOptionsResponse())))
   render(<PromptComposer agentType="codex" disabled={false} disabledReason="" onSubmit={async () => undefined} />)
 
@@ -311,7 +313,7 @@ test('composer exposes one compact provider control and a separate mode switch',
   const dialog = screen.getByRole('dialog', { name: 'Composer options' })
   expect(await within(dialog).findByRole('button', { name: 'Model' })).toHaveTextContent('GPT-5.5')
   expect(within(dialog).getByRole('button', { name: 'Reasoning' })).toHaveTextContent('medium')
-  expect(within(dialog).queryByRole('switch', { name: 'Plan' })).not.toBeInTheDocument()
+  expect(within(dialog).getByRole('switch', { name: 'Plan' })).toBeInTheDocument()
   expect(screen.getAllByRole('switch', { name: 'Plan' })).toHaveLength(1)
 })
 
@@ -383,7 +385,8 @@ test('codex skill browser discovers metadata and submits a structured skill refe
   expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/skills'))).toBe(false)
   const prompt = screen.getByLabelText('Prompt')
   await user.type(prompt, 'Use my ')
-  await user.click(screen.getByRole('button', { name: 'Skills' }))
+  await user.click(screen.getByRole('button', { name: 'Add to prompt' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Skills' }))
   await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/skills'))).toBe(true))
   const browser = screen.getByRole('dialog', { name: 'Available skills' })
   expect(within(browser).getByText('Official product guidance')).toBeInTheDocument()
@@ -433,7 +436,8 @@ test('codex skill browser filters by scope and All restores every skill', async 
 
   openComposerOptions()
   expect(await screen.findByRole('button', { name: 'Model' })).toBeEnabled()
-  await user.click(screen.getByRole('button', { name: 'Skills' }))
+  await user.click(screen.getByRole('button', { name: 'Add to prompt' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Skills' }))
   const browser = screen.getByRole('dialog', { name: 'Available skills' })
 
   expect(within(browser).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
@@ -1370,6 +1374,7 @@ function openComposerOptions() {
 }
 
 function planSwitch() {
+  openComposerOptions()
   return screen.getAllByRole('switch', { name: 'Plan' })[0]
 }
 
@@ -1408,7 +1413,8 @@ test('Claude skills support discovery, refresh, inline selection and structured 
   })
   vi.stubGlobal('fetch', fetchMock)
   render(<PromptComposer sessionID="sess_1" agentType="claude" disabled={false} disabledReason="" onSubmit={onSubmit} />)
-  await user.click(screen.getByRole('button', { name: 'Skills' }))
+  await user.click(screen.getByRole('button', { name: 'Add to prompt' }))
+  await user.click(screen.getByRole('menuitem', { name: 'Skills' }))
   const browser = await screen.findByRole('dialog', { name: 'Available skills' })
   expect(await within(browser).findByText('Review this repository')).toBeInTheDocument()
   await user.click(within(browser).getByRole('button', { name: /Refresh/ }))
@@ -1483,7 +1489,7 @@ test.each(['idle', 'running'] as const)('sends /telegram directly while %s', asy
   const prompt = screen.getByLabelText('Prompt')
   fireEvent.change(prompt, { target: { value: '/telegram First line\nsecond line' } })
   expect(screen.getByRole('button', { name: 'Send to Telegram' })).toBeEnabled()
-  expect(screen.getByRole('button', { name: /Queue message/ })).toBeDisabled()
+  if (sessionStatus === 'running') expect(screen.getByRole('button', { name: /Queue message/ })).toBeDisabled()
   fireEvent.keyDown(prompt, { key: 'Enter' })
   expect(await screen.findByText('Sent to Telegram')).toBeVisible()
   expect(fetch).toHaveBeenCalledWith('/api/sessions/sess_1/telegram/send', expect.objectContaining({
@@ -1603,7 +1609,7 @@ test('/skills opens discovery without submitting the slash command', async () =>
 test.each(['submit', 'queue'] as const)('same-tick %s and shortcuts send a draft once', async (action) => {
   let finish!: () => void
   const onSubmit = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
-  render(<PromptComposer disabled={false} disabledReason="" onSubmit={onSubmit} />)
+  render(<PromptComposer sessionStatus={action === 'queue' ? 'running' : 'idle'} disabled={action === 'queue'} disabledReason="" onSubmit={onSubmit} />)
   const input = screen.getByLabelText('Prompt')
   fireEvent.change(input, { target: { value: 'Only once' } })
   const button = screen.getByRole('button', { name: action === 'queue' ? /Queue message/ : 'Submit prompt' })

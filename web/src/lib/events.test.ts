@@ -9,6 +9,8 @@ import {
   buildChatTranscript,
   buildChatTimeline,
   groupEvents,
+  inputTranscriptEvents,
+  pendingUserInputRequests,
   isDebugOnlyEvent,
   lastSeq,
   latestTokenUsage,
@@ -1459,4 +1461,38 @@ test('preserves Telegram voice duration without changing the transcript', () => 
   expect(buildChatTranscript([{ ...inbound, role: 'user' }])[0]).toMatchObject({
     voiceSeconds: 0, text: 'check the build',
   })
+})
+
+test('only exact structured copies of the same streamed item leave the live transcript', () => {
+  const text = 'Which build?\n- Paper\n- Forest'
+  const events = [
+    event(1, 'agent.message.completed', { item_id:'intro', text:'Do not deploy without approval.' }),
+    event(2, 'agent.message.delta', { item_id:'other', text:'Which build?' }),
+    event(3, 'agent.message.delta', { item_id:'ask', text:'Which ' }),
+    event(4, 'agent.message.delta', { item_id:'ask', text:'build?' }),
+    event(5, 'agent.input.requested', {
+      request_id:'ask', item_id:'ask', delivery:'async', text:'Only test locally.\n\n' + text,
+      questions:[{id:'build',question:'Which build?',options:[{label:'Paper'},{label:'Forest'}]}],
+    }),
+  ]
+  const pending = pendingUserInputRequests(events)
+  const current = inputTranscriptEvents(events, pending)
+  expect(current.map(item => item.seq)).toEqual([1,2,5])
+  expect(current[2].payload).toMatchObject({text:'Only test locally.'})
+  const history = inputTranscriptEvents(events, [])
+  expect(history[2].payload).toMatchObject({text:'Only test locally.\n\n' + text})
+  expect(events[4].payload).toMatchObject({text:'Only test locally.\n\n' + text})
+})
+
+test('blocking answers use provider question order and never surface secret values', () => {
+  const history = inputTranscriptEvents([
+    event(1, 'agent.input.requested', {request_id:'r',questions:[
+      {id:'b', question:'Select sections',options:[{label:'Tests',description:'Keep coverage'}]},
+      {id:'a', question:'Password',is_secret:true,is_other:true},
+    ]}),
+    event(2, 'agent.input.answered', {request_id:'r',answers:{a:{answers:['secret']},b:{answers:['Tests']}}}),
+  ], [])
+  expect(buildChatTranscript(history).map(message => message.text)).toEqual([
+    'Select sections\n- Tests — Keep coverage\n\nPassword','Tests\n\n[redacted]',
+  ])
 })

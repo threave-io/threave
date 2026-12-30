@@ -23,7 +23,14 @@
   --link: 165.6 87.3% 21.6%;
   --primary: 164.5 71.4% 23.3%;
   --primary-foreground: 0 0% 100%;
-  --warning: 33.3 81.8% 25.9%;
+  --session-idle: #7d8b81;
+  --session-running: #10775e;
+  --session-failed: #c94f52;
+  --unread: #eab82f;
+  --unread-foreground: #1d1f23;
+  --warning: 48 100% 21%;
+  --warning-indicator: 50 100% 29%;
+  --warning-fill: hsl(50 100% 63%);
   --destructive: 1 58.7% 40.8%;
   --info: 217.3 48.5% 39.6%;
   --ring: 168.7 86.9% 23.9%;
@@ -31,23 +38,37 @@
 
 /* Midnight */
 :root[data-theme="dark"] {
-  --background: 220 14.3% 8.2%;
-  --sidebar: 222.9 13.2% 10.4%;
-  --card: 220 13% 13.5%;
-  --hover: 221.5 15.7% 16.3%;
-  --selected: 165.7 24.7% 16.7%;
-  --border: 218.2 10.3% 21%;
+  --background: 220.00 9.38% 12.55%;
+  --sidebar: 222.86 8.86% 15.49%;
+  --card: 222.00 10.64% 18.43%;
+  --hover: 222.00 9.80% 20.00%;
+  --selected: 163.20 24.27% 20.20%;
+  --border: 220.00 7.83% 22.55%;
   --input: 216.4 11.1% 50.6%;
-  --foreground: 222.9 17.9% 92.4%;
-  --secondary-foreground: 221.1 17.8% 79%;
-  --muted-foreground: 217.1 13.4% 69.2%;
-  --link: 165.9 59.8% 61%;
-  --primary: 164.9 56.9% 59%;
+  --foreground: 220.00 12.50% 90.59%;
+  --secondary-foreground: 217.50 12.50% 74.90%;
+  --muted-foreground: 216.67 10.23% 65.49%;
+  --link: 164.42 50.98% 60.00%;
+  --primary: 164.42 50.98% 60.00%;
   --primary-foreground: 165 60% 11.8%;
+  --session-idle: #818995;
+  --session-running: #65cdb2;
+  --session-failed: #f27d81;
+  --unread: #f2c75c;
   --warning: 35.7 78.7% 72.4%;
+  --warning-indicator: var(--warning);
+  --warning-fill: none;
   --destructive: 3.8 100% 78%;
   --info: 216.8 77.2% 77.6%;
-  --ring: 32.6 100% 79.8%;
+  --ring: 164.42 50.98% 60.00%;
+}
+
+:root[data-palette="midnight"] {
+  --conversation-foreground: 216.00 14.71% 86.67%;
+  --user-message: 222.00 10.64% 18.43%;
+  --composer: 222.86 9.59% 14.31%;
+  --composer-border: 222.00 8.06% 24.31%;
+  --composer-focus: 167.76 21.59% 44.51%;
 }
 
 /* Forest */
@@ -65,7 +86,13 @@
   --link: 164.2 58.2% 61.6%;
   --primary: 163 65.2% 63.9%;
   --primary-foreground: 164.6 57.4% 12%;
+  --session-idle: #82968a;
+  --session-running: #70c6aa;
+  --session-failed: #e88080;
+  --unread: #efc16d;
   --warning: 35.7 78.7% 72.4%;
+  --warning-indicator: var(--warning);
+  --warning-fill: none;
   --destructive: 3.8 100% 78%;
   --info: 216.8 77.2% 77.6%;
   --ring: 32.6 100% 79.8%;

@@ -231,7 +231,7 @@ function InboxCount({ count, kind }: { count: number; kind: 'requests' | 'outcom
         'min-w-4 rounded px-1 py-0.5 text-center text-[0.6875rem] leading-none tabular-nums',
         kind === 'requests'
           ? 'bg-[hsl(var(--warning)/.12)] text-[hsl(var(--warning))]'
-          : 'bg-muted! text-muted-foreground!',
+          : 'unread-count',
       )}
     >
       {count > 99 ? '99+' : count}
@@ -260,7 +260,7 @@ function InboxItem({ session, label, icon: Icon, tone, time, timeLabel, onSelect
       onSelect={() => onSelect(session.id)}
       className="flex min-h-11 cursor-pointer select-none items-start gap-2 rounded-md px-2.5 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground"
     >
-      <Icon className={cn('mt-0.5 size-4 shrink-0', inboxTones[tone])} aria-hidden="true" />
+      <Icon className={cn('mt-0.5 size-4 shrink-0', tone === 'outcome' ? 'unread-icon' : inboxTones[tone])} aria-hidden="true" />
       <span className="min-w-0 flex-1 wrap-anywhere">
         <span className="block font-medium">{title}</span>
         <span className={cn('block text-xs', inboxTones[tone])}>{label}</span>

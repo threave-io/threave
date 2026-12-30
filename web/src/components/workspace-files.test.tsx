@@ -142,6 +142,24 @@ test.each(['page.html', 'page.HTM'])('previews %s in a sandbox and reflects unsa
   expect(screen.getByTitle(`Preview ${name}`).getAttribute('srcdoc')).toContain('<p>Draft</p>')
 })
 
+test('resolves HTML gallery images within the session and restricts image requests', () => {
+  const content = `<img src="quick.png"><img src="../a%20b.png?v=2"><img src="../../../outside.png">
+    <img src="data:image/png;base64,AAAA"><img src="https://example.org/image.png">`
+  const path = '.tmp/input/index.html'
+  renderWorkspaceFile({ ...markdownFile(content), name: 'index.html', path, media_type: 'text/html' })
+  const html = screen.getByTitle(`Preview ${path}`).getAttribute('srcdoc')!
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const endpoint = '/api/sessions/session-1/files/raw'
+  expect(doc.querySelector('meta')?.content).toContain(`img-src data: ${location.origin}${endpoint};`)
+  expect(Array.from(doc.images, image => image.getAttribute('src'))).toEqual([
+    endpoint + '?path=.tmp%2Finput%2Fquick.png',
+    endpoint + '?path=.tmp%2Fa+b.png',
+    null,
+    'data:image/png;base64,AAAA',
+    'https://example.org/image.png',
+  ])
+})
+
 test('shows truncated HTML as read-only source', () => {
   renderWorkspaceFile({ ...markdownFile('<p>Partial'), name: 'page.html', path: 'page.html', truncated: true })
   expect(screen.getByText('<p>Partial')).toBeInTheDocument()

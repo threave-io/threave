@@ -1,5 +1,7 @@
+import type { InputDrafts } from '@/hooks/use-input-response'
 import { SessionWork } from '@/components/session-work'
 import type { PromptInsertion } from '@/components/prompt-composer'
+import { effectivePermissionPolicy } from '@/lib/permission-policy'
 import { WorkspaceStatus } from '@/components/workspace-status'
 import { useWorkspaceGit, WorkspaceGitReporter } from '@/hooks/use-workspace-git'
 import { FileDirectory } from '@/lib/file-references'
@@ -188,6 +190,7 @@ const dashboardActivityRefreshDelayMs = 750
 const maximumActivityReconnectDelayMs = 15_000
 const offlineReconnectDelayMs = 5_000
 function App() {
+  const [inputDrafts] = useState<InputDrafts>(() => new Map())
   const [clientDebug, setClientDebug] = useState(clientDebugEnabled)
   const debugTransportRef = useRef(createClientDebugTransport())
   const toggleClientDebug = useCallback(() => {
@@ -1954,8 +1957,8 @@ function App() {
         }
       : undefined,
     archivingSessionID,
-    onSubagents: serverReachable ? (parent: Session, action: SubagentAction) => {
-      setMobileListOpen(false)
+    onSubagents: serverReachable && !subagents ? (parent: Session, action: SubagentAction) => {
+      if (action === 'archive') setMobileListOpen(false)
       setSubagents({ parent, action })
     } : undefined,
     onArchive: serverReachable
@@ -2356,6 +2359,7 @@ function App() {
             </div>
           ) : displayedAppView === 'console' ? (
             <HostConsole
+              palette={theme.palette}
               session={selectedSession}
               resolvingSessionID={resolvingSelectedSessionID}
               resolvedTheme={theme.resolvedTheme}
@@ -2474,6 +2478,7 @@ function App() {
             </>
           ) : (
             <SessionDetail
+              inputDrafts={inputDrafts}
               key={selectedSessionID ?? resolvingChatSessionID}
               session={selectedSession}
               resolvingSessionID={resolvingChatSessionID}
@@ -2493,6 +2498,7 @@ function App() {
               errorMessage={chatErrorMessage}
               showDebugEvents={showDebugEvents}
               onSubmitPrompt={handleSubmitPrompt}
+              onUpdateAgentOptions={handleUpdateAgentOptions}
               onUpdateRuntimeAgentOptions={handleUpdateRuntimeAgentOptions}
               onAnswerUserInput={handleAnswerUserInput}
               onResolvePermission={handleResolvePermission}
@@ -2530,6 +2536,7 @@ function App() {
       {selectedSession && (
         <WorkspaceStatus
           workspace={selectedSession.workspace_path}
+          permissionPolicy={effectivePermissionPolicy(selectedSession)}
           summary={workspaceGit.summary}
           usage={contextUsage}
           palette={theme.palette}

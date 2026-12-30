@@ -53,8 +53,8 @@ export function useSessionGoal({
   }, [sessionID, refreshKey, connected, offline, busy, retryKey])
 
   useLayoutEffect(() => {
-    if (editing) textarea.current?.focus()
-  }, [editing])
+    if (editing && expanded) textarea.current?.focus()
+  }, [editing, expanded])
 
   const savedObjective = goal?.objective ?? ''
   const objective = draft?.objective ?? savedObjective
@@ -87,10 +87,7 @@ export function useSessionGoal({
   function togglePanel() {
     if (expanded) {
       setExpanded(false)
-      setEditing(false)
-      setDraft(null)
-      setActionError('')
-    } else if (goal) {
+    } else if (goal || editing) {
       setExpanded(true)
     } else {
       openEditor()
@@ -146,6 +143,7 @@ export function useSessionGoal({
 
   return {
     canCreate: ready && !goal,
+    collapse: () => setExpanded(false),
     goal, expanded, editing, busy, disabled, running,
     objective, offline, loadError, actionError, textarea, toggle, summary, id,
     openEditor, closeEditor, togglePanel, act,

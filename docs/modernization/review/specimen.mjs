@@ -87,6 +87,7 @@ try {
           for (const fg of ['foreground','secondary-foreground','muted-foreground','link','warning','destructive','info']) {
             check(fg+' on '+surface,role(fg),role(surface))
           }
+          check('warning indicator on '+surface,role('warning-indicator'),role(surface),3)
           check('ring on '+surface,role('ring'),role(surface),3)
           check('input on '+surface,role('input'),role(surface),3)
         }

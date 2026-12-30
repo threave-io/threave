@@ -2,10 +2,10 @@ import { CopyableDetailBox, SettingsInfo, SettingsPanel } from './settings-ui'
 import { FolderCog, Loader2 } from 'lucide-react'
 import { useState } from 'react'
 import { ChangeWorkspaceDialog } from '@/components/change-workspace-dialog'
-import { PermissionPolicyControl } from '@/components/permission-policy-control'
+import { SessionPermissions } from '@/components/permission-policy-control'
 import { SessionRenameForm } from '@/components/session-title-editor'
 import { Button } from '@/components/ui/button'
-import type { PermissionPolicy, Session, SessionAgentOptions } from '@/lib/api'
+import type { Session, SessionAgentOptions } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 export function SessionSettings({
@@ -34,7 +34,6 @@ export function SessionSettings({
   embedded?: boolean
 }) {
   const [workspaceDialogOpen, setWorkspaceDialogOpen] = useState(false)
-  const [savingPermissionPolicy, setSavingPermissionPolicy] = useState(false)
 
   if (!session) {
     return (
@@ -44,22 +43,6 @@ export function SessionSettings({
         ) : 'Select a session'}
       </div>
     )
-  }
-
-  const activeSession = session
-  const permissionPolicy = effectivePermissionPolicy(session)
-
-  async function handlePermissionPolicyChange(policy: PermissionPolicy) {
-    if (policy === permissionPolicy) return
-    if (policy === 'bypass' && !window.confirm('Bypass sandbox and permission checks for future runs in this session?')) return
-    setSavingPermissionPolicy(true)
-    try {
-      if (activeSession.agent_type === 'claude') await onUpdateAgentOptions({ claude: { permission_policy: policy } })
-      if (activeSession.agent_type === 'codex') await onUpdateAgentOptions({ codex: { permission_policy: policy } })
-      if (activeSession.agent_type === 'opencode') await onUpdateAgentOptions({ opencode: { permission_policy: policy } })
-    } finally {
-      setSavingPermissionPolicy(false)
-    }
   }
 
   return (
@@ -98,11 +81,7 @@ export function SessionSettings({
                   Permissions
                   <SettingsInfo label="Permissions">Changes apply to future runs.</SettingsInfo>
                 </div>
-                <PermissionPolicyControl
-                  value={permissionPolicy}
-                  disabled={savingPermissionPolicy || session.status === 'running'}
-                  onChange={(value) => void handlePermissionPolicyChange(value)}
-                />
+                <SessionPermissions session={session} onUpdateAgentOptions={onUpdateAgentOptions} />
               </div>
             ) : null}
             {onMuteChange && <SettingsSwitch
@@ -130,19 +109,6 @@ export function SessionSettings({
       />
     </div>
   )
-}
-
-function effectivePermissionPolicy(session: Session): PermissionPolicy {
-  const options = session.agent_type === 'codex'
-    ? session.agent_options?.codex
-    : session.agent_type === 'claude'
-      ? session.agent_options?.claude
-      : session.agent_type === 'opencode'
-        ? session.agent_options?.opencode
-        : undefined
-  if (options?.permission_policy) return options.permission_policy
-  if ('run_dangerously' in (options ?? {}) && (options as { run_dangerously?: boolean }).run_dangerously) return 'bypass'
-  return 'deny'
 }
 
 function SettingsSwitch({ label, description, active, onClick, disabled }: { disabled?: boolean; label: string; description: string; active: boolean; onClick: () => void }) {

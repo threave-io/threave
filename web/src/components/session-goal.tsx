@@ -12,9 +12,26 @@ const statusLabels = {
   completed: 'Completed',
 }
 
+export function SessionGoalSummary({ control }: { control: ReturnType<typeof useSessionGoal> }) {
+  const { goal, expanded, editing, summary, id } = control
+  return (
+    <button ref={summary} type="button" aria-expanded={expanded} aria-controls={id}
+      onClick={control.togglePanel} className="prompt-context-goal" title={goal?.objective}>
+      <Target aria-hidden="true" />
+      <span className="sr-only">Goal</span>
+      {goal && <span role="status" className={goal.status === 'active' ? 'sr-only' : 'shrink-0 text-foreground'}>
+        {statusLabels[goal.status]}
+      </span>}
+      {control.loadError && !control.offline && goal && <span className="text-destructive">Unavailable</span>}
+      <span className="truncate">{goal?.objective || (editing ? 'New goal' : 'Goal error')}</span>
+      <ChevronDown className={cn(expanded && 'rotate-180')} aria-hidden="true" />
+    </button>
+  )
+}
+
 export function SessionGoalPanel({ control }: { control: ReturnType<typeof useSessionGoal> }) {
-  const { goal, expanded, editing, busy, disabled, running, id, summary, textarea } = control
-  if (!goal && !editing && !control.actionError) return null
+  const { goal, expanded, editing, busy, disabled, running, id, textarea } = control
+  if (!goal && !editing && !control.actionError && (!control.loadError || control.offline)) return null
   const status = editing ? 'saved' : goal?.status
   const primary = status === 'active' ? 'pause'
     : status === 'paused' || status === 'blocked' ? 'resume'
@@ -50,25 +67,12 @@ export function SessionGoalPanel({ control }: { control: ReturnType<typeof useSe
   )
   return (
     <section
+      hidden={!expanded && !control.actionError}
       id={id}
       aria-label="Session goal"
       aria-busy={busy}
-      className="session-goal relative z-10 overflow-hidden rounded-t-xl border border-b-0 border-emerald-600/35 bg-surface dark:border-emerald-400/35"
+      className="session-goal max-h-[40dvh] overflow-auto"
     >
-      <button
-        ref={summary}
-        type="button"
-        aria-expanded={expanded}
-        aria-controls={`${id}-details`}
-        onClick={control.togglePanel}
-        className="flex min-h-9 w-full items-center gap-2 bg-emerald-500/8 px-3 text-left text-xs font-semibold goal-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-600 pointer-coarse:min-h-11"
-      >
-        <Target className="size-4 shrink-0" aria-hidden="true" />
-        <span>Goal</span>
-        {goal ? <span role="status" className={cn('shrink-0 rounded-full px-2 py-0.5', goal.status === 'blocked' ? 'bg-amber-400/25 text-foreground' : 'bg-emerald-500/12')}>{statusLabels[goal.status]}</span> : null}
-        {!expanded && goal ? <span className="min-w-0 truncate font-normal text-foreground/75">{goal.objective}</span> : null}
-        <ChevronDown className={cn('ml-auto size-4 shrink-0', expanded && 'rotate-180')} aria-hidden="true" />
-      </button>
       <div id={`${id}-details`} hidden={!expanded} className="space-y-2 px-3 py-2">
         {editing ? (
           <div

@@ -49,10 +49,13 @@
 .workspace-home .workspace-home-count {
   border-radius: 0.375rem;
   padding-inline: 0.375rem;
-  background: hsl(var(--surface-muted));
-  color: hsl(var(--secondary-foreground));
   font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
+}
+
+.workspace-home .workspace-home-count:not(.unread-count) {
+  background: hsl(var(--surface-muted));
+  color: hsl(var(--secondary-foreground));
 }
 
 .workspace-home .workspace-home-section:first-of-type .workspace-home-count {

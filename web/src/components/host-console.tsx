@@ -3,6 +3,7 @@ import { Terminal as XTerm } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { Loader2, RefreshCw, Square, Terminal } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import type { Palette } from '@/hooks/use-theme'
 import type { Session } from '@/lib/api'
 import { consoleWebSocketURL, getConsoleStatus, killConsole } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -26,12 +27,14 @@ export function HostConsole({
   session,
   resolvingSessionID = null,
   resolvedTheme,
+  palette,
   headerActions,
   mobileLeadingAction,
 }: {
   session: Session | null
   resolvingSessionID?: string | null
   resolvedTheme: 'light' | 'dark'
+  palette?: Palette
   headerActions?: ReactNode | ((actions: ConsoleActions) => ReactNode)
   mobileLeadingAction?: ReactNode
 }) {
@@ -94,20 +97,6 @@ export function HostConsole({
       fontSize: 13,
       lineHeight: 1.2,
       scrollback: 5000,
-      theme:
-        resolvedTheme === 'dark'
-          ? {
-              background: '#070b12',
-              foreground: '#dbe4ee',
-              cursor: '#5eead4',
-              selectionBackground: '#334155',
-            }
-          : {
-              background: '#f8fafc',
-              foreground: '#111827',
-              cursor: '#0f766e',
-              selectionBackground: '#cbd5e1',
-            },
     })
     const fitAddon = new FitAddon()
     terminal.loadAddon(fitAddon)
@@ -191,6 +180,24 @@ export function HostConsole({
       }
     }
   }, [fit, resolvedTheme, restartKey, sessionID])
+
+  // Midnight and Forest share a resolved theme. Recolor on palette changes too.
+  useEffect(() => {
+    const terminal = terminalRef.current
+    if (!terminal) return
+    if (palette === 'midnight') {
+      terminal.options.theme = {
+        background: '#1d1f23',
+        foreground: '#d8dce2',
+        cursor: '#65cdb2',
+        selectionBackground: '#274039',
+      }
+      return
+    }
+    terminal.options.theme = resolvedTheme === 'dark'
+      ? { background: '#070b12', foreground: '#dbe4ee', cursor: '#5eead4', selectionBackground: '#334155' }
+      : { background: '#f8fafc', foreground: '#111827', cursor: '#0f766e', selectionBackground: '#cbd5e1' }
+  }, [fit, palette, resolvedTheme, restartKey, sessionID])
 
   async function handleRestart() {
     if (!sessionID || restarting || stopping) {

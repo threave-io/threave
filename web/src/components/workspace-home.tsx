@@ -88,7 +88,7 @@ export function WorkspaceHome({ mobileNavigation, guide, guideAction,
             onOpenSession(session.id)
           }}
         >
-          {Icon && <Icon data-tone={tone} aria-hidden="true" />}
+          {Icon && <Icon className={Icon === Inbox ? 'unread-icon' : undefined} data-tone={tone} aria-hidden="true" />}
           <span className="workspace-home-session-text">
             <span className="workspace-home-title">{title(session)}</span>
             <span className="workspace-home-meta">
@@ -164,7 +164,7 @@ export function WorkspaceHome({ mobileNavigation, guide, guideAction,
               empty={offline ? 'No cached running sessions' : loading ? undefined : 'No sessions running'}>
               {runningRows}
             </HomeSection>
-            <HomeSection label="Unread outcomes" count={outcomes.length}
+            <HomeSection label="Unread outcomes" unread count={outcomes.length}
               empty={offline ? 'No cached unread outcomes' : loading ? undefined : 'No unread outcomes'}>
               {outcomeRows}
             </HomeSection>
@@ -193,7 +193,8 @@ export function WorkspaceHome({ mobileNavigation, guide, guideAction,
   )
 }
 
-function HomeSection({ label, count, empty, children }: {
+function HomeSection({ label, count, empty, children, unread }: {
+  unread?: boolean
   label: string
   count?: number
   empty?: string
@@ -205,7 +206,7 @@ function HomeSection({ label, count, empty, children }: {
     <section className="workspace-home-section" aria-labelledby={id}>
       <h2>
         <span id={id}>{label}</span>
-        {!!count && <span className="workspace-home-count">{count}</span>}
+        {!!count && <span className={unread ? 'workspace-home-count unread-count' : 'workspace-home-count'}>{count}</span>}
       </h2>
       {children.length ? <ul>{children}</ul> : <p>{empty}</p>}
     </section>

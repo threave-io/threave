@@ -8,7 +8,7 @@ const root = document.documentElement
 const head = new DOMParser().parseFromString(indexPage, 'text/html').head
 const bootstrap = head.querySelector('script:not([type]):not([src])')!
 const themeColor = head.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!
-const canvas = { paper: '#fcfbf6', midnight: '#121418', forest: '#101715' }
+const canvas = { paper: '#fcfbf6', midnight: '#1d1f23', forest: '#101715' }
 const media = Object.assign(new EventTarget(), { matches: false })
 
 beforeEach(() => {

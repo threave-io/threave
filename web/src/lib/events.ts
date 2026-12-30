@@ -659,6 +659,10 @@ function isOpenCodeCompactionSummary(text: string) {
 }
 
 export function pendingUserInputRequest(events: AgentEvent[]) {
+  return pendingUserInputRequests(events)[0] ?? null
+}
+
+export function pendingUserInputRequests(events: AgentEvent[]) {
   const requests = new Map<string, PendingUserInputRequest>()
   const answered = new Set<string>()
   let latestTerminalSeq = 0
@@ -696,8 +700,79 @@ export function pendingUserInputRequest(events: AgentEvent[]) {
       .filter((request) => request.seq > latestTerminalSeq && !answered.has(request.requestID))
       // Blocking requests need attention first. Keep the oldest async question
       // stable while more questions arrive, without resetting an in-progress reply.
-      .sort((left, right) => Number(Boolean(left.deliveryError)) - Number(Boolean(right.deliveryError)) || Number(left.delivery === 'async') - Number(right.delivery === 'async') || left.seq - right.seq)[0] ?? null
+      .sort((left, right) => Number(Boolean(left.deliveryError)) - Number(Boolean(right.deliveryError)) || Number(left.delivery === 'async') - Number(right.delivery === 'async') || left.seq - right.seq)
   )
+}
+
+// An async provider item ends with input.requested instead of message.completed.
+// Only remove its own exact streamed copy. Keep unrelated prose and safety text.
+export function inputTranscriptEvents(events: AgentEvent[], pending: PendingUserInputRequest[]) {
+  if (!events.some(event => event.type === 'agent.input.requested')) return events
+  const live = new Set(pending.map(item => item.seq))
+  const questions = new Map<string, UserInputQuestion[]>()
+  const streamed = new Map<string, AgentEvent[]>()
+  const replaced = new Set<AgentEvent>()
+  const output: AgentEvent[] = []
+  for (const event of events) {
+    if (event.type === 'agent.run.started') {
+      streamed.clear()
+      questions.clear()
+    }
+    if (event.type === 'agent.message.delta') {
+      const id = transientCompletionIdentity(event)
+      if (id) {
+        const parts = streamed.get(id) ?? []
+        parts.push(event)
+        streamed.set(id, parts)
+      }
+    }
+    if (event.type === 'agent.input.requested' && isRecord(event.payload)) {
+      const request = userInputRequestFromEvent(event)
+      if (request) {
+        questions.set(request.requestID, request.questions)
+        const text = payloadText(event.payload)
+        const titles = request.questions.map(item => item.question)
+        const history = request.questions.map(item => [
+          item.question, ...item.options.map(option => '- ' + option.label + (option.description ? ' — ' + option.description : '')),
+        ].join('\n')).join('\n\n')
+        const formats = [history, titles.join('\n'), titles.join('\n\n'), ...titles]
+        for (const bullet of ['', '- ', '* ']) {
+          formats.push(request.questions.flatMap(item =>
+            [item.question, ...item.options.map(option => bullet + option.label)]).join('\n'))
+        }
+        const parts = streamed.get(request.itemID)
+        if (parts && request.delivery === 'async') {
+          const copy = parts.map(part => payloadText(part.payload)).join('')
+          if (copy === text || formats.includes(copy)) parts.forEach(part => replaced.add(part))
+        }
+        // Only strip an exact structured block at a paragraph boundary.
+        const block = formats.find(value => text === value || text.endsWith('\n\n' + value))
+        const context = block ? text.slice(0, -block.length).trimEnd() : text
+        const body = live.has(event.seq) ? context
+          : !context ? history
+          : titles.every(title => context.includes(title)) ? context : context + '\n\n' + history
+        if (body) output.push({ ...event, payload: { ...event.payload, text: body } })
+        continue
+      }
+    }
+    if (event.type === 'agent.input.answered' && isRecord(event.payload) && !payloadText(event.payload)) {
+      const answers = event.payload.answers
+      const items = questions.get(payloadString(event.payload, ['request_id']))
+      if (items && isRecord(answers)) {
+        const text = items.map(item => {
+          const value = answers[item.id]
+          if (item.is_secret) return '[redacted]'
+          return isRecord(value) && Array.isArray(value.answers) ? value.answers.join(', ') : ''
+        }).join('\n\n')
+        if (text.trim()) {
+          output.push({ ...event, payload: { ...event.payload, text } })
+          continue
+        }
+      }
+    }
+    output.push(event)
+  }
+  return replaced.size ? output.filter(event => !replaced.has(event)) : output
 }
 
 // Run IDs are server-owned and appear on every run-linked agent event, so a
@@ -926,14 +1001,16 @@ export function activeStreamingResponse(events: AgentEvent[]) {
 }
 
 export function activeToolActivity(events: AgentEvent[]) {
+  return Boolean(activeToolLabel(events))
+}
+
+export function activeToolLabel(events: AgentEvent[]) {
   let runActive = false
-  let activeGenericTool = false
-  const activeTools = new Set<string>()
+  const activeTools = new Map<string, string>()
 
   for (const event of sortedUniqueEvents(events)) {
     if (event.type === 'agent.run.started') {
       runActive = true
-      activeGenericTool = false
       activeTools.clear()
       continue
     }
@@ -944,7 +1021,6 @@ export function activeToolActivity(events: AgentEvent[]) {
 
     if (isTerminalEvent(event.type)) {
       runActive = false
-      activeGenericTool = false
       activeTools.clear()
       continue
     }
@@ -955,22 +1031,15 @@ export function activeToolActivity(events: AgentEvent[]) {
 
     const activityID = activeToolActivityID(event)
     if (event.type.endsWith('.completed')) {
-      if (activityID) {
-        activeTools.delete(activityID)
-      } else {
-        activeGenericTool = false
-      }
-      continue
-    }
-
-    if (activityID) {
-      activeTools.add(activityID)
-    } else {
-      activeGenericTool = true
+      activeTools.delete(activityID)
+    } else if (payloadString(event.payload, ['command'])) {
+      activeTools.set(activityID, 'Running command')
+    } else if (!activeTools.has(activityID)) {
+      activeTools.set(activityID, event.type.startsWith('file.change') ? 'Editing files' : 'Using tool')
     }
   }
 
-  return activeGenericTool || activeTools.size > 0
+  return Array.from(activeTools.values()).at(-1)
 }
 
 export function eventLabel(eventOrType: AgentEvent | string) {
@@ -1445,8 +1514,8 @@ function appendToGroup(group: EventGroup, event: AgentEvent) {
 function groupKind(event: AgentEvent): EventGroupKind {
   if (isActionBreakEvent(event)) return 'action-break'
   if (event.type === 'user.message.completed') return 'user-message'
-  if (event.type === 'agent.input.requested' && payloadString(event.payload, ['delivery']) === 'async') return 'agent-message'
-  if (event.type === 'agent.input.answered' && payloadString(event.payload, ['delivery']) === 'async') return 'user-message'
+  if (event.type === 'agent.input.requested' && payloadText(event.payload)) return 'agent-message'
+  if (event.type === 'agent.input.answered' && payloadText(event.payload)) return 'user-message'
   if (isClaudeToolOnlyAssistantEvent(event)) return 'unknown'
   if (event.type.startsWith('agent.message')) return 'agent-message'
   if (isPlanEvent(event)) return 'plan'

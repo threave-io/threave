@@ -13,6 +13,8 @@ import {
   ClipboardList,
   CornerDownLeft,
   Eraser,
+  ListEnd,
+  MessageCircleQuestion,
   Minimize2,
   Paperclip,
   Plus,
@@ -29,6 +31,7 @@ import {
   type DragEvent,
   type ChangeEvent,
   type CSSProperties,
+  useId,
   useCallback,
   useContext,
   useEffect,
@@ -72,6 +75,8 @@ import {
 } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { publishComposerActivity } from '@/lib/composer-activity'
+import { InputQuestion } from './user-input-card'
+import { useInputResponse, type InputRequest } from '@/hooks/use-input-response'
 import { useComposerDraftStorage } from '@/hooks/use-composer-draft-storage'
 import { composerStorageKey, loadComposerDraft, parseComposerDraft, saveComposerDraft } from '@/lib/composer-drafts'
 
@@ -129,6 +134,7 @@ function SlashSuggestions({ commands, onSelect, onDismiss }: {
 }
 
 type Props = {
+  input?: InputRequest
   sessionID?: string
   agentType?: AgentType
   sessionAgentOptions?: SessionAgentOptions
@@ -167,12 +173,15 @@ type Props = {
   onPromptInserted?: (insertion: PromptInsertion, error?: string) => void
   offline?: boolean
   submissionBlocked?: boolean
+  preferences?: ReactNode
+  activity?: ReactNode
+  goalSummary?: ReactNode
+  goalExpanded?: boolean
+  collapseGoal?: () => void
   goalPanel?: ReactNode
   goalControl?: {
     canCreate: boolean
-    active: boolean
-    expanded: boolean
-    panelID: string
+    showCreate: boolean
     toggleRef: RefObject<HTMLButtonElement | null>
     onToggle: () => void
     onShortcut: (objective?: string) => boolean
@@ -237,6 +246,7 @@ type SkillTypeahead = {
 }
 
 export function PromptComposer({
+  input: inputRequest,
   sessionID,
   agentType = 'fake',
   sessionAgentOptions,
@@ -262,6 +272,11 @@ export function PromptComposer({
   onPromptInserted,
   offline = false,
   submissionBlocked = false,
+  preferences,
+  activity,
+  goalSummary,
+  goalExpanded,
+  collapseGoal,
   goalPanel,
   goalControl,
   prepareBeforeClear = false,
@@ -297,6 +312,8 @@ export function PromptComposer({
   const [skillTypeahead, setSkillTypeahead] = useState<SkillTypeahead | null>(null)
   const [skillHighlight, setSkillHighlight] = useState(0)
   const [promptScrollTop, setPromptScrollTop] = useState(0)
+  const queueID = useId()
+  const [queueOpen, setQueueOpen] = useState(false)
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessage[]>([])
   const [readingAttachments, setReadingAttachments] = useState(false)
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([])
@@ -346,8 +363,53 @@ export function PromptComposer({
     adoptingServerKey: '',
   })
   const [closeSettingsSignal, setCloseSettingsSignal] = useState(0)
+  const queueFull = queuedMessages.length >= maxQueuedMessages
+  const activityLabel = activity || (sessionStatus === 'running' ? 'Working' : '')
+  if (queueOpen && (goalExpanded || !queuedMessages.length)) setQueueOpen(false)
   const hasAttachments = attachments.length > 0
   const hasSelectedSkills = selectedSkills.length > 0
+  const hasDraft = Boolean(content.trim()) || hasAttachments || hasSelectedSkills
+  const response = useInputResponse(sessionID, inputRequest)
+  const questionID = useId()
+  const [panel, setPanel] = useState<{ key: string; preview: boolean }>()
+  const expanded = response && panel?.key === response.key && !queueOpen && !goalExpanded ? response : null
+  const answering = expanded && !panel?.preview ? expanded : null
+  const savedCustom = answering && !answering.question.multi_select && answering.answer.choices.length > 0 && answering.answer.text.trim()
+  const custom = answering?.question.is_other && !savedCustom
+  const answerText = answering?.answer.text ?? ''
+  const responseKey = response?.key
+  const activate = () => {
+    if (!response) return
+    setQueueOpen(false)
+    collapseGoal?.()
+    setPanel({ key: response.key, preview: false })
+  }
+  const seenRequest = useRef<string | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (seenRequest.current === responseKey) return
+    seenRequest.current = responseKey
+    if (!responseKey) return
+    // Keep keystrokes going to the message until the writer opts into answering.
+    const preview = document.activeElement === textareaRef.current && hasDraft
+    setQueueOpen(false)
+    collapseGoal?.()
+    setPanel({ key: responseKey, preview })
+  }, [responseKey, collapseGoal, hasDraft])
+  useLayoutEffect(() => {
+    if (goalExpanded && panel) setPanel(undefined)
+  }, [goalExpanded, panel])
+  const answerPlaceholder = answering?.question.options.length
+    ? answering.question.multi_select && answering.answer.choices.length ? 'Add a comment…' : 'Or type your own answer…'
+    : 'Type your answer…'
+  const answerLabel = 'Answer to ' + answering?.question.question
+  const questionPage = expanded?.page
+  const previousPage = useRef<number | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (previousPage.current !== undefined && questionPage !== undefined && previousPage.current !== questionPage) {
+      document.getElementById(questionID)?.focus({ preventScroll: true })
+    }
+    previousPage.current = questionPage
+  }, [questionID, questionPage])
   const shouldLoadSkills = hasSelectedSkills || skillsOpen || skillTypeahead !== null
   const goalCommand = goalControl && content.match(/^\s*\/goal(?:\s+([\s\S]*))?$/)
   const telegramCommand = /^\s*\/telegram(?:\s|$)/.test(content)
@@ -379,9 +441,7 @@ export function PromptComposer({
   const promptPlaceholder =
     offline
       ? 'Offline — draft locally; sending resumes when connected.'
-      : disabled && canCancel
-      ? 'Prepare your next message...'
-      : disabled
+      : disabled && !canCancel
         ? disabledReason
         : agentType === 'direct'
           ? 'Ask for code or text...'
@@ -604,7 +664,7 @@ export function PromptComposer({
 
   useLayoutEffect(() => {
     resizePromptTextarea(textareaRef.current)
-  }, [content])
+  }, [content, answerText, responseKey, answering?.page, custom])
 
   useEffect(() => {
     if (offline || agentType !== 'codex') {
@@ -788,6 +848,7 @@ export function PromptComposer({
   useEffect(() => {
     if (!promptInsertion || promptInsertion.sessionID !== sessionID ||
       appliedInsertionRef.current === promptInsertion || submitting) return
+    setPanel(undefined)
     appliedInsertionRef.current = promptInsertion
     if (promptInsertion.skill) {
       const skill = promptInsertion.skill
@@ -1378,7 +1439,7 @@ export function PromptComposer({
     setQueueActionPending(true)
     onError?.('')
     try {
-      // Explicit action: replace the draft, even when it contains text, skills, or images.
+      if (!composerIsEmpty() && !window.confirm('Replace your current draft, including any skills and images, with this queued message?')) return
       await restoreQueuedDraft(message, true)
     } catch (moveError) {
       if (lifetime.active) onError?.(moveError instanceof Error ? moveError.message : 'Failed to restore queued prompt')
@@ -1582,12 +1643,11 @@ export function PromptComposer({
       {telegramSent && !content && <p role="status" className="mb-2 text-xs text-muted-foreground">Sent to Telegram</p>}
       {draftStorageError ? <p role="alert" className="mb-2 text-xs text-destructive">{draftStorageError}</p> : null}
       {queuedMessages.length > 0 ? (
-        <div className="pointer-events-auto relative z-0 mx-3 -mb-3 rounded-t-[20px] border border-border/85 border-b-0 bg-surface-muted/75 px-4 pb-4 pt-2 shadow-[0_10px_24px_hsl(var(--foreground)/0.08)] backdrop-blur">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-              Queued {queuedMessages.length}/{maxQueuedMessages}
-            </p>
-            <p className="hidden text-xs text-muted-foreground sm:block">{queueShortcutLabel}</p>
+        <div id={queueID} hidden={!queueOpen} role="region" aria-label="Queued messages"
+          className="max-h-[35dvh] overflow-auto px-2 py-1">
+          <div className="flex flex-wrap justify-between gap-1 text-xs text-muted-foreground">
+            <p>Queued {queuedMessages.length}/{maxQueuedMessages}{queueFull && ' · Full'}</p>
+            <p>{queueShortcutLabel}</p>
           </div>
           <div className="mt-1.5">
             {queuedMessages.map((message, index) => (
@@ -1605,19 +1665,57 @@ export function PromptComposer({
         </div>
       ) : null}
       {goalPanel}
+      {response || activityLabel || queuedMessages.length || goalSummary ? (
+        <div className="prompt-context" data-input={response ? true : undefined}>
+          {response && (
+            <button type="button" className="prompt-needs-input" aria-expanded={Boolean(expanded)}
+              aria-controls={expanded ? questionID : undefined} data-request-target={!expanded || undefined}
+              onClick={() => expanded ? setPanel(undefined) : activate()}>
+              <MessageCircleQuestion aria-hidden="true" />
+              Needs input
+              {response.request.questions.length > 1 && <span>{response.page + 1} of {response.request.questions.length}</span>}
+              <ChevronDown className={cn(expanded && 'rotate-180')} aria-hidden="true" />
+            </button>
+          )}
+          {response ? <span className="prompt-input-state" role="status">
+            {hasPendingUserInput ? 'Waiting' : 'Still working'}
+          </span> : typeof activityLabel === 'string'
+            ? activityLabel && <span role="status" aria-label={activityLabel} className="truncate" title={activityLabel}>{activityLabel}</span>
+            : activityLabel}
+          <div className="prompt-disclosures">
+            {queuedMessages.length > 0 && (
+              <button type="button" aria-expanded={queueOpen} aria-controls={queueID}
+                onClick={() => { setPanel(undefined); collapseGoal?.(); setQueueOpen(!queueOpen) }}>
+                <ListEnd className="queue-icon" aria-hidden="true" />
+                <span aria-live="polite"><span className="queue-count" key={queuedMessages.length}>
+                  {queuedMessages.length} queued{queueFull && <span className="queue-full"> · Full</span>}
+                </span></span>
+                <ChevronDown className={cn(queueOpen && 'rotate-180')} aria-hidden="true" />
+              </button>
+            )}
+            {goalSummary}
+          </div>
+        </div>
+      ) : null}
       <form
-        onSubmit={(event) => void handleSubmit(event)}
+        onSubmit={event => {
+          if (expanded) event.preventDefault()
+          else void handleSubmit(event)
+        }}
         data-testid="prompt-composer-dropzone"
-        onPaste={handlePaste}
-        onDragOver={handleDragOver}
+        onPaste={answering ? undefined : handlePaste}
+        onDragOver={answering ? undefined : handleDragOver}
         onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
+        onDrop={answering ? event => event.preventDefault() : handleDrop}
         className={cn(
           'command-composer prompt-surface relative z-10 rounded-xl border p-2.5 transition-colors',
           planActive && 'codex-plan-composer',
           dragActive && 'border-primary/70 bg-primary/5 ring-2 ring-primary/20',
         )}
       >
+        {expanded && inputRequest && <InputQuestion key={expanded.key + ':' + expanded.page}
+          response={expanded} requests={inputRequest.requests} activate={activate} id={questionID} />}
+        {!answering && <>
         {picker && sessionID && !inputDisabled && (
           <FileReferencePicker sessionID={sessionID} initialPath={picker.path}
             onClose={() => {
@@ -1666,8 +1764,18 @@ export function PromptComposer({
             ))}
           </div>
         ) : null}
+        </>}
+        {savedCustom && answering && <button type="button" disabled={answering.disabled}
+          className="px-1 py-2 text-sm text-primary" onClick={() => answering.type(answerText)}>
+          Use my typed answer
+        </button>}
+        {answering?.question.is_secret && custom ? (
+          <input type="password" autoComplete="off" aria-label={answerLabel} value={answerText}
+            disabled={answering.disabled} placeholder={answerPlaceholder} onChange={event => answering.type(event.target.value)}
+            className="h-9 w-full bg-transparent px-1 text-base sm:text-sm" />
+        ) : (!answering || custom) && (
         <div className="relative">
-          {selectedSkills.length > 0 || draft.tags.length > 0 ? (
+          {!answering && (selectedSkills.length > 0 || draft.tags.length > 0) ? (
             <InlineSkillHighlights
               tags={draft.tags}
               content={draft.text}
@@ -1678,10 +1786,10 @@ export function PromptComposer({
           ) : null}
           <Textarea
             ref={textareaRef}
-            aria-label="Prompt"
-            placeholder={promptPlaceholder}
-            value={draft.text}
-            onChange={handleContentChange}
+            aria-label={answering ? answerLabel : 'Prompt'}
+            placeholder={answering ? answerPlaceholder : promptPlaceholder}
+            value={answering ? answerText : draft.text}
+            onChange={answering ? event => answering.type(event.target.value) : handleContentChange}
             onMouseMove={(event) => {
               const input = event.currentTarget
               const chips = input.parentElement?.querySelectorAll<HTMLElement>('[data-file-path]')
@@ -1692,6 +1800,7 @@ export function PromptComposer({
               input.title = hovered?.dataset.filePath ?? ''
             }}
             onSelect={(event) => {
+              if (answering) return
               promptSelectionRef.current = {
                 start: event.currentTarget.selectionStart ?? content.length,
                 end: event.currentTarget.selectionEnd ?? content.length,
@@ -1699,35 +1808,62 @@ export function PromptComposer({
             }}
             onScroll={(event) => setPromptScrollTop(event.currentTarget.scrollTop)}
             onFocus={handleTextareaFocus}
-            onKeyDown={handleKeyDown}
-            aria-autocomplete={skillTypeahead ? 'list' : undefined}
-            aria-controls={skillTypeahead ? 'skill-typeahead-list' : undefined}
-            aria-expanded={skillTypeahead ? true : undefined}
-            disabled={inputDisabled}
+            onKeyDown={expanded ? event => {
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+              event.stopPropagation()
+              if (event.metaKey || event.ctrlKey) event.preventDefault()
+            } : handleKeyDown}
+            aria-autocomplete={!answering && skillTypeahead ? 'list' : undefined}
+            aria-controls={!answering && skillTypeahead ? 'skill-typeahead-list' : undefined}
+            aria-expanded={!answering && skillTypeahead ? true : undefined}
+            disabled={answering ? answering.disabled : inputDisabled}
             rows={1}
             className="relative z-10 h-9 min-h-9 resize-none border-transparent bg-transparent px-1 py-1.5 text-base shadow-none focus-visible:ring-0 sm:py-2 sm:text-sm"
           />
         </div>
+        )}
         <div className="prompt-toolbar">
+          {expanded ? <>
+            {panel?.preview && <span className="text-xs text-muted-foreground">Message draft</span>}
+            {answering && answering.request.questions.length > 1 &&
+              <Button type="button" variant="ghost" size="sm" disabled={!answering.page || answering.disabled}
+                onClick={answering.previous}>Previous</Button>}
+          </> : <>
           {attachmentsSupported ? (
             <input ref={fileInputRef} type="file" accept="image/*" multiple hidden
               aria-label="Image attachments" onChange={handleFileInputChange} />
           ) : null}
           <DropdownMenu.Root modal={false}>
             <DropdownMenu.Trigger asChild>
-              <Button type="button" variant="outline" size="icon" disabled={inputDisabled}
+              <Button type="button" ref={goalControl?.toggleRef} variant="ghost" size="icon" disabled={inputDisabled}
                 aria-label="Add to prompt" className="prompt-add">
                 <Plus aria-hidden="true" />
               </Button>
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
-              <DropdownMenu.Content side="top" align="start" sideOffset={6} className="prompt-add-menu">
+              <DropdownMenu.Content side="top" align="start" sideOffset={6} className="prompt-add-menu"
+                onCloseAutoFocus={(event) => {
+                  if (skillsOpen || goalExpanded) event.preventDefault()
+                }}>
                 {attachmentsSupported ? <DropdownMenu.Item onSelect={() => fileInputRef.current?.click()}>
                   <Paperclip aria-hidden="true" /> Attach images
                 </DropdownMenu.Item> : null}
                 <DropdownMenu.Item onSelect={() => void pasteFromClipboard()}>
                   <ClipboardPaste aria-hidden="true" /> Paste from clipboard
                 </DropdownMenu.Item>
+                {skillsSupported && sessionID && <DropdownMenu.Item onSelect={() => setSkillsOpen(true)}>
+                  <BookOpen aria-hidden="true" /> Skills
+                </DropdownMenu.Item>}
+                {goalControl?.showCreate && (
+                  <DropdownMenu.Item onSelect={() => goalControl.canCreate && content.trim() ? movePromptToGoal() : goalControl.onToggle()}>
+                    <Target aria-hidden="true" /> Create goal
+                  </DropdownMenu.Item>
+                )}
+                {sessionStatus !== 'running' && hasDraft && (
+                  <DropdownMenu.Item disabled={!canQueue} onSelect={() => void enqueueDraft(true)}>
+                    <ListEnd aria-hidden="true" /> Queue message
+                  </DropdownMenu.Item>
+                )}
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
@@ -1751,51 +1887,8 @@ export function PromptComposer({
           ) : null}
           {codexToolbarVisible ? (
             <CodexOptions
-              options={codexOptions}
-              selection={codexSelection}
-              loading={codexOptionsLoading}
-              error={codexOptionsError}
-              disabled={codexControlsDisabled}
-              onChange={setCodexSelection}
-              closeSettingsSignal={closeSettingsSignal}
-            />
-          ) : null}
-          {claudeToolbarVisible ? (
-            <ClaudeOptions
-              selection={claudeSelection}
-              disabled={offline || submitting}
-              onChange={setClaudeSelection}
-              closeSettingsSignal={closeSettingsSignal}
-            />
-          ) : null}
-          {opencodeToolbarVisible ? (
-            <OpenCodeOptions
-              options={opencodeOptions}
-              selection={opencodeSelection}
-              loading={opencodeOptionsLoading}
-              error={opencodeOptionsError}
-              disabled={opencodeControlsDisabled}
-              onChange={setOpenCodeSelection}
-              closeSettingsSignal={closeSettingsSignal}
-            />
-          ) : null}
-          {piToolbarVisible ? (
-            <PiOptions
-              options={piOptions}
-              selection={piSelection}
-              loading={piOptionsLoading}
-              error={piOptionsError}
-              disabled={piControlsDisabled}
-              onChange={setPiSelection}
-              closeSettingsSignal={closeSettingsSignal}
-            />
-          ) : null}
-          {!codexToolbarVisible && !claudeToolbarVisible && !opencodeToolbarVisible && !piToolbarVisible
-            ? <span className="prompt-provider-static">{agentLabels[agentType]}</span> : null}
-          <div className="prompt-actions">
-            {sessionStatus === 'running' ? <span className="prompt-running">Running</span> : null}
-            {codexToolbarVisible ? (
-              <span className="prompt-mode">
+              preferences={preferences}
+              mode={(
                 <SwitchControl
                   label="Plan" inactiveLabel="Agent"
                   active={codexSelection.planning_mode && codexPlanAvailable}
@@ -1807,20 +1900,37 @@ export function PromptComposer({
                     })
                   }
                 />
-              </span>
-            ) : null}
-            {claudeToolbarVisible ? (
-              <span className="prompt-mode">
+              )}
+              options={codexOptions}
+              selection={codexSelection}
+              loading={codexOptionsLoading}
+              error={codexOptionsError}
+              disabled={codexControlsDisabled}
+              onChange={setCodexSelection}
+              closeSettingsSignal={closeSettingsSignal}
+            />
+          ) : null}
+          {claudeToolbarVisible ? (
+            <ClaudeOptions
+              preferences={preferences}
+              mode={(
                 <SwitchControl
                   label="Plan" inactiveLabel="Agent"
                   active={claudeSelection.planning_mode}
                   disabled={offline || submitting}
                   onClick={() => setClaudeSelection({ ...claudeSelection, planning_mode: !claudeSelection.planning_mode })}
                 />
-              </span>
-            ) : null}
-            {opencodeToolbarVisible ? (
-              <span className="prompt-mode">
+              )}
+              selection={claudeSelection}
+              disabled={offline || submitting}
+              onChange={setClaudeSelection}
+              closeSettingsSignal={closeSettingsSignal}
+            />
+          ) : null}
+          {opencodeToolbarVisible ? (
+            <OpenCodeOptions
+              preferences={preferences}
+              mode={(
                 <SwitchControl
                   label="Plan" inactiveLabel="Agent"
                   active={opencodeSelection.planning_mode && openCodePlanAvailable}
@@ -1832,83 +1942,94 @@ export function PromptComposer({
                     })
                   }
                 />
-              </span>
-            ) : null}
-            {goalControl ? (
-              <button
-                ref={goalControl.toggleRef}
-                type="button"
-                aria-label="Goal"
-                aria-pressed={goalControl.active}
-                aria-expanded={goalControl.expanded}
-                aria-controls={goalControl.expanded ? goalControl.panelID : undefined}
-                onClick={goalControl.canCreate && content.trim() ? movePromptToGoal : goalControl.onToggle}
-                className={cn(
-                  'composer-goal inline-flex h-8 items-center gap-1.5 rounded-full px-2 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-emerald-600 pointer-coarse:h-10',
-                  goalControl.active
-                    ? 'goal-accent bg-emerald-500/15 hover:bg-emerald-500/10'
-                    : 'text-foreground/72 hover:text-foreground',
-                )}
-              >
-                <Target className="size-4" aria-hidden="true" /> <span className="prompt-goal-label">Goal</span>
-              </button>
-            ) : null}
-            {sessionStatus === 'running' || Boolean(content.trim()) || hasSelectedSkills ? (
+              )}
+              options={opencodeOptions}
+              selection={opencodeSelection}
+              loading={opencodeOptionsLoading}
+              error={opencodeOptionsError}
+              disabled={opencodeControlsDisabled}
+              onChange={setOpenCodeSelection}
+              closeSettingsSignal={closeSettingsSignal}
+            />
+          ) : null}
+          {piToolbarVisible ? (
+            <PiOptions
+              preferences={preferences}
+              options={piOptions}
+              selection={piSelection}
+              loading={piOptionsLoading}
+              error={piOptionsError}
+              disabled={piControlsDisabled}
+              onChange={setPiSelection}
+              closeSettingsSignal={closeSettingsSignal}
+            />
+          ) : null}
+          {!codexToolbarVisible && !claudeToolbarVisible && !opencodeToolbarVisible && !piToolbarVisible
+            ? <span className="prompt-provider-static">{agentLabels[agentType]}</span> : null}
+          {planActive && <span className="inline-flex items-center gap-1 text-xs text-warning">
+            <ClipboardList className="size-4" aria-hidden="true" /> Plan
+          </span>}
+          </>}
+          <div className="prompt-actions">
+            {!expanded && sessionStatus === 'running' && hasDraft ? (
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 disabled={!canQueue}
                 onClick={() => void enqueueDraft()}
                 title={
-                  queueBlockedByAttachments
+                  queueFull ? `Queue full (${maxQueuedMessages} messages)` : queueBlockedByAttachments
                     ? 'Queued messages cannot include image attachments.'
                     : `Queue message (${queueShortcutLabel})`
                 }
                 aria-label={`Queue message (${queueShortcutLabel})`}
                 className="h-8 px-2.5 text-sm"
               >
-                <ClipboardList />
+                <ListEnd />
                 <span className="prompt-queue-label">Queue</span>
               </Button>
             ) : null}
-            {showSendNow ? (
+            {canCancel ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                disabled={cancelling || queueActionPending}
+                onClick={event => { if (event.detail < 2) void handleCancel() }}
+                className="running-stop-button"
+                aria-label="Cancel running session"
+                title="Stop current run"
+                aria-busy={cancelling}
+              >
+                <Square fill="currentColor" />
+                <span className="sr-only">{cancelling ? 'Stopping' : 'Stop'}</span>
+              </Button>
+            ) : null}
+            {expanded && (
+              <Button key={expanded.key + expanded.page} type="button" size="sm" disabled={expanded.disabled || Boolean(answering && !answering.valid)}
+                onClick={() => answering ? void answering.advance() : activate()}>
+                {!answering ? 'Answer' : answering.last ? 'Submit' : 'Next'}
+              </Button>
+            )}
+            {!expanded && showSendNow && hasDraft ? (
               <Button
                 type="button"
                 disabled={!canSendNow}
                 onClick={() => void submitPrompt(false, true)}
                 aria-label="Send now"
                 title="Send to the current run now (Enter or Cmd/Ctrl+Enter). Keeps the current model and settings."
-                className="h-8 px-2.5 text-sm"
+                className="prompt-send" aria-busy={submitting}
               >
-                <Send />
-                <span className="prompt-send-now-label">{submitting ? 'Sending' : 'Send now'}</span>
+                <ArrowUp />
               </Button>
             ) : null}
-            {canCancel ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                disabled={cancelling || queueActionPending}
-                onClick={() => void handleCancel()}
-                className={cn(
-                  'running-stop-button h-8 w-8 border-destructive/40 text-destructive hover:bg-destructive/10',
-                )}
-                aria-label="Cancel running session"
-                title="Stop current run"
-                aria-busy={cancelling}
-              >
-                <Square />
-                <span className="sr-only">{cancelling ? 'Stopping' : 'Stop'}</span>
-              </Button>
-            ) : null}
-            {!canCancel || telegramCommand || goalCommand ? (
+            {!expanded && (sessionStatus !== 'running' || telegramCommand || goalCommand) ? (
               <Button
                 type="submit"
                 disabled={!canSubmit}
                 aria-label={telegramCommand ? 'Send to Telegram' : 'Submit prompt'}
                 aria-busy={submitting}
-                className="prompt-send"
+                className={telegramCommand ? undefined : 'prompt-send'}
               >
                 {telegramCommand ? <Send aria-hidden="true" /> : <ArrowUp aria-hidden="true" />}
                 {telegramCommand ? 'Telegram' : null}
@@ -2036,24 +2157,7 @@ function SkillBrowser({
   }, [onOpenChange, open])
 
   return (
-    <div ref={browserRef} className="prompt-skills relative">
-      <Button
-        type="button"
-        variant="ghost"
-        aria-label="Skills"
-        aria-expanded={open}
-        onClick={() => onOpenChange(!open)}
-        className={cn(
-          'h-8 gap-1.5 px-2 text-muted-foreground hover:text-foreground',
-          selected.length > 0 && 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary',
-        )}
-      >
-        <BookOpen className="size-4" aria-hidden="true" />
-        <span className="prompt-skills-label">Skills</span>
-        {selected.length > 0 ? (
-          <span className="rounded-full bg-primary/15 px-1.5 text-[10px] tabular-nums">{selected.length}</span>
-        ) : null}
-      </Button>
+    <div ref={browserRef} className="prompt-skills">
       {open ? (
         <div
           role="dialog"
@@ -2415,6 +2519,8 @@ function createAttachmentID() {
 }
 
 function CodexOptions({
+  preferences,
+  mode,
   options,
   selection,
   loading,
@@ -2423,6 +2529,8 @@ function CodexOptions({
   onChange,
   closeSettingsSignal,
 }: {
+  preferences: ReactNode
+  mode: ReactNode
   options: CodexAgentOptions | null
   selection: CodexSelection
   loading: boolean
@@ -2506,6 +2614,7 @@ function CodexOptions({
             <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Options</p>
             <p className="min-w-0 truncate text-right text-xs text-muted-foreground">{summary}</p>
           </div>
+          {mode}
           {loading && !options ? (
             <p className="text-sm text-muted-foreground">Loading Codex options...</p>
           ) : error && !options ? (
@@ -2553,6 +2662,7 @@ function CodexOptions({
               </div>
             </div>
           )}
+          {preferences}
         </div>
       ) : null}
     </div>
@@ -2582,6 +2692,8 @@ function mobileCodexSummary({
 }
 
 function OpenCodeOptions({
+  preferences,
+  mode,
   options,
   selection,
   loading,
@@ -2590,6 +2702,8 @@ function OpenCodeOptions({
   onChange,
   closeSettingsSignal,
 }: {
+  preferences: ReactNode
+  mode: ReactNode
   options: OpenCodeAgentOptions | null
   selection: OpenCodeSelection
   loading: boolean
@@ -2670,6 +2784,7 @@ function OpenCodeOptions({
             <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Options</p>
             <p className="min-w-0 truncate text-right text-xs text-muted-foreground">{summary}</p>
           </div>
+          {mode}
           <div className="space-y-2">
             <OptionMenu
               label="Model"
@@ -2684,6 +2799,7 @@ function OpenCodeOptions({
               menuLayout="inline"
             />
           </div>
+          {preferences}
         </div>
       ) : null}
     </div>
@@ -2691,6 +2807,7 @@ function OpenCodeOptions({
 }
 
 function PiOptions({
+  preferences,
   options,
   selection,
   loading,
@@ -2699,6 +2816,7 @@ function PiOptions({
   onChange,
   closeSettingsSignal,
 }: {
+  preferences: ReactNode
   options: PiAgentOptions | null
   selection: PiSelection
   loading: boolean
@@ -2806,6 +2924,7 @@ function PiOptions({
               menuLayout="inline"
             />
           </div>
+          {preferences}
         </div>
       ) : null}
     </div>
@@ -2813,11 +2932,15 @@ function PiOptions({
 }
 
 function ClaudeOptions({
+  preferences,
+  mode,
   selection,
   disabled,
   onChange,
   closeSettingsSignal,
 }: {
+  preferences: ReactNode
+  mode: ReactNode
   selection: ClaudeSelection
   disabled: boolean
   onChange: (selection: ClaudeSelection) => void
@@ -2888,6 +3011,7 @@ function ClaudeOptions({
             <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Options</p>
             <p className="min-w-0 truncate text-right text-xs text-muted-foreground">{summary}</p>
           </div>
+          {mode}
           <div className="space-y-2">
             <OptionMenu
               label="Model"
@@ -2914,6 +3038,7 @@ function ClaudeOptions({
               menuLayout="inline"
             />
           </div>
+          {preferences}
         </div>
       ) : null}
     </div>

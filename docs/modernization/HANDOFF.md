@@ -1,5 +1,18 @@
 # Current checkpoint
 
+2026-12-30 · [E04d](tasks/E04d.md) supersedes the separate sidebar request color. D08 documents shared gold, synchronized motion and reduced-motion cues. Verified locally.
+
+2026-12-30 · [E04c](tasks/E04c.md) updates sidebar status presentation. See D07 for geometry, failure acknowledgment and Paper contrast. Local only.
+
+2026-12-29 · [E05c](tasks/E05c.md) integrates pending questions into the composer. Local only. See D06 and review/input.mjs.
+
+2026-12-29 · Post-launch composer refinement [E05b](tasks/E05b.md)
+on main from 886f4c8f. Local working tree only. The Atlas goal review now
+covers the four draft and execution states across Paper, Midnight and Forest.
+See D05 for the interaction decisions. No production refresh or release.
+
+## Previous release checkpoint
+
 2026-12-29 · E14 verified. See tasks/E14.md for launch evidence and copy.
 Owner authorized push to GitHub main and minor release v0.24.0. Check
 GitHub Actions Prepare Release and Release before any new dispatch.

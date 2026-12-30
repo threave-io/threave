@@ -29,6 +29,7 @@ vi.mock('@xterm/addon-fit', () => ({
 
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
+    options = {}
     cols = 80
     rows = 24
 
@@ -46,6 +47,8 @@ const firstSession = session('sess_1', 'Inspect repo', '2026-06-12T16:02:00Z')
 const secondSession = session('sess_2', 'Write docs', '2026-06-12T16:01:00Z')
 
 beforeEach(() => {
+  // jsdom has no layout or hit testing. A zero-sized viewport has no hit.
+  document.elementFromPoint ??= () => null
   vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
@@ -83,7 +86,7 @@ test('a rejected Stop request cannot trigger queue-to-composer restoration', asy
   })
   vi.stubGlobal('fetch', fetch)
   render(<App />)
-  await screen.findByRole('button', { name: 'Move queued message 1 to composer' })
+  fireEvent.click(await screen.findByRole('button', { name: /\d queued/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Cancel running session' }))
   await screen.findByText('Run already stopped')
   await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel running session' })).toBeEnabled())
@@ -317,7 +320,8 @@ test('offline root launch restores cached sessions, saved history, and a local-o
   await user.type(prompt, 'Draft while disconnected')
   expect(prompt).toHaveValue('Draft while disconnected')
   expect(screen.getByRole('button', { name: 'Submit prompt' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: /Queue message/ })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Add to prompt' }))
+  expect(screen.getByRole('menuitem', { name: /Queue message/ })).toHaveAttribute('aria-disabled', 'true')
   expect(window.localStorage.getItem('gorchestra.session-composer.sess_2')).toContain('Draft while disconnected')
   expect(fetch).not.toHaveBeenCalled()
   expect(FakeEventSource.instances).toHaveLength(0)
@@ -493,7 +497,7 @@ test.each([
   }))
   render(<App />)
 
-  await screen.findByRole('button', { name: 'Move queued message 1 to composer' })
+  fireEvent.click(await screen.findByRole('button', { name: /\d queued/ }))
   const source = await findEventSource('/api/sessions/activity/stream')
   act(() => source.emit({
     ...event(41, type, {
@@ -3049,6 +3053,14 @@ test('archiving a newly created session releases the dialog and keeps session na
   await user.click(screen.getByRole('button', { name: 'Write docs' }))
 
   expect(window.location.pathname).toBe('/sessions/write-docs')
+})
+
+test.each(['ask', 'deny', 'bypass'] as const)('shows %s permissions in the session status bar', async (permission_policy) => {
+  const selected: Session = { ...firstSession, agent_type: 'codex', agent_options: { codex: { permission_policy } } }
+  vi.stubGlobal('fetch', fetchMock({ sessions: [selected] }))
+  render(<App />)
+  const status = await screen.findByLabelText('Session status')
+  expect(within(status).getByText(permission_policy)).toBeVisible()
 })
 
 test('new child session action opens a prefilled dialog before creating', async () => {

@@ -1,11 +1,12 @@
-import { FileDiff, GitBranch, Server, WifiOff } from 'lucide-react'
+import { FileDiff, GitBranch, Server, Shield, WifiOff } from 'lucide-react'
 import type { DensityPreference, Palette } from '@/hooks/use-theme'
 import type { StreamState } from '@/hooks/use-session-events'
-import type { WorkspaceGitSummary } from '@/lib/api'
+import type { PermissionPolicy, WorkspaceGitSummary } from '@/lib/api'
 import type { TokenUsageSummary } from '@/lib/events'
 import { formatTokenCount } from '@/lib/token-count'
 
 type Props = {
+  permissionPolicy?: PermissionPolicy
   workspace: string
   summary: WorkspaceGitSummary | null
   usage: TokenUsageSummary | null
@@ -16,7 +17,7 @@ type Props = {
   onOpenFiles: () => void
 }
 
-export function WorkspaceStatus({ workspace, summary, usage, palette, density, stream, offline, onOpenFiles }: Props) {
+export function WorkspaceStatus({ permissionPolicy, workspace, summary, usage, palette, density, stream, offline, onOpenFiles }: Props) {
   const count = summary && !summary.status_unavailable ? summary.added + summary.modified + summary.deleted : null
   const filesOnly = summary?.changes && !summary.changes_truncated && summary.changes.every(change => !change.directory)
   const unit = filesOnly ? 'file' : 'change'
@@ -45,6 +46,13 @@ export function WorkspaceStatus({ workspace, summary, usage, palette, density, s
         {offline ? <WifiOff/> : <Server/>}
         <span>{connection}</span>
       </span>
+      {permissionPolicy && (
+        <span className="status-permission" title={`Permissions · ${permissionPolicy}`}>
+          <Shield aria-hidden="true" />
+          <span className="sr-only">Permissions </span>
+          <span>{permissionPolicy}</span>
+        </span>
+      )}
       <span className="status-context" data-pressure={percentage != null && percentage >= 90 ? 'high' : undefined}
         title={used != null ? used.toLocaleString() + (limit ? ' / ' + limit.toLocaleString() : ' · limit unknown') + ' context tokens' : 'No current context measurement'}>
         {percentage !== null && <svg viewBox="0 0 20 20" aria-hidden="true">

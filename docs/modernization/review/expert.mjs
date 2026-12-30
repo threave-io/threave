@@ -56,6 +56,7 @@ await withAtlas(async ({baseURL,leadID,children}) => {
     await page.getByRole('group',{name:'Permission required'}).waitFor()
     await prompt.fill('Wait for review')
     await page.getByRole('button',{name:/Queue message/}).click()
+    await page.getByRole('button',{name:/1 queued/}).click()
     await button('Remove queued message 1').click()
     await button('Remove queued message 1').waitFor({state:'hidden'})
     await button('Cancel running session').click()

@@ -104,6 +104,11 @@
   font-size: var(--text-meta);
 }
 
+.session-work small[data-tone="unread"] {
+  text-decoration: underline 2px var(--unread);
+  text-underline-offset: 2px;
+}
+
 .session-work-id {
   font-family: var(--font-code);
 }

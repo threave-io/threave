@@ -280,7 +280,7 @@ function WorkView({ session, sessions, events, read, offline, returnFocusChildId
           {projection.pendingInput === true && <small data-tone="warning">Needs input</small>}
           {!hasRequest && (projection.pendingInput === null || projection.pendingPermissionCount === null) && <small>Request state unknown</small>}
           {child.muted && <small>Muted</small>}
-          {projection.unread && <small>Unread</small>}
+          {projection.unread && <small data-tone="unread">Unread</small>}
           <small><Time value={projection.lastActivityAt} /></small>
         </div>
         <div>

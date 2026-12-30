@@ -27,7 +27,11 @@ Target main at ff4dca7a (local origin/main) · train ux/modernize · plan 74380c
 | [E03h](tasks/E03h.md) | Scope-checked child archive | E03e | verified | Sol / ux/e03h-archive | 10ff591d |
 | [E04a](tasks/E04a.md) | Real integrated slice | E02 E03 | verified | lead / ux/modernize | 9baf5609 · 895 tests + browser |
 | [E04b](tasks/E04b.md) | Shell and navigation | E04a | verified | Sol / ux/e04b-nav | 62bca52a · 203 checks and browser |
+| [E04c](tasks/E04c.md) | Concentric session indicators | E04b E03c | verified locally | Lead / main | D07 · sidebar layout and three-theme review |
+| [E04d](tasks/E04d.md) | Synchronized sidebar requests | E04c | verified locally | Lead / main | D08 · motion and reduced-motion review |
 | [E05](tasks/E05.md) | Conversation, activity and composer | E04a | verified | Sol / ux/e05-chat | 9c83032d · 381 checks |
+| [E05b](tasks/E05b.md) | Contextual composer | E05 | verified locally | Lead / main | D05 · 60 Atlas captures |
+| [E05c](tasks/E05c.md) | Structured input in the composer | E05b E03 | verified locally | Lead / main | D06 · Atlas input and reconnect |
 | [E06](tasks/E06.md) | Intent-first session creation | E04a | verified | Sol / ux/e06-create | 590c6e5a |
 | [E07](tasks/E07.md) | Session Work view | E04b E05 E03 | verified | Sol + lead | b5109851 · 20 and 100 Atlas |
 | [E08b](tasks/E08b.md) | Insights | E04b | verified | Sol + lead | ef1c8c9e |

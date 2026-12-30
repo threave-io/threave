@@ -129,6 +129,10 @@ await withAtlas(async ({baseURL,children,leadID}) => {
       await phone.screenshot({path:out+key+'-phone.png'})
       const confirmed = phone.waitForResponse(res => res.request().method()==='POST' && /\/(answer|resolve)$/.test(res.url()))
       await panel(phone).getByRole('button',{name:new RegExp(decision,'i')}).click()
+      if (label === 'Agent question') {
+        assert.equal(requests.filter(item=>item.path.endsWith('/answer')).length,0)
+        await phone.getByRole('button',{name:'Submit',exact:true}).click()
+      }
       assert.ok((await confirmed).ok())
       await panel(phone).waitFor({state:'detached'})
       await reconnect(desktop)

@@ -1,9 +1,12 @@
+import { SessionPermissions } from './permission-policy-control'
+import { SubagentControls } from './subagent-controls'
 import { ArrowLeft, WifiOff } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type {
   AgentEvent,
   MessageAttachment,
   Session,
+  SessionAgentOptions,
   SessionRuntimeAgentOptions,
   SkillReference,
   SubmitAgentOptions,
@@ -12,13 +15,13 @@ import type {
   UserInputAnswers,
 } from '@/lib/api'
 import type { StreamState } from '@/hooks/use-session-events'
-import { SessionGoalPanel } from '@/components/session-goal'
+import { SessionGoalPanel, SessionGoalSummary } from '@/components/session-goal'
 import { useSessionGoal } from '@/hooks/use-session-goal'
-import { ChatTranscript } from '@/components/chat-transcript'
+import { ActivityIndicatorRow, ChatTranscript } from '@/components/chat-transcript'
 import { PromptComposer, type PromptInsertion } from '@/components/prompt-composer'
 import { PermissionQueue } from '@/components/permission-queue'
 import { SessionTitle } from '@/components/session-title-editor'
-import { UserInputCard } from '@/components/user-input-card'
+import type { InputDrafts } from '@/hooks/use-input-response'
 import {
   activeRunActivity,
   messageSkills,
@@ -26,11 +29,12 @@ import {
   steeringRunIDForEvents,
   activeStreamingResponse,
   activeThinking,
-  activeToolActivity,
+  activeToolLabel,
   latestTerminalEvent,
   lastSeq,
   isGoalEvent,
-  pendingUserInputRequest,
+  pendingUserInputRequests,
+  inputTranscriptEvents,
   pendingPermissionRequests,
   type ChatTranscriptMessage,
   type TranscriptSequenceRange,
@@ -47,6 +51,7 @@ type Props = {
   resolvingSessionID?: string | null
   events: AgentEvent[]
   liveEvents?: AgentEvent[]
+  inputDrafts?: InputDrafts
   goalRevision?: number
   streamState: StreamState
   hasOlderEvents?: boolean
@@ -69,6 +74,7 @@ type Props = {
     clientSubmissionID?: string,
     steerRunID?: string,
   ) => Promise<SubmitMessageResponse | void>
+  onUpdateAgentOptions?: (options: SessionAgentOptions) => Promise<void>
   onUpdateRuntimeAgentOptions?: (
     sessionID: string,
     options: SessionRuntimeAgentOptions,
@@ -103,6 +109,7 @@ function SessionDetailContent({
   resolvingSessionID = null,
   events,
   liveEvents,
+  inputDrafts,
   goalRevision = 0,
   streamState,
   hasOlderEvents = false,
@@ -117,6 +124,7 @@ function SessionDetailContent({
   onJumpToLatest,
   onFollowingTailChange,
   onSubmitPrompt,
+  onUpdateAgentOptions,
   onUpdateRuntimeAgentOptions,
   onAnswerUserInput,
   onResolvePermission = async () => undefined,
@@ -186,10 +194,12 @@ function SessionDetailContent({
     () => optimisticUserMessages.filter((message) => !persistedClientSubmissionIDs.has(message.id)),
     [optimisticUserMessages, persistedClientSubmissionIDs],
   )
-  const userInputRequest = useMemo(
-    () => (session?.status === 'running' ? pendingUserInputRequest(statusEvents) : null),
+  const requests = useMemo(
+    () => (session?.status === 'running' ? pendingUserInputRequests(statusEvents) : []),
     [session?.status, statusEvents],
   )
+  const userInputRequest = requests[0]
+  const transcriptEvents = useMemo(() => inputTranscriptEvents(events, requests), [events, requests])
   const permissionRequests = useMemo(
     () => (session?.status === 'running' ? pendingPermissionRequests(statusEvents) : []),
     [session?.status, statusEvents],
@@ -199,7 +209,7 @@ function SessionDetailContent({
     (session.pending_permission_count ?? 0) > permissionRequests.length
   const missingQuestion = !offline && session?.status === 'running' && streamState === 'connected' &&
     session.pending_input && !userInputRequest
-  const blockingUserInput = Boolean(userInputRequest && userInputRequest.delivery !== 'async')
+  const blockingUserInput = requests.some(item => item.delivery !== 'async')
   const thinking = useMemo(
     () => session?.status === 'running' && !blockingUserInput && activeThinking(statusEvents),
     [session?.status, statusEvents, blockingUserInput],
@@ -213,7 +223,7 @@ function SessionDetailContent({
     [session?.status, statusEvents, blockingUserInput],
   )
   const activeTool = useMemo(
-    () => session?.status === 'running' && !blockingUserInput && activeToolActivity(statusEvents),
+    () => session?.status === 'running' && !blockingUserInput && activeToolLabel(statusEvents),
     [session?.status, statusEvents, blockingUserInput],
   )
   const activityStatus = runActivity?.compactingSince
@@ -470,15 +480,14 @@ function SessionDetailContent({
           agentLabel={agentLabels[session.agent_type]}
           roleLabel={session.parent_session_id ? 'Child' : (session.child_count ?? 0) > 0 ? 'Lead' : undefined}
           key={session.id}
-          events={events}
+          events={transcriptEvents}
           optimisticUserMessages={visibleOptimisticUserMessages}
           loading={!offline && streamState === 'loading'}
           error={errorMessage}
-          emptyMessage={offline ? "This session's history hasn't been saved on this device yet." : undefined}
+          emptyMessage={activityStatus ? '' : offline ? "This session's history hasn't been saved on this device yet." : undefined}
           bottomInsetHeight={bottomInsetHeight}
           pinToLatestOnMount
           autoScroll={!offline && session.status === 'running' && !blockingUserInput}
-          activityStatus={activityStatus}
           showDebugEvents={showDebugEvents}
           hasOlderEvents={hasOlderEvents && !olderHistoryUnavailable}
           olderHistoryUnavailable={olderHistoryUnavailable}
@@ -541,7 +550,6 @@ function SessionDetailContent({
             </p>
           )}
           <PermissionQueue key={permissionRequests[0]?.seq} requests={permissionRequests} disabled={controlsDisabled} onResolve={onResolvePermission} />
-          <UserInputCard key={userInputRequest?.seq} request={userInputRequest} disabled={controlsDisabled} onAnswer={onAnswerUserInput} />
           {recoverableSubmissions.length > 0 || pendingError ? (
             <section aria-label="Pending message recovery" className="mx-3 max-h-64 overflow-auto rounded-lg border border-border bg-background p-3 text-xs">
               <p role="status">Message awaiting confirmation. It is saved on this device; nothing is automatically resent.</p>
@@ -582,6 +590,18 @@ function SessionDetailContent({
             </DialogContent>
           </Dialog>
           <PromptComposer
+            input={{ requests, drafts: inputDrafts, disabled: controlsDisabled, onAnswer: onAnswerUserInput }}
+            activity={blockingUserInput || missingQuestion ? 'Waiting for input'
+              : permissionRequests.length || missingApproval ? 'Waiting for approval'
+              : activityStatus ? <ActivityIndicatorRow compact status={activityStatus} />
+              : activeTool || (streamingResponse ? 'Responding' : undefined)}
+            goalSummary={goalControl.goal || goalControl.editing || goalControl.actionError || (goalControl.loadError && !offline)
+              ? <SessionGoalSummary control={goalControl} /> : null}
+            goalExpanded={goalControl.expanded}
+            collapseGoal={goalControl.collapse}
+            preferences={onUpdateAgentOptions && !session.archived_at && session.agent_type !== 'direct'
+              ? <SessionPreferences session={session} offline={offline} update={onUpdateAgentOptions} />
+              : null}
             goalPanel={<SessionGoalPanel control={goalControl} />}
             key={session.id}
             sessionID={session.id}
@@ -619,9 +639,7 @@ function SessionDetailContent({
             submissionBlocked={!pendingLoaded || pendingSubmissions.length > 0}
             goalControl={session.archived_at ? undefined : {
               canCreate: goalControl.canCreate,
-              active: goalControl.expanded || goalControl.goal?.status === 'active',
-              expanded: goalControl.expanded,
-              panelID: goalControl.id,
+              showCreate: !goalControl.goal,
               toggleRef: goalControl.toggle,
               onToggle: goalControl.togglePanel,
               onShortcut: goalControl.openEditor,
@@ -740,4 +758,36 @@ function queuedSubmissionCompleted(event: AgentEvent) {
     return false
   }
   return 'queue_item_id' in event.payload
+}
+
+function SessionPreferences({ session, offline, update }: {
+  session: Session
+  offline: boolean
+  update: (options: SessionAgentOptions) => Promise<void>
+}) {
+  const saved = session.agent_options?.delegation
+  const [draft, setDraft] = useState(saved)
+  const [saving, setSaving] = useState(false)
+  async function apply(delegation: SessionAgentOptions['delegation']) {
+    if (!delegation || saving) return
+    setSaving(true)
+    try {
+      await update({ delegation })
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <fieldset className="mt-2 min-w-0 space-y-2 text-xs" disabled={offline || saving || session.status === 'running'}
+      onKeyDown={event => { if (event.key === 'Enter') event.stopPropagation() }}>
+      <legend className="mb-2 text-muted-foreground">
+        {session.status === 'running' ? 'Available after this run' : 'Session preferences'}
+      </legend>
+      {session.agent_type !== 'pi' && <>
+        <span>Permissions</span>
+        <SessionPermissions session={session} onUpdateAgentOptions={update} />
+      </>}
+      <SubagentControls sessionOnly value={draft} saved={saved} onChange={setDraft} onSave={apply} />
+    </fieldset>
+  )
 }

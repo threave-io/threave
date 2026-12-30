@@ -22,7 +22,6 @@ await withAtlas(async ({baseURL,leadID,children})=>{
     if (keyboard) await row.locator('.session-select').press('Shift+F10')
     else await row.click({button:'right'})
     await page.getByRole('menuitem',{name}).click()
-    await dialog.getByRole('list').waitFor()
   }
   try {
     await page.goto(baseURL+'/sessions/'+leadID)
@@ -30,15 +29,16 @@ await withAtlas(async ({baseURL,leadID,children})=>{
     const before=await list()
     assert.equal(before.length,20)
     await open(/Mark all subagents/,true)
-    await button('Cancel').click()
-    assert.deepEqual((await list()).map(s=>s.read_seq),before.map(s=>s.read_seq))
-    await open(/Mark all subagents/)
-    await dialog.getByRole('button',{name:/Mark as read \(/}).click()
-    await dialog.waitFor({state:'detached'})
+    await page.waitForFunction(async url=>{
+      const {sessions}=await (await fetch(url)).json()
+      return sessions.every(s=>(s.read_seq??0)>=(s.last_outcome_seq??0))
+    },branch,{timeout:7000,polling:150})
+    assert.equal(await dialog.count(),0)
     const read=await list()
     for (const child of read) assert.ok((child.read_seq??0)>=(child.last_outcome_seq??0))
     const eligible=read.filter(s=>s.status!=='running'&&!s.pending_input&&!s.pending_permission_count)
     await open(/Archive all subagents/)
+    await dialog.getByRole('list').waitFor()
     await page.setViewportSize({width:320,height:640})
     await dialog.screenshot({path:'.tmp/modernization/subagents.png'})
     assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
@@ -52,7 +52,7 @@ await withAtlas(async ({baseURL,leadID,children})=>{
     assert.ok(kept.some(s=>s.id===children['ATL-287']&&s.pending_input))
     assert.ok(!(await (await fetch(baseURL+'/api/sessions/'+leadID)).json()).archived_at)
     assert.deepEqual(errors,[])
-    console.log('Collapsed branch, keyboard, cancel, reads, phone, archive passed',eligible.length,'archived',kept.length,'kept')
+    console.log('Collapsed branch, keyboard, immediate reads, phone, archive passed',eligible.length,'archived',kept.length,'kept')
   } catch(error) {
     console.error(errors,(await page.locator('body').innerText()).slice(-450))
     throw error

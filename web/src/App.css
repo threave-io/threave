@@ -188,6 +188,10 @@
   background: #070b12;
 }
 
+:root[data-palette="midnight"] .host-console {
+  background: hsl(var(--background));
+}
+
 .host-console .xterm {
   width: 100%;
   height: 100%;
@@ -386,25 +390,6 @@
 .command-error-banner {
   color: hsl(var(--danger));
   background: color-mix(in srgb, hsl(var(--danger)) 8%, hsl(var(--background)));
-}
-
-.codex-plan-composer {
-  position: relative;
-  border-color: hsl(42 96% 62% / 0.72);
-  background: hsl(42 100% 86% / 0.84);
-  box-shadow:
-    0 10px 28px hsl(42 82% 52% / 0.10),
-    inset 0 1px 0 hsl(48 100% 98% / 0.42),
-    inset 0 0 0 1px hsl(42 92% 64% / 0.10);
-}
-
-:root[data-theme='dark'] .codex-plan-composer {
-  border-color: hsl(43 92% 58% / 0.76);
-  background: hsl(42 88% 58% / 0.24);
-  box-shadow:
-    0 10px 24px hsl(38 72% 10% / 0.18),
-    inset 0 1px 0 hsl(46 100% 78% / 0.08),
-    inset 0 0 0 1px hsl(44 100% 70% / 0.06);
 }
 
 .git-file-tag {
@@ -687,6 +672,10 @@
   font-weight: 400;
 }
 
+[data-palette="midnight"] .application-mast .mast-search {
+  border-color: hsl(var(--input));
+}
+
 .mast-search kbd {
   margin-left: auto;
   border-radius: .25rem;
@@ -869,7 +858,7 @@
   white-space: nowrap;
 }
 .workspace-status svg { width: .9rem; height: .9rem; flex: none; }
-.workspace-status .status-files, .status-change-count, .status-host, .status-context {
+.workspace-status .status-files, .status-change-count, .status-host, .status-permission, .status-context {
   display: inline-flex;
   align-items: center;
   gap: .4rem;
@@ -885,17 +874,24 @@
 .status-change-count { margin-left: .8rem; }
 .status-spacer { flex: 1; }
 .status-preferences, .status-host::first-letter { text-transform: capitalize; }
+.status-permission { text-transform: capitalize; }
 .status-host { min-width: 0; max-width: 20%; }
 .status-context svg { width: 1rem; height: 1rem; transform: rotate(-90deg); }
 .status-context circle { fill: none; stroke: hsl(var(--border)); stroke-width: 3; }
 .status-context circle + circle { stroke: hsl(var(--link)); stroke-linecap: round; }
 .status-context[data-pressure] circle + circle { stroke: hsl(var(--destructive)); }
 @media (max-width: 1023px) {
+  [data-palette="midnight"] .workspace-status { background: hsl(var(--sidebar)); }
   .workspace-status { background: hsl(var(--background)); padding-inline: .875rem; gap: .6rem; }
   .status-preferences, .status-host, .status-spacer { display: none; }
-  .status-context { margin-left: auto; }
+  .status-permission, .status-host + .status-context { margin-left: auto; }
   .status-change-count { margin-left: .25rem; }
   .app-shell:has(.workspace-status) .session-bottom-safe-area { padding-bottom: 0; }
+}
+
+@media (max-width: 380px) {
+  .workspace-status:has(.status-permission) { padding-inline: .5rem; gap: .4rem; }
+  .workspace-status:has(.status-permission) .status-change-count svg { display: none; }
 }
 
 .inbox-label { display: none; }

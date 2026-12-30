@@ -16,8 +16,8 @@ const sibling = { ...parent, id: 'sibling', parent_session_id: 'root', last_even
 const leaf = { ...parent, id: 'leaf', parent_session_id: 'branch', muted: true }
 const sessions = [branch, sibling, leaf]
 
-function setup(action: 'archive' | 'read') {
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({parent_session_id: 'root', recursive: true, sessions})))
+function setup(action: 'archive' | 'read', children = sessions) {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({parent_session_id: 'root', recursive: true, sessions: children})))
   const props = {
     parent, action, offline: false, onClose: vi.fn(),
     onRead: vi.fn(async () => {}), onArchive: vi.fn(async () => {}), onRefresh: vi.fn(async () => true),
@@ -42,14 +42,29 @@ test('skips blocked leaves and their ancestors without excluding independent bra
   }
 })
 
-test('marks only reviewed outcomes including muted nested sessions', async () => {
-  const { user, onRead, onClose, onArchive } = setup('read')
-  const confirm = await screen.findByRole('button', { name: 'Mark as read (2)' })
-  expect(onRead).not.toHaveBeenCalled()
-  await user.click(confirm)
+test('reads eligible nested outcomes immediately without a dialog', async () => {
+  const { onRead, onClose, onArchive } = setup('read')
+  expect(screen.queryByRole('dialog')).toBeNull()
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(onRead.mock.calls).toEqual([['leaf', 12], ['branch', 12]])
   expect(onArchive).not.toHaveBeenCalled()
+})
+
+test('an already-read branch closes silently without writes', async () => {
+  const { onRead, onClose } = setup('read', [sibling])
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+  expect(onRead).not.toHaveBeenCalled()
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('a failed read shows the result and continues through the branch', async () => {
+  const { onRead, onClose } = setup('read')
+  onRead.mockRejectedValueOnce(new Error('Read failed'))
+  expect(await screen.findByText('Read failed')).toBeVisible()
+  expect(onRead).toHaveBeenCalledTimes(2)
+  expect(onClose).not.toHaveBeenCalled()
+  expect(screen.getByText('1 marked as read · 1 unconfirmed')).toBeVisible()
 })
 
 test.each([true, false])('uses direct parent and reviewed sequence, leaf conflict=%s', async conflict => {

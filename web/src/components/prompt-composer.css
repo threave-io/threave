@@ -6,16 +6,81 @@
 
 .prompt-editor .prompt-surface {
   border-color: hsl(var(--input) / 0.55);
-  box-shadow: 0 2px 8px hsl(var(--foreground) / 0.08);
+  border-radius: 1rem;
 }
 
-.prompt-editor .session-goal + .prompt-surface {
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
+[data-palette="midnight"] .prompt-editor .prompt-surface {
+  background: hsl(var(--composer));
+  border-color: hsl(var(--composer-border));
 }
 
-:root[data-theme="dark"] .prompt-editor .prompt-surface {
-  box-shadow: none;
+[data-palette="midnight"] .prompt-editor .prompt-surface:focus-within {
+  border-color: hsl(var(--composer-focus));
+}
+
+.prompt-context,
+.prompt-disclosures,
+.prompt-context button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 0.25rem;
+}
+
+.prompt-context {
+  height: 2rem;
+  padding-inline: 0.5rem;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--text-meta);
+}
+
+.prompt-context > :is(article, [role="status"]) {
+  flex-shrink: 0;
+  max-width: 42%;
+}
+
+.prompt-disclosures {
+  margin-left: auto;
+  max-width: 76%;
+}
+
+.prompt-context button {
+  height: 100%;
+  min-height: 2rem;
+  white-space: nowrap;
+}
+
+.prompt-context button:first-child:not(.prompt-context-goal) {
+  flex: none;
+}
+
+.prompt-context button + button::before {
+  content: "";
+  height: 0.9rem;
+  border-left: 1px solid hsl(var(--border));
+  margin-inline: 0.2rem;
+}
+
+.prompt-context svg {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.prompt-context button:hover,
+.prompt-context button[aria-expanded=true] {
+  color: hsl(var(--foreground));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .queue-count {
+    display: inline-block;
+    animation: queue-change 350ms ease-out;
+  }
+}
+
+@keyframes queue-change {
+  from { color: hsl(var(--primary)); transform: translateY(2px); }
 }
 
 .prompt-toolbar,
@@ -49,13 +114,30 @@
 }
 
 .prompt-toolbar .prompt-send {
-  background: hsl(var(--selected));
-  color: hsl(var(--accent-foreground));
-}
-
-.prompt-toolbar .prompt-send:hover:not(:disabled) {
   background: hsl(var(--primary));
   color: hsl(var(--primary-foreground));
+}
+
+.prompt-toolbar :is(.prompt-send, .running-stop-button) {
+  width: var(--control-small);
+  height: var(--control-small);
+  padding: 0;
+  border-radius: 50%;
+}
+
+.prompt-toolbar .running-stop-button {
+  background: hsl(var(--muted));
+  color: hsl(var(--foreground));
+}
+
+.prompt-toolbar .running-stop-button:is(:hover, :focus-visible) {
+  color: hsl(var(--destructive));
+  background: hsl(var(--destructive) / 0.1);
+}
+
+.prompt-toolbar .running-stop-button svg {
+  width: 0.8rem;
+  height: 0.8rem;
 }
 
 .prompt-toolbar .prompt-provider {
@@ -73,27 +155,15 @@
   height: 0.875rem;
 }
 
-.prompt-provider-static,
-.prompt-running {
+.prompt-provider-static {
   padding-inline: 0.375rem;
   color: hsl(var(--muted-foreground));
   font-size: var(--text-meta);
 }
 
-.prompt-running {
-  font-weight: 600;
-}
-
-.prompt-goal-label,
-.prompt-queue-label {
-  display: none;
-}
-
-@container (min-width: 34rem) {
-  .prompt-goal-label,
-  .prompt-queue-label {
-    display: inline;
-  }
+.prompt-provider [role="dialog"] {
+  max-height: 55dvh;
+  overflow-y: auto;
 }
 
 .prompt-add-menu {
@@ -152,8 +222,105 @@
   }
 }
 
-@container (max-width: 24rem) {
-  .prompt-skills-label {
+@container (max-width: 26rem) {
+  .prompt-context { padding-inline: 0; }
+  .prompt-context > :is(article, [role="status"]) { flex-shrink: 1; min-width: 3rem; }
+  .prompt-disclosures { max-width: 80%; flex-shrink: 0; }
+  .prompt-toolbar { gap: 0; }
+  .prompt-actions { gap: 0.125rem; }
+  .prompt-actions button:has(.prompt-queue-label) { padding-inline: 0.25rem; }
+  .prompt-queue-label { display: none; }
+}
+
+.prompt-context .thinking-indicator {
+  max-width: 100%;
+  font: inherit;
+  padding: 0;
+  gap: 0.25rem;
+}
+
+.prompt-context .thinking-indicator__text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@container (max-width: 32rem) {
+  .prompt-duration,
+  .prompt-context:has(.prompt-context-goal) .thinking-indicator svg {
     display: none;
   }
+
+  .prompt-context:has(> article, > [role="status"]) .prompt-disclosures {
+    max-width: 70%;
+  }
+
+  .prompt-context:has(.prompt-context-goal [role="status"]:not(.sr-only)) .queue-icon {
+    display: none;
+  }
+
+  .prompt-context:has(.prompt-context-goal [role="status"]:not(.sr-only)) .prompt-disclosures {
+    max-width: 78%;
+  }
+}
+
+.prompt-context .prompt-needs-input {
+  flex: none;
+  color: hsl(var(--warning));
+  font-weight: 600;
+}
+
+.prompt-needs-input svg:first-child {
+  color: hsl(var(--warning));
+  fill: var(--warning-fill);
+}
+.prompt-input-state { margin-left: .25rem; }
+.prompt-context[data-input] .prompt-disclosures { flex-shrink: 1; }
+
+.prompt-question {
+  max-height: min(36dvh, 21rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: .25rem .25rem .625rem;
+  margin-bottom: .25rem;
+  border-bottom: 1px solid hsl(var(--border));
+  scroll-padding-block: .5rem;
+}
+
+.prompt-question h3 { margin-bottom: .375rem; }
+.prompt-question select { background: hsl(var(--card)); }
+.prompt-choice {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  text-align: left;
+  border-radius: .5rem;
+  min-height: 2.25rem;
+  padding: .375rem .5rem;
+}
+.prompt-choice[data-quick=true] {
+  width: fit-content;
+  max-width: 100%;
+  background: hsl(var(--muted));
+  padding-inline: .75rem;
+}
+.prompt-choice:enabled:hover { background: hsl(var(--hover)); }
+.prompt-choice[data-selected=true] {
+  background: hsl(var(--selected));
+  color: hsl(var(--link));
+}
+.prompt-choice:focus-visible, .prompt-question:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}
+.prompt-choice:disabled { opacity: .65; }
+@media (pointer: coarse) {
+  .prompt-choice { min-height: 2.75rem; }
+}
+@container (max-width: 38rem) {
+  .prompt-context[data-input] { height: auto; min-height: 2rem; flex-wrap: wrap; row-gap: 0; }
+  .prompt-context[data-input] .prompt-disclosures { max-width: 100%; flex-shrink: 0; }
+  .prompt-context[data-input] .prompt-input-state { max-width: none; }
 }

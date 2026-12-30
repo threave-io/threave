@@ -12,7 +12,8 @@ const modeLabels = {
   disabled: 'Disabled',
 } satisfies Record<DelegationOptions['mode'], string>
 
-export function SubagentControls({ value, saved, onChange, onSave }: {
+export function SubagentControls({ value, saved, onChange, onSave, sessionOnly = false }: {
+  sessionOnly?: boolean
   value: DelegationOptions | undefined
   saved: DelegationOptions | undefined
   onChange: (value: DelegationOptions | undefined) => void
@@ -54,7 +55,7 @@ export function SubagentControls({ value, saved, onChange, onSave }: {
             else onChange(mode === 'disabled' ? { mode } : undefined)
           }}
         >
-          <option value="">Server default</option>
+          {(!sessionOnly || !saved) && <option value="">Server default</option>}
           <option value="auto">Auto</option>
           <option value="encouraged">Encouraged</option>
           <option value="disabled">Disabled</option>
@@ -115,7 +116,9 @@ export function SubagentControls({ value, saved, onChange, onSave }: {
             </label>
           </>
         ) : null}
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border pt-2">
+        {sessionOnly ? (
+          <Button type="button" size="sm" disabled={!changed || !value} onClick={() => onSave(value)}>Apply subagent preferences</Button>
+        ) : <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border pt-2">
           <p role="status" className="text-xs text-muted-foreground">
             {saveError ? 'Couldn’t save defaults in this browser.'
               : changed ? 'Changes apply to this session.'
@@ -131,7 +134,7 @@ export function SubagentControls({ value, saved, onChange, onSave }: {
               </Button>
             </div>
           ) : null}
-        </div>
+        </div>}
       </CollapsibleContent>
     </Collapsible>
   )
