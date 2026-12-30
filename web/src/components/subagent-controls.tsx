@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { AgentModelFields, OptionField } from '@/components/agent-model-fields'
 import { agentLabels, isAgentType, type DelegationOptions } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { saveDelegationDefaults } from '@/lib/delegation-defaults'
 
 const modeLabels = {
@@ -39,8 +40,16 @@ export function SubagentControls({ value, saved, onChange, onSave, sessionOnly =
   }
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="min-w-0 rounded-md border border-input bg-background">
-      <CollapsibleTrigger className="group flex min-h-12 w-full items-center gap-2.5 rounded-md px-3 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <Collapsible open={open} onOpenChange={setOpen} className={cn(
+      'min-w-0 rounded-md border',
+      sessionOnly
+        ? 'border-border/80 bg-surface-muted/40 [&_select]:border-border/80 [&_select]:bg-surface-muted/40 [&_select]:text-foreground/78'
+        : 'border-input bg-background',
+    )}>
+      <CollapsibleTrigger className={cn(
+        'group flex min-h-12 w-full items-center gap-2.5 rounded-md px-3 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        sessionOnly && 'text-foreground/78 transition-colors hover:text-foreground',
+      )}>
         <Workflow aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <span className="font-medium">Subagents</span>
         <span className="ml-auto truncate text-xs text-muted-foreground">{summary}</span>
