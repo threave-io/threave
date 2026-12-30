@@ -15,7 +15,7 @@
         const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches
         const dark = preference === 'dark' || (preference !== 'light' && systemDark)
         const palette = preference === 'forest' ? 'forest' : dark ? 'midnight' : 'paper'
-        const canvas = { paper: '#fcfbf6', midnight: '#121418', forest: '#101715' }[palette]
+        const canvas = { paper: '#fcfbf6', midnight: '#1d1f23', forest: '#101715' }[palette]
         const root = document.documentElement
         root.dataset.theme = palette === 'paper' ? 'light' : 'dark'
         root.dataset.palette = palette
@@ -28,9 +28,9 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Threave</title>
-    <script type="module" crossorigin src="/assets/index-BehyZE_e.js"></script>
+    <script type="module" crossorigin src="/assets/index-CLrEMxAC.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/chunk-QTnfLwEv.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-Dl3OyamR.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-Cbxp3ZVd.css">
   </head>
   <body>
     <div id="root"></div>
